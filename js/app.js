@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '0.1';
+export const VERSION = '0.2';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -683,6 +683,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
   add('Paints', openPaints);
   add('Back up everything (file)', backup);
   add('Restore from back-up file', () => { closeSheet(); $('file-json').click(); });
+  add('About, licence & credits', openAbout);
   add('How to use', () => openSheet('How to use', (b) => b.appendChild(h(`<div class="small" style="font-size:14px;color:var(--text)">
     <p><b>1. Import</b> a photo. Plain grey or white undercoated minis on a dark background work best. Crop it with ⛶ Crop.</p>
     <p><b>2. Select</b> a part by tapping it. Tap more spots to grow the selection, tick "Exclude taps" and tap to cut bits out, or use − Smaller / + Larger. Fix edges with the Add / Erase brushes (pinch to zoom in).</p>
@@ -692,7 +693,22 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p>☝ Pick lets you tap a finished part to change its role, fix it or remove it.</p>
     <p class="small">Version ${VERSION}. The AI select model (~14 MB) downloads the first time; after that the app works offline.</p></div>`))));
   body.appendChild(menu);
+  body.appendChild(h(`<div class="small" style="margin-top:10px;text-align:center">Mini Painter v${VERSION}</div>`));
 });
+
+function openAbout() {
+  openSheet('About', (body) => body.appendChild(h(`<div style="font-size:14px">
+    <p><b>Mini Painter v${VERSION}</b></p>
+    <p>Copyright © 2026 sirspoon. All rights reserved. See <a href="LICENSE" target="_blank" style="color:var(--acc)">LICENSE</a>.</p>
+    <p class="small">Built with open-source software, used under their licences:</p>
+    <ul class="small">
+      <li>Transformers.js (Hugging Face) – Apache License 2.0</li>
+      <li>ONNX Runtime Web (Microsoft) – MIT License</li>
+      <li>SlimSAM model (Xenova/slimsam-77-uniform), derived from Segment Anything (Meta) – Apache License 2.0</li>
+    </ul>
+    <p class="small">Full notices: <a href="THIRD_PARTY_NOTICES.md" target="_blank" style="color:var(--acc)">THIRD_PARTY_NOTICES.md</a>.
+    Paint names in the starter list are generic descriptions, not product names.</p></div>`)));
+}
 
 function openPaints() {
   openSheet('Paints', (body) => {
@@ -850,6 +866,9 @@ async function importFromHash() {
   history.replaceState(null, '', location.pathname);
 }
 async function start() {
+  $('ver-empty').textContent = `Version ${VERSION}`;
+  $('ver-tag').textContent = `v${VERSION}`;
+  status(`Mini Painter v${VERSION}`, 2500);
   await loadLibraries();
   await importFromHash();
   window.addEventListener('hashchange', importFromHash);

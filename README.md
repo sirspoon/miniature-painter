@@ -57,3 +57,7 @@ Screenshots go to `tools/out/`.
 - **Patterns** (advanced mode): harlequin diamonds, stripes, checks, hazard stripes, flames, logos/decals and
   freehand, clipped to a part, with a warp grid to follow the surface; later auto-wrap from a depth/normal estimate.
 - Side-by-side compare of two schemes; smoother (anti-aliased) part edges; a "glaze"/gloss finish.
+
+## Licence
+Copyright © 2026 sirspoon. All rights reserved. The code is public to view, but it isn't open source; see
+[LICENSE](LICENSE). Third-party components keep their own licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

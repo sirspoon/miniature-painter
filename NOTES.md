@@ -5,6 +5,9 @@
   Add/Erase brushes, crop, roles, paint editor (shading/wash/highlight/metallic), Pick/remove/undo, schemes
   (save, apply, apply to all, duplicate, share link, file), paints library, PNG export, backup/restore, offline service worker.
 
+- v0.2 (2026-12-02): proprietary LICENSE (all rights reserved, public to view), THIRD_PARTY_NOTICES.md,
+  About screen (⋮ → About, licence & credits); version shown at start (toast, corner tag, start screen).
+
 ## Ideas / to do (owner's wishes)
 - **Select similar** (tap one boot → other suggested) and auto-grouping by material.
 - **Painted-photo mode**: start from an already painted mini. "Select same colour" grouping, a "flatten"

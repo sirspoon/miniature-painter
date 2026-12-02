@@ -1,0 +1,25 @@
+Mini Painter
+Copyright (c) 2026 sirspoon. All rights reserved.
+
+This software and its source code, documentation, artwork and other files in this
+repository (the "Software") are proprietary.
+
+The source code is published publicly for viewing only. Viewing it does not grant any
+licence. No permission is granted to copy, modify, merge, publish, distribute,
+sublicense, sell, or create derivative works of the Software, in whole or in part,
+without the prior written permission of the copyright holder.
+
+Personal use of the hosted app at https://sirspoon.github.io/miniature-painter/ is
+permitted. This permission can be withdrawn at any time.
+
+Third-party components used by the Software stay under their own licences; see
+THIRD_PARTY_NOTICES.md. Nothing in this licence limits rights granted by those licences.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE
+OR OTHER DEALINGS IN THE SOFTWARE.
+
+For permission requests, contact the copyright holder via https://github.com/sirspoon.

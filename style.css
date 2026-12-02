@@ -23,6 +23,7 @@ main#main{flex:1;display:flex;flex-direction:column;min-height:0}
 .empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;gap:8px}
 .empty p{max-width:420px;color:var(--dim);margin:0}
 .status{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:rgba(20,22,27,.92);border:1px solid var(--line);border-radius:20px;padding:6px 14px;font-size:13px;pointer-events:none;max-width:90%;text-align:center}
+.vertag{position:absolute;left:10px;bottom:12px;font-size:11px;color:var(--dim);opacity:.7;pointer-events:none}
 .floating{position:absolute;right:10px;bottom:10px;background:rgba(30,33,40,.85);user-select:none;-webkit-user-select:none;touch-action:none}
 #panel{background:var(--panel);border-top:1px solid var(--line);padding:8px;padding-bottom:max(8px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;max-height:46dvh;overflow:auto}
 #panel>*{flex:none}

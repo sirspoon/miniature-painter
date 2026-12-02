@@ -10,6 +10,9 @@
 - v0.3 (2026-12-02): fixed garbage selections on phones. WebGPU ran SlimSAM in fp16, which produced random blobs.
   Default is now CPU (WASM, 8-bit), with ⋮ → "AI select engine" to try the graphics chip at fp32 (experimental).
   The status shows how long the analysis took and which engine was used.
+- v0.4 (2026-12-02): updates now arrive on the next open. The old service worker could keep serving stale files
+  (GitHub Pages lets browsers reuse files for 10 minutes and the cache stored those copies). Now network-first,
+  skipping the HTTP cache, with an automatic one-time reload when a new version takes over.
 
 ## Ideas / to do (owner's wishes)
 - **Select similar** (tap one boot → other suggested) and auto-grouping by material.
@@ -22,6 +25,7 @@
   heavier models (inpainting) and do real-phone testing over USB.
 
 ## Decisions
+- Version is shown bottom-left of the picture (`#ver-tag`), on the start screen and at the bottom of the ⋮ menu.
 - Never run SAM in fp16 on WebGPU (garbage masks on the owner's Android phone).
 - Model comparison (tools/model-compare.js, 2026-12-02, on the owner's grey mini): SlimSAM-77 q8, SAM ViT-B q8
   (~105 MB) and SAM 2.1 tiny (transformers.js 3.8.1+; its int8 build doesn't load in WASM, q4/fp16 do) gave similar

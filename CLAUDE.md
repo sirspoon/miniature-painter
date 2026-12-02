@@ -7,8 +7,8 @@ how it works and where things live.
 ## Workflow
 - Commit and push straight to `main`. The owner tests on an Android phone (portrait and landscape) and desktop:
   check phone widths (~400px) and touch.
-- Every change to the app bumps `VERSION` in `js/app.js` by 0.1 while it's a prototype, and bump `CACHE` in `sw.js`
-  so phones pick up the new files.
+- Every change to the app bumps `VERSION` in `js/app.js` by 0.1 while it's a prototype, and bump `CACHE` in `sw.js`.
+  The version shows bottom-left of the picture area; the owner uses it to check the phone has the new build.
 - **Read `NOTES.md` first** and update it before you finish a job.
 
 ## Testing

@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '0.3';
+export const VERSION = '0.4';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -885,8 +885,18 @@ async function start() {
   if (last && await DB.get('minis', last)) await openMini(last);
   else showEmpty(true);
   setTool('select');
-  if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') {
-    navigator.serviceWorker?.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    // When an update replaces an older version that's running, reload once so the new files are used.
+    const hadOld = !!navigator.serviceWorker.controller;
+    setTimeout(() => sessionStorage.removeItem('mp-reloaded'), 8000);
+    navigator.serviceWorker.addEventListener('controllerchange', async () => {
+      if (!hadOld || sessionStorage.getItem('mp-reloaded')) return;
+      sessionStorage.setItem('mp-reloaded', '1');
+      status('Updating to the new version…');
+      await saveNow();
+      location.reload();
+    });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
   }
 }
 start();

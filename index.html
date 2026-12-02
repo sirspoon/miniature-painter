@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mini Painter</title>
+<meta name="theme-color" content="#16181d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <button id="btn-library" class="hbtn" title="Miniatures">☰ <span id="mini-name">Mini Painter</span></button>
+  <div class="spacer"></div>
+  <button id="btn-undo" class="hbtn" title="Undo" disabled>↶</button>
+  <button id="btn-schemes" class="hbtn">Schemes</button>
+  <button id="btn-menu" class="hbtn" title="More">⋮</button>
+</header>
+
+<main id="main">
+  <div id="stage">
+    <canvas id="view"></canvas>
+    <div id="empty" class="empty">
+      <h2>Mini Painter</h2>
+      <p>Import a photo of a miniature (unpainted grey works best), tap the parts to select them, give each part a role, and paint the roles.</p>
+      <button id="btn-import-empty" class="primary">Import photo</button>
+      <p class="small">Works offline once loaded. Photos and schemes stay on this device.</p>
+    </div>
+    <div id="status" class="status hidden"></div>
+    <button id="btn-hold" class="floating" title="Hold to see the original">◐ Original</button>
+  </div>
+
+  <aside id="panel">
+    <div id="tools" class="tools">
+      <button data-tool="select" class="tool on" title="Tap a part to select it">✦ Select</button>
+      <button data-tool="add" class="tool" title="Brush onto the selection">🖌 Add</button>
+      <button data-tool="erase" class="tool" title="Brush off the selection">⌫ Erase</button>
+      <button data-tool="pick" class="tool" title="Tap a painted part to edit or change its role">☝ Pick</button>
+      <button data-tool="crop" class="tool" title="Crop the photo">⛶ Crop</button>
+    </div>
+    <div id="tool-opts" class="row hidden">
+      <label>Brush <input id="brush-size" type="range" min="2" max="80" value="18"></label>
+      <label class="chk"><input id="neg-point" type="checkbox"> Exclude taps</label>
+    </div>
+
+    <div id="sel-bar" class="selbar hidden">
+      <div class="row">
+        <span id="sel-info" class="grow">Selection</span>
+        <button id="sel-smaller" title="Smaller piece">− Smaller</button>
+        <button id="sel-larger" title="Larger piece">+ Larger</button>
+        <button id="sel-clear">✕</button>
+      </div>
+      <div class="hint">Tap more spots to grow it, tick "Exclude taps" to cut parts out. Then give it a role:</div>
+      <div id="assign-roles" class="chips"></div>
+    </div>
+
+    <div id="crop-bar" class="selbar hidden">
+      <div class="row"><span class="grow">Drag a box around the miniature.</span>
+        <button id="crop-apply" class="primary">Crop</button><button id="crop-cancel">Cancel</button></div>
+    </div>
+
+    <div id="roles-box">
+      <div class="row head"><b>Paint</b><span class="grow"></span>
+        <label class="chk"><input id="show-areas" type="checkbox"> Show parts</label></div>
+      <div id="role-list" class="rolelist"></div>
+      <div class="row"><button id="btn-add-role">+ Role</button><span class="grow"></span><span id="scheme-name" class="small"></span></div>
+    </div>
+  </aside>
+</main>
+
+<!-- Bottom sheets -->
+<div id="sheet" class="sheet hidden">
+  <div class="sheet-card">
+    <div class="sheet-head"><b id="sheet-title"></b><span class="grow"></span><button id="sheet-close">✕</button></div>
+    <div id="sheet-body"></div>
+  </div>
+</div>
+
+<input id="file-photo" type="file" accept="image/*" hidden>
+<input id="file-json" type="file" accept=".json,application/json" hidden>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

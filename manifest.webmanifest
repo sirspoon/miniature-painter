@@ -1,0 +1,11 @@
+{
+  "name": "Mini Painter",
+  "short_name": "Mini Painter",
+  "description": "Try paint schemes on photos of miniatures",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#16181d",
+  "theme_color": "#16181d",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

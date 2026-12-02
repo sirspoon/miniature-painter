@@ -21,8 +21,10 @@ window.run = async (imgUrl, points) => {
   const out = [];
   for (const p of points) {
     const rs = inputs.reshaped_input_sizes[0];
-    const input_points = new T.Tensor('float32', [p[0] * rs[1], p[1] * rs[0]], [1, 1, 1, 2]);
-    const input_labels = new T.Tensor('int64', [1n], [1, 1, 1]);
+    // a point is [x, y] or a list of [x, y, label] (label 1 = include, 0 = exclude)
+    const pts = Array.isArray(p[0]) ? p : [[p[0], p[1], 1]];
+    const input_points = new T.Tensor('float32', pts.flatMap(q => [q[0] * rs[1], q[1] * rs[0]]), [1, 1, pts.length, 2]);
+    const input_labels = new T.Tensor('int64', pts.map(q => BigInt(q[2] ?? 1)), [1, 1, pts.length]);
     const r = await model({ ...emb, input_points, input_labels });
     const masks = await processor.post_process_masks(r.pred_masks, inputs.original_sizes, inputs.reshaped_input_sizes);
     const m = masks[0]; const n = m.dims[1], sz = img.width * img.height;

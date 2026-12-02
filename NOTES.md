@@ -18,6 +18,10 @@
   and later taps keep that size; brushes edit the result, and taps can add back erased areas; ↶ steps back through
   the selection. (Before: erased pixels were blocked for good, and a second tap re-ran SAM with all points and
   replaced the selection.)
+- v0.6 (2026-12-02): exclude taps fixed. An exclude tap re-asks SAM with the include taps whose piece covers the
+  spot (as "yes") plus the spot (as "no"), which on the owner's mini turns "crest + face" into just the crest; the plain
+  "remove the piece here" cut-outs are kept as alternatives. Cut less / Cut more step through them, and the cut-out
+  shows striped red until the next tap. Tapping outside the selection with Exclude on just says so.
 
 ## Ideas / to do (owner's wishes)
 - **Select similar** (tap one boot → other suggested) and auto-grouping by material.
@@ -30,6 +34,7 @@
   heavier models (inpainting) and do real-phone testing over USB.
 
 ## Decisions
+- Exclude = SAM with positive+negative points (better than subtracting the negative tap's own piece).
 - Version is shown bottom-left of the picture (`#ver-tag`), on the start screen and at the bottom of the ⋮ menu.
 - Never run SAM in fp16 on WebGPU (garbage masks on the owner's Android phone).
 - Model comparison (tools/model-compare.js, 2026-12-02, on the owner's grey mini): SlimSAM-77 q8, SAM ViT-B q8

@@ -58,10 +58,22 @@ const TAPS = JSON.parse(process.env.TAPS || '[]');
     const c3 = await cnt();
     const p2 = await at(0.03, 0.02); await tap(p2); const c4 = await cnt();
     ok(c4 >= c3 && await has(p2), `second tap adds its piece (${c3} -> ${c4})`);
-    await tap(p2, true); const c5 = await cnt();
-    ok(c5 < c4 && !(await has(p2)), `exclude tap cuts a piece out (${c4} -> ${c5})`);
-    await page.evaluate(() => MP.undoSel()); ok((await cnt()) === c4, 'undo restores the excluded piece');
-    await page.evaluate(() => MP.undoSel()); ok((await cnt()) === c3, 'undo again removes the second piece');
+    await page.evaluate(() => MP.undoSel()); ok((await cnt()) === c3, 'undo removes the second piece');
+    // Exclude: crest tap (takes crest + face), then exclude-tap the face: crest stays, face goes.
+    if (process.env.EXCLUDE) {
+      const [ix, iy, ex, ey] = JSON.parse(process.env.EXCLUDE);
+      await page.evaluate(() => MP.clearSel());
+      const pi = await at(ix - fx, iy - fy), pe = await at(ex - fx, ey - fy);
+      await tap(pi); const ca = await cnt();
+      ok(await has(pe), `include tap covers the spot to exclude (${ca} px)`);
+      await tap(pe, true); const cb = await cnt();
+      ok(await has(pi) && !(await has(pe)) && cb < ca && cb > ca * 0.2, `exclude tap removes that bit and keeps the rest (${ca} -> ${cb})`);
+      await page.screenshot({ path: path.join(__dirname, 'out', 'exclude.png') });
+      const btn = await page.textContent('#sel-larger');
+      ok(/Cut more/.test(btn), 'buttons read Cut less / Cut more for an exclude');
+      await page.evaluate(() => MP.undoSel()); ok((await cnt()) === ca, 'undo brings the excluded bit back');
+      await page.evaluate(() => { const S = MP.S; MP.updateOverlay(); MP.draw(); });
+    }
     await page.evaluate(() => { document.getElementById('neg-point').checked = false; MP.clearSel(); });
   }
   if (TAPS.length) {

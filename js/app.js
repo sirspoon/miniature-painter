@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '0.5';
+export const VERSION = '0.6';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -18,7 +18,7 @@ const S = {
   tool: 'select', view: { s: 1, x: 0, y: 0 }, hold: false, showAreas: false,
   // Selection = base, plus (or minus) the latest tap's piece. Each tap is its own AI query; its piece is merged into
   // base when the next tap or brush stroke starts. Smaller/Larger change the latest piece. selHist holds earlier bases.
-  base: null, piece: null, selHist: [], tapQueue: [], decoding: false, sel: null, pickedArea: 0,
+  base: null, piece: null, selHist: [], posTaps: [], tapQueue: [], decoding: false, sel: null, pickedArea: 0,
   crop: null, undo: [], paints: [], schemes: [],
   sam: { worker: null, ready: false, failed: false, embedded: false, token: 0, reqId: 0, pending: false },
 };
@@ -93,30 +93,72 @@ function runQueue() {
     return;
   }
   const t = S.tapQueue[0];
+  if (!t.started) { t.started = true; commitPiece(); }
+  let points = [{ x: t.x, y: t.y, label: 1 }];
+  if (t.stage === 'refined') points = [...t.rel.map(q => ({ x: q.x, y: q.y, label: 1 })), { x: t.x, y: t.y, label: 0 }];
   S.decoding = true; S.sam.reqId++;
-  samWorker().postMessage({ type: 'decode', id: S.sam.reqId, token: S.sam.token, points: [{ x: t.x, y: t.y, label: 1 }] });
+  samWorker().postMessage({ type: 'decode', id: S.sam.reqId, token: S.sam.token, points });
 }
 function onMasks(data, scores, n) {
   S.decoding = false;
-  const t = S.tapQueue.shift();
-  const sz = S.orig.width * S.orig.height;
-  if (!t || data.length !== n * sz) { runQueue(); return; } // from a different image size
+  const t = S.tapQueue[0];
+  const w = S.orig.width, sz = w * S.orig.height;
+  if (!t || data.length !== n * sz) { S.tapQueue.shift(); runQueue(); return; } // from a different image size
   let masks = [];
   for (let k = 0; k < n; k++) masks.push({ m: data.slice(k * sz, (k + 1) * sz), score: scores[k] });
-  for (const x of masks) x.c = despeckle(x.m, S.orig.width, S.orig.height);
+  for (const x of masks) x.c = despeckle(x.m, w, S.orig.height);
   masks = masks.filter(x => x.c > 0).sort((a, b) => a.c - b.c); // smallest first
+  const pIdx = Math.floor(t.y * S.orig.height) * w + Math.floor(t.x * w);
+
+  if (t.sign < 0) {
+    if (t.stage !== 'refined') {
+      // Exclude tap, step 1: the pieces at the tap. Then ask SAM again with the include taps whose piece
+      // covers this spot plus this spot as "not this", which usually gives the part without the unwanted bit.
+      t.plain = masks;
+      t.rel = S.posTaps.filter(q => q.m[pIdx]);
+      if (t.rel.length) { t.stage = 'refined'; runQueue(); return; }
+      t.refined = [];
+    } else t.refined = masks;
+    S.tapQueue.shift();
+    finishExclude(t, pIdx);
+    runQueue();
+    return;
+  }
+
+  S.tapQueue.shift();
   if (!masks.length) { status('Nothing found there, try another spot', 2000); runQueue(); return; }
   // SAM's three masks are roughly sub-part / part / whole figure, and its most confident one is often the whole
   // figure. For painting we want the part, so take the middle one unless SAM rates it poorly.
   let best = 0; masks.forEach((x, i) => { if (x.score > masks[best].score) best = i; });
   if (masks.length === 3) best = masks[1].score >= 0.5 ? 1 : (masks[0].score >= masks[2].score - 0.1 ? 0 : 2);
-  // Exclude taps cut out the smallest piece; after Smaller/Larger, later taps start at that size.
-  if (t.sign < 0) best = 0;
-  else if (S.prefIdx != null) best = Math.min(S.prefIdx, masks.length - 1);
-  commitPiece();
-  S.piece = { masks, idx: best, sign: t.sign };
+  // After Smaller/Larger, later taps start at that size.
+  if (S.prefIdx != null) best = Math.min(S.prefIdx, masks.length - 1);
+  S.piece = { masks, idx: best, sign: 1, x: t.x, y: t.y };
   rebuildSel();
   runQueue();
+}
+// Build the choices for an exclude tap (each a whole new selection), ordered from "cuts least" to "cuts most".
+function finishExclude(t, pIdx) {
+  const sel0 = S.base, sz = S.orig.width * S.orig.height;
+  if (!sel0 || !sel0[pIdx]) { status('Tap on the selected (blue) area to cut part of it out', 2500); rebuildSel(); return; }
+  let n0 = 0; for (let i = 0; i < sz; i++) n0 += sel0[i];
+  const C = new Uint8Array(sz);
+  for (const q of t.rel) for (let i = 0; i < sz; i++) if (q.m[i]) C[i] = 1;
+  const cands = [];
+  const add = (cut, score, refined) => {
+    const sel = sel0.slice(); let c = 0;
+    for (let i = 0; i < sz; i++) { if (cut(i)) sel[i] = 0; c += sel[i]; }
+    if (c < n0 && !cands.some(x => Math.abs(x.c - c) < 20)) cands.push({ sel, c, score, refined });
+  };
+  for (const r of t.refined) if (!r.m[pIdx]) add(i => C[i] && !r.m[i], r.score, true); // keep only what SAM now says
+  for (const m of t.plain) add(i => m.m[i], m.score, false);                         // remove the piece at the tap
+  if (!cands.length) { status('Could not cut that out; try the Erase brush', 2500); rebuildSel(); return; }
+  cands.sort((a, b) => b.c - a.c);
+  let idx = -1, bestScore = -1;
+  cands.forEach((x, i) => { if (x.refined && x.score > bestScore) { bestScore = x.score; idx = i; } });
+  if (idx < 0) idx = 0;
+  S.piece = { sign: -1, cands, idx };
+  rebuildSel();
 }
 
 // Remove small specks from a mask and fill small holes (SAM's masks can be speckled). Returns the new pixel count.
@@ -150,19 +192,21 @@ function despeckle(m, w, h) {
 function compose() {
   const sz = S.orig.width * S.orig.height, b = S.base, p = S.piece;
   const sel = b ? b.slice() : new Uint8Array(sz);
-  if (p) {
-    const m = p.masks[p.idx].m;
-    if (p.sign > 0) { for (let i = 0; i < sz; i++) if (m[i]) sel[i] = 1; }
-    else { for (let i = 0; i < sz; i++) if (m[i]) sel[i] = 0; }
-  }
+  if (p && p.sign < 0) return p.cands[p.idx].sel.slice();
+  if (p) { const m = p.masks[p.idx].m; for (let i = 0; i < sz; i++) if (m[i]) sel[i] = 1; }
   return sel;
 }
 // Merge the latest piece into base (remembering the old base for undo).
 function commitPiece() {
   if (!S.piece) return;
-  S.selHist.push(S.base ? S.base.slice() : null);
+  pushSelHist();
+  S.base = compose();
+  if (S.piece.sign > 0) S.posTaps.push({ x: S.piece.x, y: S.piece.y, m: S.piece.masks[S.piece.idx].m });
+  S.piece = null;
+}
+function pushSelHist() {
+  S.selHist.push({ base: S.base ? S.base.slice() : null, nPos: S.posTaps.length });
   if (S.selHist.length > 30) S.selHist.shift();
-  S.base = compose(); S.piece = null;
 }
 function rebuildSel() {
   if (!S.orig) return;
@@ -173,19 +217,19 @@ function rebuildSel() {
   updateOverlay(); updateSelBar(); draw();
 }
 function clearSel() {
-  S.base = null; S.piece = null; S.prefIdx = null; S.selHist = []; S.tapQueue = []; S.sel = null; S.pickedArea = 0;
+  S.base = null; S.piece = null; S.prefIdx = null; S.selHist = []; S.posTaps = []; S.tapQueue = []; S.sel = null; S.pickedArea = 0;
   updateOverlay(); updateSelBar(); draw();
 }
 // Undo inside the current selection: drop the latest piece / brush stroke. Returns false if there was nothing.
 function undoSel() {
   if (S.piece) { S.piece = null; rebuildSel(); return true; }
-  if (S.selHist.length) { S.base = S.selHist.pop(); rebuildSel(); return true; }
+  if (S.selHist.length) { const e = S.selHist.pop(); S.base = e.base; S.posTaps.length = Math.min(S.posTaps.length, e.nPos); rebuildSel(); return true; }
   if (S.base) { clearSel(); return true; }
   return false;
 }
 function startStroke() {
   commitPiece();
-  S.selHist.push(S.base ? S.base.slice() : null);
+  pushSelHist();
   if (!S.base) S.base = new Uint8Array(S.orig.width * S.orig.height);
 }
 function brushAt(ix, iy, erase) {
@@ -302,6 +346,15 @@ function updateOverlay() {
       const p = i * 4;
       if (edge) { d[p] = 255; d[p + 1] = 255; d[p + 2] = 255; d[p + 3] = 255; }
       else { d[p] = 76; d[p + 1] = 195; d[p + 2] = 217; d[p + 3] = 105; }
+    }
+  }
+  // An exclude tap's cut-out shows in red (striped) until the next tap, so Cut less / Cut more are easy to judge.
+  if (S.piece && S.piece.sign < 0 && S.base) {
+    const b = S.base, s = S.sel;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x; if (!b[i] || (s && s[i])) continue;
+      const p = i * 4, stripe = ((x + y) >> 2) & 1;
+      d[p] = 255; d[p + 1] = 70; d[p + 2] = 70; d[p + 3] = stripe ? 170 : 90;
     }
   }
   ctx.putImageData(img, 0, 0);
@@ -440,8 +493,11 @@ function updateSelBar() {
   const m = S.mini;
   const cur = S.pickedArea ? m.areas[S.pickedArea]?.role : null;
   $('sel-info').textContent = S.pickedArea ? `Part: ${cur}` : `Selection (${S.selCount.toLocaleString()} px)`;
+  const cut = S.piece && S.piece.sign < 0;
+  $('sel-smaller').textContent = cut ? '− Cut less' : '− Smaller';
+  $('sel-larger').textContent = cut ? '+ Cut more' : '+ Larger';
   $('sel-smaller').disabled = !S.piece || S.piece.idx <= 0;
-  $('sel-larger').disabled = !S.piece || S.piece.idx >= S.piece.masks.length - 1;
+  $('sel-larger').disabled = !S.piece || S.piece.idx >= pieceLen() - 1;
   const box = $('assign-roles'); box.innerHTML = '';
   m.roles.forEach(r => {
     const b = document.createElement('button'); b.className = 'chip' + (r === cur ? ' primary' : '');
@@ -458,8 +514,9 @@ function updateSelBar() {
     del.onclick = removePicked; box.appendChild(del);
   }
 }
+const pieceLen = () => S.piece ? (S.piece.sign < 0 ? S.piece.cands.length : S.piece.masks.length) : 0;
 $('sel-smaller').onclick = () => { if (S.piece && S.piece.idx > 0) { S.piece.idx--; if (S.piece.sign > 0) S.prefIdx = S.piece.idx; rebuildSel(); } };
-$('sel-larger').onclick = () => { if (S.piece && S.piece.idx < S.piece.masks.length - 1) { S.piece.idx++; if (S.piece.sign > 0) S.prefIdx = S.piece.idx; rebuildSel(); } };
+$('sel-larger').onclick = () => { if (S.piece && S.piece.idx < pieceLen() - 1) { S.piece.idx++; if (S.piece.sign > 0) S.prefIdx = S.piece.idx; rebuildSel(); } };
 $('sel-clear').onclick = clearSel;
 $('show-areas').onchange = (e) => { S.showAreas = e.target.checked; updateOverlay(); draw(); };
 $('btn-undo').onclick = () => { if (!undoSel()) doUndo(); };
@@ -919,4 +976,4 @@ async function start() {
   }
 }
 start();
-window.MP = { S, clearSel, undoSel, startStroke, brushAt, rebuildSel, importPhoto, assignSel, setTool, onTap, openPaintEditor, requestPaint, applyScheme, importScheme };
+window.MP = { S, updateOverlay, draw, clearSel, undoSel, startStroke, brushAt, rebuildSel, importPhoto, assignSel, setTool, onTap, openPaintEditor, requestPaint, applyScheme, importScheme };

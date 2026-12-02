@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '0.4';
+export const VERSION = '0.5';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -16,8 +16,9 @@ const S = {
   orig: null, prep: null, out: null, refs: null, refsDirty: true,
   origCv: document.createElement('canvas'), outCv: document.createElement('canvas'), ovCv: document.createElement('canvas'),
   tool: 'select', view: { s: 1, x: 0, y: 0 }, hold: false, showAreas: false,
-  // selection = (samMask | addMask) & ~eraseMask
-  points: [], samMasks: null, samIdx: 0, addMask: null, eraseMask: null, sel: null, pickedArea: 0,
+  // Selection = base, plus (or minus) the latest tap's piece. Each tap is its own AI query; its piece is merged into
+  // base when the next tap or brush stroke starts. Smaller/Larger change the latest piece. selHist holds earlier bases.
+  base: null, piece: null, selHist: [], tapQueue: [], decoding: false, sel: null, pickedArea: 0,
   crop: null, undo: [], paints: [], schemes: [],
   sam: { worker: null, ready: false, failed: false, embedded: false, token: 0, reqId: 0, pending: false },
 };
@@ -59,7 +60,7 @@ function samWorker() {
       if (m.token !== S.sam.token) return;
       S.sam.embedded = true;
       status(`Ready: tap a part of the miniature (analysed in ${(m.ms / 1000).toFixed(1)}s, ${m.engine === 'gpu' ? 'graphics chip' : 'CPU'})`, 4000);
-      if (S.sam.pending) decode();
+      runQueue();
     } else if (m.type === 'note') {
       status(m.message, 3000);
     } else if (m.type === 'mask') {
@@ -84,37 +85,38 @@ function embedCurrent() {
   const data = S.orig.data.slice().buffer;
   samWorker().postMessage({ type: 'embed', engine: aiEngine(), data, w: S.orig.width, h: S.orig.height, token: S.sam.token }, [data]);
 }
-function decode() {
-  S.sam.pending = false;
-  if (!S.points.length) { S.samMasks = null; rebuildSel(); return; }
+function runQueue() {
+  if (S.decoding || !S.tapQueue.length) return;
   if (!S.sam.embedded) {
-    S.sam.pending = true;
-    if (S.sam.failed) status('AI select unavailable. Use the Add brush instead.', 4000);
+    if (S.sam.failed) { S.tapQueue = []; status('AI select unavailable. Use the Add brush instead.', 4000); }
     else status('Still analysing the photo, one moment…');
     return;
   }
-  S.sam.reqId++;
-  samWorker().postMessage({ type: 'decode', id: S.sam.reqId, token: S.sam.token, points: S.points });
+  const t = S.tapQueue[0];
+  S.decoding = true; S.sam.reqId++;
+  samWorker().postMessage({ type: 'decode', id: S.sam.reqId, token: S.sam.token, points: [{ x: t.x, y: t.y, label: 1 }] });
 }
 function onMasks(data, scores, n) {
+  S.decoding = false;
+  const t = S.tapQueue.shift();
   const sz = S.orig.width * S.orig.height;
-  if (data.length !== n * sz) return; // from a different image size
+  if (!t || data.length !== n * sz) { runQueue(); return; } // from a different image size
   let masks = [];
-  for (let k = 0; k < n; k++) {
-    const m = data.subarray(k * sz, (k + 1) * sz);
-    let c = 0; for (let i = 0; i < sz; i++) c += m[i];
-    masks.push({ m, c, score: scores[k] });
-  }
+  for (let k = 0; k < n; k++) masks.push({ m: data.slice(k * sz, (k + 1) * sz), score: scores[k] });
   for (const x of masks) x.c = despeckle(x.m, S.orig.width, S.orig.height);
   masks = masks.filter(x => x.c > 0).sort((a, b) => a.c - b.c); // smallest first
-  if (!masks.length) { status('Nothing found there, try another spot', 2000); return; }
-  let best = 0; masks.forEach((x, i) => { if (x.score > masks[best].score) best = i; });
+  if (!masks.length) { status('Nothing found there, try another spot', 2000); runQueue(); return; }
   // SAM's three masks are roughly sub-part / part / whole figure, and its most confident one is often the whole
-  // figure. For painting we want the part, so a single tap takes the middle one unless SAM rates it poorly.
-  // (Smaller / Larger switch between them; with several taps SAM's own choice is used.)
-  if (S.points.length === 1 && masks.length === 3) best = masks[1].score >= 0.5 ? 1 : (masks[0].score >= masks[2].score - 0.1 ? 0 : 2);
-  S.samMasks = masks; S.samIdx = best;
+  // figure. For painting we want the part, so take the middle one unless SAM rates it poorly.
+  let best = 0; masks.forEach((x, i) => { if (x.score > masks[best].score) best = i; });
+  if (masks.length === 3) best = masks[1].score >= 0.5 ? 1 : (masks[0].score >= masks[2].score - 0.1 ? 0 : 2);
+  // Exclude taps cut out the smallest piece; after Smaller/Larger, later taps start at that size.
+  if (t.sign < 0) best = 0;
+  else if (S.prefIdx != null) best = Math.min(S.prefIdx, masks.length - 1);
+  commitPiece();
+  S.piece = { masks, idx: best, sign: t.sign };
   rebuildSel();
+  runQueue();
 }
 
 // Remove small specks from a mask and fill small holes (SAM's masks can be speckled). Returns the new pixel count.
@@ -145,37 +147,54 @@ function despeckle(m, w, h) {
 }
 
 // ---------- selection ----------
-function ensureMasks() {
-  const sz = S.orig.width * S.orig.height;
-  if (!S.addMask) S.addMask = new Uint8Array(sz);
-  if (!S.eraseMask) S.eraseMask = new Uint8Array(sz);
+function compose() {
+  const sz = S.orig.width * S.orig.height, b = S.base, p = S.piece;
+  const sel = b ? b.slice() : new Uint8Array(sz);
+  if (p) {
+    const m = p.masks[p.idx].m;
+    if (p.sign > 0) { for (let i = 0; i < sz; i++) if (m[i]) sel[i] = 1; }
+    else { for (let i = 0; i < sz; i++) if (m[i]) sel[i] = 0; }
+  }
+  return sel;
+}
+// Merge the latest piece into base (remembering the old base for undo).
+function commitPiece() {
+  if (!S.piece) return;
+  S.selHist.push(S.base ? S.base.slice() : null);
+  if (S.selHist.length > 30) S.selHist.shift();
+  S.base = compose(); S.piece = null;
 }
 function rebuildSel() {
   if (!S.orig) return;
-  const sz = S.orig.width * S.orig.height;
-  const sam = S.samMasks ? S.samMasks[S.samIdx].m : null;
-  const sel = new Uint8Array(sz); let any = 0;
-  for (let i = 0; i < sz; i++) {
-    const v = ((sam && sam[i]) || (S.addMask && S.addMask[i])) && !(S.eraseMask && S.eraseMask[i]) ? 1 : 0;
-    sel[i] = v; any += v;
-  }
+  let sel = null, any = 0;
+  if (S.base || S.piece) { sel = compose(); for (let i = 0; i < sel.length; i++) any += sel[i]; }
   S.sel = any ? sel : null;
   S.selCount = any;
   updateOverlay(); updateSelBar(); draw();
 }
 function clearSel() {
-  S.points = []; S.samMasks = null; S.addMask = null; S.eraseMask = null; S.sel = null; S.pickedArea = 0;
+  S.base = null; S.piece = null; S.prefIdx = null; S.selHist = []; S.tapQueue = []; S.sel = null; S.pickedArea = 0;
   updateOverlay(); updateSelBar(); draw();
 }
+// Undo inside the current selection: drop the latest piece / brush stroke. Returns false if there was nothing.
+function undoSel() {
+  if (S.piece) { S.piece = null; rebuildSel(); return true; }
+  if (S.selHist.length) { S.base = S.selHist.pop(); rebuildSel(); return true; }
+  if (S.base) { clearSel(); return true; }
+  return false;
+}
+function startStroke() {
+  commitPiece();
+  S.selHist.push(S.base ? S.base.slice() : null);
+  if (!S.base) S.base = new Uint8Array(S.orig.width * S.orig.height);
+}
 function brushAt(ix, iy, erase) {
-  ensureMasks();
-  const { width: w, height: h } = S.orig;
+  const { width: w, height: h } = S.orig, b = S.base;
   const r = Math.max(1, +$('brush-size').value / S.view.s / 2);
-  const tgt = erase ? S.eraseMask : S.addMask, other = erase ? S.addMask : S.eraseMask;
   const x0 = Math.max(0, Math.floor(ix - r)), x1 = Math.min(w - 1, Math.ceil(ix + r));
   const y0 = Math.max(0, Math.floor(iy - r)), y1 = Math.min(h - 1, Math.ceil(iy + r));
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-    if ((x - ix) ** 2 + (y - iy) ** 2 <= r * r) { tgt[y * w + x] = 1; other[y * w + x] = 0; }
+    if ((x - ix) ** 2 + (y - iy) ** 2 <= r * r) b[y * w + x] = erase ? 0 : 1;
   }
 }
 
@@ -226,8 +245,8 @@ function pickAt(ix, iy) {
   const m = S.mini, a = m.labels[iy * S.orig.width + ix];
   if (!a) { status('No part there. Use Select to make one.', 2000); return; }
   clearSel();
-  ensureMasks();
-  for (let i = 0; i < m.labels.length; i++) if (m.labels[i] === a) S.addMask[i] = 1;
+  S.base = new Uint8Array(m.labels.length);
+  for (let i = 0; i < m.labels.length; i++) if (m.labels[i] === a) S.base[i] = 1;
   S.pickedArea = a;
   rebuildSel();
 }
@@ -346,7 +365,7 @@ cv.addEventListener('pointerdown', (e) => {
   if (ptrs.size > 2) return;
   const brush = S.tool === 'add' || S.tool === 'erase';
   gest = { mode: brush ? 'brush' : S.tool === 'crop' ? 'crop' : 'tap', x0: x, y0: y, moved: false, v: { ...S.view }, last: toImg(x, y) };
-  if (brush) { S.strokeActive = true; const [ix, iy] = toImg(x, y); brushAt(ix, iy, S.tool === 'erase'); rebuildSelFast(); }
+  if (brush) { S.strokeActive = true; startStroke(); const [ix, iy] = toImg(x, y); brushAt(ix, iy, S.tool === 'erase'); rebuildSelFast(); }
   if (S.tool === 'crop') { const [ix, iy] = toImg(x, y); S.crop = { x0: ix, y0: iy, x1: ix, y1: iy }; draw(); }
 });
 cv.addEventListener('pointermove', (e) => {
@@ -394,9 +413,8 @@ function rebuildSelFast() { if (fastQueued) return; fastQueued = true; requestAn
 function onTap(ix, iy) {
   if (S.tool === 'pick') { pickAt(ix, iy); return; }
   if (S.tool === 'select') {
-    if (S.pickedArea && !S.points.length) { /* growing a picked part: keep it via addMask */ }
-    S.points.push({ x: (ix + 0.5) / S.orig.width, y: (iy + 0.5) / S.orig.height, label: $('neg-point').checked ? 0 : 1 });
-    decode();
+    S.tapQueue.push({ x: (ix + 0.5) / S.orig.width, y: (iy + 0.5) / S.orig.height, sign: $('neg-point').checked ? -1 : 1 });
+    runQueue();
   }
 }
 
@@ -415,14 +433,15 @@ function setTool(t) {
 }
 function updateSelBar() {
   const on = !!S.sel && S.tool !== 'crop';
+  $('btn-undo').disabled = !(S.sel || S.piece || S.selHist.length || S.undo.length);
   $('sel-bar').classList.toggle('hidden', !on);
   $('roles-box').classList.toggle('hidden', on);
   if (!on) return;
   const m = S.mini;
   const cur = S.pickedArea ? m.areas[S.pickedArea]?.role : null;
   $('sel-info').textContent = S.pickedArea ? `Part: ${cur}` : `Selection (${S.selCount.toLocaleString()} px)`;
-  $('sel-smaller').disabled = !S.samMasks || S.samIdx <= 0;
-  $('sel-larger').disabled = !S.samMasks || S.samIdx >= S.samMasks.length - 1;
+  $('sel-smaller').disabled = !S.piece || S.piece.idx <= 0;
+  $('sel-larger').disabled = !S.piece || S.piece.idx >= S.piece.masks.length - 1;
   const box = $('assign-roles'); box.innerHTML = '';
   m.roles.forEach(r => {
     const b = document.createElement('button'); b.className = 'chip' + (r === cur ? ' primary' : '');
@@ -439,11 +458,11 @@ function updateSelBar() {
     del.onclick = removePicked; box.appendChild(del);
   }
 }
-$('sel-smaller').onclick = () => { if (S.samMasks && S.samIdx > 0) { S.samIdx--; rebuildSel(); } };
-$('sel-larger').onclick = () => { if (S.samMasks && S.samIdx < S.samMasks.length - 1) { S.samIdx++; rebuildSel(); } };
+$('sel-smaller').onclick = () => { if (S.piece && S.piece.idx > 0) { S.piece.idx--; if (S.piece.sign > 0) S.prefIdx = S.piece.idx; rebuildSel(); } };
+$('sel-larger').onclick = () => { if (S.piece && S.piece.idx < S.piece.masks.length - 1) { S.piece.idx++; if (S.piece.sign > 0) S.prefIdx = S.piece.idx; rebuildSel(); } };
 $('sel-clear').onclick = clearSel;
 $('show-areas').onchange = (e) => { S.showAreas = e.target.checked; updateOverlay(); draw(); };
-$('btn-undo').onclick = doUndo;
+$('btn-undo').onclick = () => { if (!undoSel()) doUndo(); };
 const hold = $('btn-hold');
 hold.addEventListener('pointerdown', (e) => { e.preventDefault(); S.hold = true; draw(); });
 for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) hold.addEventListener(ev, () => { if (S.hold) { S.hold = false; draw(); } });
@@ -900,4 +919,4 @@ async function start() {
   }
 }
 start();
-window.MP = { S, importPhoto, assignSel, setTool, onTap, openPaintEditor, requestPaint, applyScheme, importScheme };
+window.MP = { S, clearSel, undoSel, startStroke, brushAt, rebuildSel, importPhoto, assignSel, setTool, onTap, openPaintEditor, requestPaint, applyScheme, importScheme };

@@ -8,9 +8,9 @@ takes the same paint, keeping the photo's own shading.
 
 ## Using it
 1. **Import** a photo. Grey or white undercoated minis on a plain, darker background work best. **⛶ Crop** away anything else.
-2. **✦ Select**: tap a part. Tap more spots to grow the selection, tick *Exclude taps* to cut bits out,
-   or use **− Smaller / + Larger** (SAM offers roughly sub-part / part / whole figure). Pinch to zoom and
-   fix edges with the **🖌 Add / ⌫ Erase** brushes.
+2. **✦ Select**: tap a part. Each tap adds a piece; with *Exclude taps* ticked a tap cuts a piece out.
+   **− Smaller / + Larger** change the latest piece (SAM offers roughly sub-part / part / whole figure), and later
+   taps keep that size. Pinch to zoom and fix edges with the **🖌 Add / ⌫ Erase** brushes. **↶** steps back.
 3. Tap a **role** to assign the selection. New parts paint over old ones, so do big areas first, then details.
 4. Tap a role in the list to set its **paint**: colour (starter paints, your own paints, or any colour),
    shading depth, wash (darkens recesses), edge highlight, metallic finish. Hold **◐ Original** to compare.

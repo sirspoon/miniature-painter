@@ -25,15 +25,11 @@ const TAPS = JSON.parse(process.env.TAPS || '[]');
     await page.waitForFunction((h0) => MP.S.orig.height !== h0 && MP.S.sam.embedded, h0, { timeout: 60000 });
     console.log('PASS cropped to ' + (await page.evaluate(() => MP.S.orig.width + 'x' + MP.S.orig.height)));
   }
-  for (const [fx, fy, role, extra] of TAPS) {
-    await page.evaluate(([fx, fy, extra]) => {
-      MP.S.points = []; MP.S.samMasks = null;
-      const S = MP.S; S.reqDone = false;
-      MP.setTool('select');
+  for (const [fx, fy, role] of TAPS) {
+    await page.evaluate(([fx, fy]) => {
+      const S = MP.S; MP.clearSel(); MP.setTool('select');
       MP.onTap(Math.floor(fx * S.orig.width), Math.floor(fy * S.orig.height));
-      for (const [ex, ey, lab] of (extra || [])) S.points.push({ x: ex, y: ey, label: lab ?? 1 });
-    }, [fx, fy, extra]);
-    if (extra && extra.length) await page.evaluate(() => { MP.S.sam.reqId++; MP.S.sam.worker.postMessage({ type: 'decode', id: MP.S.sam.reqId, points: MP.S.points }); });
+    }, [fx, fy]);
     await page.waitForFunction(() => MP.S.sel, null, { timeout: 30000 });
     const n = await page.evaluate((role) => { const c = MP.S.selCount; MP.assignSel(role); return c; }, role);
     console.log(`${n > 50 ? 'PASS' : 'FAIL'} ${role}: ${n} px`);
@@ -41,6 +37,33 @@ const TAPS = JSON.parse(process.env.TAPS || '[]');
   await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(__dirname, 'out', 'app.png') });
   const ok = (c, msg) => console.log((c ? 'PASS ' : 'FAIL ') + msg);
+  if (TAPS.length) {
+    // Owner's scenario: tap, Smaller, erase part of it, tap again (inside the erased bit): the new piece is added.
+    const [fx, fy] = TAPS[0];
+    const at = (dx, dy) => page.evaluate(([x, y]) => { const S = MP.S; return [Math.floor(x * S.orig.width), Math.floor(y * S.orig.height)]; }, [fx + dx, fy + dy]);
+    const tap = async (p, neg) => { const n0 = await page.evaluate(() => MP.S.reqDoneCount = (MP.S.sam.reqId)); await page.evaluate(([p, neg]) => { document.getElementById('neg-point').checked = !!neg; MP.setTool('select'); MP.onTap(p[0], p[1]); }, [p, neg]); await page.waitForFunction((n0) => MP.S.sam.reqId > n0 && !MP.S.decoding && !MP.S.tapQueue.length, n0, { timeout: 30000 }); };
+    const cnt = () => page.evaluate(() => MP.S.selCount || 0);
+    const has = (p) => page.evaluate((p) => !!(MP.S.sel && MP.S.sel[p[1] * MP.S.orig.width + p[0]]), p);
+    await page.evaluate(() => MP.clearSel());
+    const p1 = await at(0, 0);
+    await tap(p1); const c1 = await cnt();
+    await page.click('#sel-smaller'); const c2 = await cnt();
+    ok(c2 < c1 && c2 > 0, `Smaller shrinks the piece (${c1} -> ${c2})`);
+    // erase around the tap point via the brush code path
+    await page.evaluate((p) => { MP.setTool('erase'); document.getElementById('brush-size').value = 80; MP.startStroke(); MP.brushAt(p[0], p[1], true); MP.rebuildSel(); }, p1);
+    ok(!(await has(p1)), 'erase removes pixels at the tap point');
+    await tap(p1);
+    ok(await has(p1), 'tapping inside an erased area adds it back');
+    ok((await cnt()) <= c2 + 50, `the new tap keeps the Smaller size (${await cnt()} vs ${c2})`);
+    const c3 = await cnt();
+    const p2 = await at(0.03, 0.02); await tap(p2); const c4 = await cnt();
+    ok(c4 >= c3 && await has(p2), `second tap adds its piece (${c3} -> ${c4})`);
+    await tap(p2, true); const c5 = await cnt();
+    ok(c5 < c4 && !(await has(p2)), `exclude tap cuts a piece out (${c4} -> ${c5})`);
+    await page.evaluate(() => MP.undoSel()); ok((await cnt()) === c4, 'undo restores the excluded piece');
+    await page.evaluate(() => MP.undoSel()); ok((await cnt()) === c3, 'undo again removes the second piece');
+    await page.evaluate(() => { document.getElementById('neg-point').checked = false; MP.clearSel(); });
+  }
   if (TAPS.length) {
     // paint editor: choose a swatch for the first role
     const role = TAPS[0][2];

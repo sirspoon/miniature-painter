@@ -13,6 +13,11 @@
 - v0.4 (2026-12-02): updates now arrive on the next open. The old service worker could keep serving stale files
   (GitHub Pages lets browsers reuse files for 10 minutes and the cache stored those copies). Now network-first,
   skipping the HTTP cache, with an automatic one-time reload when a new version takes over.
+- v0.5 (2026-12-02): selection reworked after the owner struggled with the hair. Each tap is its own AI query and
+  adds a piece (Exclude taps: cuts one out, starting with the smallest piece); Smaller/Larger change the latest piece
+  and later taps keep that size; brushes edit the result, and taps can add back erased areas; ↶ steps back through
+  the selection. (Before: erased pixels were blocked for good, and a second tap re-ran SAM with all points and
+  replaced the selection.)
 
 ## Ideas / to do (owner's wishes)
 - **Select similar** (tap one boot → other suggested) and auto-grouping by material.

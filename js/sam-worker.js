@@ -6,41 +6,48 @@ const MODEL = 'Xenova/slimsam-77-uniform';
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 
-let model = null, processor = null, loading = null;
+let model = null, processor = null, loading = null, engine = null, used = 'cpu';
 let embed = null, inputs = null; // for the current image
 
-async function load() {
-  if (model) return;
-  if (!loading) loading = (async () => {
+// Engines: 'cpu' = WASM with 8-bit weights (reliable, the tested default).
+// 'gpu' = WebGPU at full precision (faster on most phones; experimental).
+// Never fp16 on WebGPU: on phones it produced garbage masks.
+async function load(want) {
+  want = want === 'gpu' ? 'gpu' : 'cpu';
+  if (model && engine === want) return;
+  if (loading && engine === want) return loading;
+  engine = want; model = null; embed = null;
+  loading = (async () => {
     const progress_callback = (p) => {
       if (p.status === 'progress' && p.total) postMessage({ type: 'progress', file: p.file, loaded: p.loaded, total: p.total });
     };
-    let device = 'wasm';
-    try { if (self.navigator?.gpu && await navigator.gpu.requestAdapter()) device = 'webgpu'; } catch (e) {}
-    try {
-      model = await SamModel.from_pretrained(MODEL, { dtype: device === 'webgpu' ? 'fp16' : 'q8', device, progress_callback });
-    } catch (e) {
-      // WebGPU can fail on some phones: fall back to plain WASM.
-      device = 'wasm';
-      model = await SamModel.from_pretrained(MODEL, { dtype: 'q8', device, progress_callback });
+    used = 'cpu';
+    if (want === 'gpu') {
+      try {
+        if (!self.navigator?.gpu || !(await navigator.gpu.requestAdapter())) throw new Error('no WebGPU');
+        model = await SamModel.from_pretrained(MODEL, { dtype: 'fp32', device: 'webgpu', progress_callback });
+        used = 'gpu';
+      } catch (e) { postMessage({ type: 'note', message: 'Graphics-chip mode is not available here, using CPU' }); }
     }
-    processor = await AutoProcessor.from_pretrained(MODEL, { progress_callback });
-    postMessage({ type: 'ready', device });
+    if (!model) model = await SamModel.from_pretrained(MODEL, { dtype: 'q8', device: 'wasm', progress_callback });
+    processor ||= await AutoProcessor.from_pretrained(MODEL, { progress_callback });
+    postMessage({ type: 'ready', engine: used });
   })();
-  await loading;
+  try { await loading; } finally { loading = null; }
 }
 
 self.onmessage = async (ev) => {
   const m = ev.data;
   try {
-    if (m.type === 'load') { await load(); }
+    if (m.type === 'load') { await load(m.engine); }
     else if (m.type === 'embed') {
-      await load();
+      await load(m.engine);
+      const t0 = performance.now();
       embed = null;
       const img = new RawImage(new Uint8ClampedArray(m.data), m.w, m.h, 4).rgb();
       inputs = await processor(img);
       embed = await model.get_image_embeddings(inputs);
-      postMessage({ type: 'embedded', token: m.token });
+      postMessage({ type: 'embedded', token: m.token, ms: performance.now() - t0, engine: used });
     } else if (m.type === 'decode') {
       if (!embed) throw new Error('no image');
       const rs = inputs.reshaped_input_sizes[0]; // [h, w]

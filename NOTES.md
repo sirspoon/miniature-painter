@@ -7,6 +7,9 @@
 
 - v0.2 (2026-12-02): proprietary LICENSE (all rights reserved, public to view), THIRD_PARTY_NOTICES.md,
   About screen (⋮ → About, licence & credits); version shown at start (toast, corner tag, start screen).
+- v0.3 (2026-12-02): fixed garbage selections on phones. WebGPU ran SlimSAM in fp16, which produced random blobs.
+  Default is now CPU (WASM, 8-bit), with ⋮ → "AI select engine" to try the graphics chip at fp32 (experimental).
+  The status shows how long the analysis took and which engine was used.
 
 ## Ideas / to do (owner's wishes)
 - **Select similar** (tap one boot → other suggested) and auto-grouping by material.
@@ -19,5 +22,9 @@
   heavier models (inpainting) and do real-phone testing over USB.
 
 ## Decisions
+- Never run SAM in fp16 on WebGPU (garbage masks on the owner's Android phone).
+- Model comparison (tools/model-compare.js, 2026-12-02, on the owner's grey mini): SlimSAM-77 q8, SAM ViT-B q8
+  (~105 MB) and SAM 2.1 tiny (transformers.js 3.8.1+; its int8 build doesn't load in WASM, q4/fp16 do) gave similar
+  masks. A bigger model is not the fix for grey minis: the parts have few visible edges. Kept SlimSAM-77 (~14 MB).
 - SAM's top-scored mask is often the whole figure; a single tap takes the middle mask instead.
 - New parts paint over existing ones (big areas first, details after).

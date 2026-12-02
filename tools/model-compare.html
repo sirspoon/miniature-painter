@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Model compare</title></head>
+<body style="background:#111;color:#ddd;font:13px sans-serif">
+<p>Compares segmentation models on one photo. Driven by tools/model-compare.js; results in window.RESULT.</p>
+<script type="module">
+// ?model=Xenova/slimsam-77-uniform&dtype=q8&device=wasm&kind=sam
+import * as T from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
+T.env.allowLocalModels = false;
+const q = new URLSearchParams(location.search);
+const kind = q.get('kind') || 'sam';
+window.run = async (imgUrl, points) => {
+  const Model = kind === 'sam2' ? T.Sam2Model : T.SamModel;
+  const t0 = performance.now();
+  const model = await Model.from_pretrained(q.get('model'), { dtype: q.get('dtype'), device: q.get('device') || 'wasm' });
+  const processor = await T.AutoProcessor.from_pretrained(q.get('model'));
+  const t1 = performance.now();
+  const img = await T.RawImage.read(imgUrl);
+  const inputs = await processor(img);
+  const emb = await model.get_image_embeddings(inputs);
+  const t2 = performance.now();
+  const out = [];
+  for (const p of points) {
+    const rs = inputs.reshaped_input_sizes[0];
+    const input_points = new T.Tensor('float32', [p[0] * rs[1], p[1] * rs[0]], [1, 1, 1, 2]);
+    const input_labels = new T.Tensor('int64', [1n], [1, 1, 1]);
+    const r = await model({ ...emb, input_points, input_labels });
+    const masks = await processor.post_process_masks(r.pred_masks, inputs.original_sizes, inputs.reshaped_input_sizes);
+    const m = masks[0]; const n = m.dims[1], sz = img.width * img.height;
+    const res = [];
+    for (let k = 0; k < n; k++) { const a = m.data.subarray(k * sz, (k + 1) * sz); let c = 0; for (const v of a) c += v; res.push({ c, score: r.iou_scores.data[k], mask: a.slice() }); }
+    out.push(res);
+  }
+  const t3 = performance.now();
+  window.LAST = { w: img.width, h: img.height, out };
+  return { load: t1 - t0, embed: t2 - t1, decode: (t3 - t2) / points.length, w: img.width, h: img.height, out: out.map(ms => ms.map(m => ({ c: m.c, score: m.score }))) };
+};
+window.ready = true;
+</script></body></html>

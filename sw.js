@@ -1,6 +1,6 @@
 // Offline support: the app's own files are served from cache and refreshed in the background;
 // the AI library from the CDN is cached the first time it loads. (The model files are cached by transformers.js itself.)
-const CACHE = 'mini-painter-v2';
+const CACHE = 'mini-painter-v3';
 const SHELL = ['./', 'index.html', 'style.css', 'js/app.js', 'js/render.js', 'js/store.js', 'js/paints.js', 'js/sam-worker.js', 'manifest.webmanifest', 'icon.svg', 'LICENSE', 'THIRD_PARTY_NOTICES.md'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {

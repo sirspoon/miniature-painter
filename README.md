@@ -51,6 +51,9 @@ CROP='[0,0.27,1,0.84]' TAPS='[[0.54,0.088,"Hair"],[0.616,0.561,"Armour"]]' node 
 ```
 Screenshots go to `tools/out/`.
 
+`tools/model-compare.js` runs several segmentation models at the same tap points on one photo and saves a grid of
+their masks (see the top of the file; set `CONFIGS` and `POINTS`).
+
 ## Ideas / next steps
 - **Select similar**: tap one boot and get the other suggested (compare part features with DINOv2 / CLIP).
 - **Auto-grouping**: label parts by material with a small CLIP model offline, or optionally ask a vision AI online.

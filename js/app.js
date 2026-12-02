@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '0.2';
+export const VERSION = '0.3';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -58,8 +58,10 @@ function samWorker() {
     } else if (m.type === 'embedded') {
       if (m.token !== S.sam.token) return;
       S.sam.embedded = true;
-      status('Ready: tap a part of the miniature', 2500);
+      status(`Ready: tap a part of the miniature (analysed in ${(m.ms / 1000).toFixed(1)}s, ${m.engine === 'gpu' ? 'graphics chip' : 'CPU'})`, 4000);
       if (S.sam.pending) decode();
+    } else if (m.type === 'note') {
+      status(m.message, 3000);
     } else if (m.type === 'mask') {
       if (m.id !== S.sam.reqId || m.token !== S.sam.token) return;
       onMasks(m.data, m.scores, m.n);
@@ -73,13 +75,14 @@ function samWorker() {
   S.sam.worker = w;
   return w;
 }
+const aiEngine = () => localStorage.getItem('mp-engine') === 'gpu' ? 'gpu' : 'cpu';
 function embedCurrent() {
   if (!S.orig) return;
   S.sam.embedded = false; S.sam.failed = false; S.sam.token++;
   if (!S.sam.ready) status('Loading AI select…');
   else status('Analysing photo…');
   const data = S.orig.data.slice().buffer;
-  samWorker().postMessage({ type: 'embed', data, w: S.orig.width, h: S.orig.height, token: S.sam.token }, [data]);
+  samWorker().postMessage({ type: 'embed', engine: aiEngine(), data, w: S.orig.width, h: S.orig.height, token: S.sam.token }, [data]);
 }
 function decode() {
   S.sam.pending = false;
@@ -680,6 +683,12 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
   add('Import photo', () => { closeSheet(); $('file-photo').click(); });
   if (S.mini) add('Save painted image (PNG)', () => { S.outCv.toBlob(b => download((S.mini.name || 'mini') + '.png', b)); closeSheet(); });
   add('Fit to screen', () => { fitView(); closeSheet(); });
+  add(`AI select engine: ${aiEngine() === 'gpu' ? 'Graphics chip (experimental)' : 'CPU (reliable)'} – change`, () => {
+    localStorage.setItem('mp-engine', aiEngine() === 'gpu' ? 'cpu' : 'gpu');
+    closeSheet();
+    status(`Switched to ${aiEngine() === 'gpu' ? 'graphics chip (experimental)' : 'CPU'}`, 2000);
+    clearSel(); if (S.orig) embedCurrent();
+  });
   add('Paints', openPaints);
   add('Back up everything (file)', backup);
   add('Restore from back-up file', () => { closeSheet(); $('file-json').click(); });

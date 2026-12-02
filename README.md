@@ -14,7 +14,9 @@ takes the same paint, keeping the photo's own shading.
 3. Tap a **role** to assign the selection. New parts paint over old ones, so do big areas first, then details.
 4. Tap a role in the list to set its **paint**: colour (starter paints, your own paints, or any colour),
    shading depth, wash (darkens recesses), edge highlight, metallic finish. Hold **◐ Original** to compare.
-5. **☝ Pick** a finished part to change its role, refine it or remove it. **↶** undoes part changes.
+5. **✎ Edit**: tap a finished part, reshape it (Select taps, Add / Erase), then **✓ Save**, or move it to another
+   role. Erase with nothing selected edits the part under your finger. Untick *Cover other parts* to save a new
+   part only where nothing is painted yet. **↶** undoes.
 6. **Schemes** save the role colours: apply one to another miniature or to *all* of them, duplicate it to try
    variations, share it as a link or file.
 7. **⋮ More**: save the painted image as a PNG, manage your paints, back up / restore everything as one file.
@@ -49,7 +51,7 @@ schemes, pick/remove/undo, brush, applying a scheme to a second miniature, and s
 ```
 CROP='[0,0.27,1,0.84]' TAPS='[[0.54,0.088,"Hair"],[0.616,0.561,"Armour"]]' node tools/smoke-test.js photo.jpg
 ```
-Screenshots go to `tools/out/`.
+Screenshots go to `tools/out/`. `node tools/edit-test.js <photo>` checks editing finished parts with touch input.
 
 `tools/model-compare.js` runs several segmentation models at the same tap points on one photo and saves a grid of
 their masks (see the top of the file; set `CONFIGS` and `POINTS`).

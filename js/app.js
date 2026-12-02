@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '0.6';
+export const VERSION = '0.7';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -217,7 +217,7 @@ function rebuildSel() {
   updateOverlay(); updateSelBar(); draw();
 }
 function clearSel() {
-  S.base = null; S.piece = null; S.prefIdx = null; S.selHist = []; S.posTaps = []; S.tapQueue = []; S.sel = null; S.pickedArea = 0;
+  S.selCount = 0; S.base = null; S.piece = null; S.prefIdx = null; S.selHist = []; S.posTaps = []; S.tapQueue = []; S.sel = null; S.pickedArea = 0;
   updateOverlay(); updateSelBar(); draw();
 }
 // Undo inside the current selection: drop the latest piece / brush stroke. Returns false if there was nothing.
@@ -263,20 +263,54 @@ function compactAreas() {
   for (let i = 0; i < m.labels.length; i++) m.labels[i] = map[m.labels[i]];
   m.areas = areas;
 }
+// Remove stray specks from part `id`: islands under 5% of the part (and under 0.03% of the photo).
+// The part's largest island always stays, so tiny parts such as eyes are safe.
+function dropSpecks(L, id, w, h) {
+  const seen = new Uint8Array(L.length), stack = new Int32Array(L.length), comps = [];
+  let total = 0;
+  for (let s0 = 0; s0 < L.length; s0++) {
+    if (seen[s0] || L[s0] !== id) continue;
+    const comp = []; let top = 0; stack[top++] = s0; seen[s0] = 1;
+    while (top) {
+      const i = stack[--top]; comp.push(i);
+      const x = i % w, y = (i / w) | 0;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1])
+        if (j >= 0 && !seen[j] && L[j] === id) { seen[j] = 1; stack[top++] = j; }
+    }
+    comps.push(comp); total += comp.length;
+  }
+  if (comps.length < 2) return;
+  const limit = Math.min(total * 0.05, L.length * 0.0003);
+  const biggest = comps.reduce((a, b) => (b.length > a.length ? b : a));
+  for (const c of comps) if (c !== biggest && c.length <= limit) for (const i of c) L[i] = 0;
+}
 function assignSel(role) {
   if (!S.sel) return;
+  const wasEditing = !!S.pickedArea;
   pushUndo();
   const m = S.mini;
   if (m.areas.length >= 250) compactAreas();
   if (S.pickedArea) for (let i = 0; i < m.labels.length; i++) if (m.labels[i] === S.pickedArea) m.labels[i] = 0;
-  const id = m.areas.length;
+  const id = m.areas.length, L = m.labels, w = S.orig.width, h = S.orig.height;
   m.areas.push({ role });
-  for (let i = 0; i < m.labels.length; i++) if (S.sel[i]) m.labels[i] = id;
+  const cover = $('cover-parts').checked;
+  for (let i = 0; i < L.length; i++) if (S.sel[i] && (cover || !L[i])) L[i] = id;
+  dropSpecks(L, id, w, h);
+  // Join touching parts of the same role into this one, so a part saved in several goes edits as one.
+  const join = new Set();
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x; if (L[i] !== id) continue;
+    for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1]) {
+      const a = j >= 0 ? L[j] : 0;
+      if (a && a !== id && m.areas[a] && m.areas[a].role === role) join.add(a);
+    }
+  }
+  if (join.size) for (let i = 0; i < L.length; i++) if (join.has(L[i])) L[i] = id;
   compactAreas();
   if (!m.paint[role]) { const p = paintByName(DEFAULT_PAINT[role]) || S.paints[(m.roles.indexOf(role) * 7) % S.paints.length]; m.paint[role] = specFromPaint(p); }
   clearSel();
   partsChanged();
-  status(`Painted as ${role}. Tap the next part.`, 2000);
+  status(wasEditing ? `Saved ${role}` : `Painted as ${role}. Tap the next part.`, 2000);
 }
 function removePicked() {
   if (!S.pickedArea) return;
@@ -287,7 +321,7 @@ function removePicked() {
 }
 function pickAt(ix, iy) {
   const m = S.mini, a = m.labels[iy * S.orig.width + ix];
-  if (!a) { status('No part there. Use Select to make one.', 2000); return; }
+  if (!a) { status('No painted part there. Use ✦ Select to make one.', 2000); return; }
   clearSel();
   S.base = new Uint8Array(m.labels.length);
   for (let i = 0; i < m.labels.length; i++) if (m.labels[i] === a) S.base[i] = 1;
@@ -418,6 +452,12 @@ cv.addEventListener('pointerdown', (e) => {
   if (ptrs.size > 2) return;
   const brush = S.tool === 'add' || S.tool === 'erase';
   gest = { mode: brush ? 'brush' : S.tool === 'crop' ? 'crop' : 'tap', x0: x, y0: y, moved: false, v: { ...S.view }, last: toImg(x, y) };
+  if (brush && S.tool === 'erase' && !S.sel) {
+    const [ix, iy] = toImg(x, y).map(Math.floor);
+    const a = ix >= 0 && iy >= 0 && ix < S.orig.width && iy < S.orig.height ? S.mini.labels[iy * S.orig.width + ix] : 0;
+    if (a) { pickAt(ix, iy); status(`Editing ${S.mini.areas[a].role}: erase, then ✓ Save`, 2500); }
+    else { status('Nothing selected here. Erase works on the selection or on a painted part.', 2500); gest.mode = 'none'; return; }
+  }
   if (brush) { S.strokeActive = true; startStroke(); const [ix, iy] = toImg(x, y); brushAt(ix, iy, S.tool === 'erase'); rebuildSelFast(); }
   if (S.tool === 'crop') { const [ix, iy] = toImg(x, y); S.crop = { x0: ix, y0: iy, x1: ix, y1: iy }; draw(); }
 });
@@ -492,7 +532,14 @@ function updateSelBar() {
   if (!on) return;
   const m = S.mini;
   const cur = S.pickedArea ? m.areas[S.pickedArea]?.role : null;
-  $('sel-info').textContent = S.pickedArea ? `Part: ${cur}` : `Selection (${S.selCount.toLocaleString()} px)`;
+  const editing = !!S.pickedArea;
+  $('sel-info').innerHTML = editing ? `Editing part: <b>${esc(cur)}</b>` : 'New selection';
+  $('sel-clear').classList.toggle('hidden', editing);
+  $('edit-actions').classList.toggle('hidden', !editing);
+  $('sel-hint').textContent = editing
+    ? 'Change it with Select taps (Exclude taps cuts bits out) or the Add / Erase brushes, then ✓ Save. Or tap another role to move it there.'
+    : 'Each tap adds a piece. Tick "Exclude taps" and tap to cut bits out (shown red). Add / Erase brush the edges; ↶ undoes.';
+  $('assign-label').textContent = editing ? 'Or move it to:' : 'Save it as:';
   const cut = S.piece && S.piece.sign < 0;
   $('sel-smaller').textContent = cut ? '− Cut less' : '− Smaller';
   $('sel-larger').textContent = cut ? '+ Cut more' : '+ Larger';
@@ -500,7 +547,8 @@ function updateSelBar() {
   $('sel-larger').disabled = !S.piece || S.piece.idx >= pieceLen() - 1;
   const box = $('assign-roles'); box.innerHTML = '';
   m.roles.forEach(r => {
-    const b = document.createElement('button'); b.className = 'chip' + (r === cur ? ' primary' : '');
+    if (editing && r === cur) return;
+    const b = document.createElement('button'); b.className = 'chip';
     const p = m.paint[r];
     b.innerHTML = `<span class="sw" style="background:${p ? p.hex : 'transparent'}"></span>${esc(r)}`;
     b.onclick = () => assignSel(r);
@@ -509,11 +557,10 @@ function updateSelBar() {
   const nb = document.createElement('button'); nb.className = 'chip'; nb.textContent = '+ New role';
   nb.onclick = () => { const r = addRole(); if (r) assignSel(r); };
   box.appendChild(nb);
-  if (S.pickedArea) {
-    const del = document.createElement('button'); del.className = 'chip danger'; del.textContent = 'Remove part';
-    del.onclick = removePicked; box.appendChild(del);
-  }
 }
+$('edit-save').onclick = () => { const r = S.mini.areas[S.pickedArea]?.role; if (r) assignSel(r); };
+$('edit-cancel').onclick = () => { clearSel(); status('No changes made', 1500); };
+$('edit-remove').onclick = removePicked;
 const pieceLen = () => S.piece ? (S.piece.sign < 0 ? S.piece.cands.length : S.piece.masks.length) : 0;
 $('sel-smaller').onclick = () => { if (S.piece && S.piece.idx > 0) { S.piece.idx--; if (S.piece.sign > 0) S.prefIdx = S.piece.idx; rebuildSel(); } };
 $('sel-larger').onclick = () => { if (S.piece && S.piece.idx < pieceLen() - 1) { S.piece.idx++; if (S.piece.sign > 0) S.prefIdx = S.piece.idx; rebuildSel(); } };
@@ -775,7 +822,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p><b>3. Give it a role</b> (Armour, Cloth, Skin…). Every part with the same role gets the same paint.</p>
     <p><b>4. Paint</b>: tap a role to choose its colour, shading, wash, edge highlight and metallic finish. Hold ◐ Original to compare.</p>
     <p><b>5. Schemes</b> save the role colours so you can apply them to other miniatures, or all of them at once, and share them as a link or file.</p>
-    <p>☝ Pick lets you tap a finished part to change its role, fix it or remove it.</p>
+    <p>✎ Edit: tap a finished part to reshape it (Select taps, Add / Erase), then ✓ Save, or move it to another role. Erase with nothing selected edits the part under your finger.</p>
     <p class="small">Version ${VERSION}. The AI select model (~14 MB) downloads the first time; after that the app works offline.</p></div>`))));
   body.appendChild(menu);
   body.appendChild(h(`<div class="small" style="margin-top:10px;text-align:center">Mini Painter v${VERSION}</div>`));

@@ -22,6 +22,12 @@
   spot (as "yes") plus the spot (as "no"), which on the owner's mini turns "crest + face" into just the crest; the plain
   "remove the piece here" cut-outs are kept as alternatives. Cut less / Cut more step through them, and the cut-out
   shows striped red until the next tap. Tapping outside the selection with Exclude on just says so.
+- v0.7 (2026-12-02): editing finished parts made clear. "☝ Pick" is now "✎ Edit": the bar says "Editing part: X"
+  with ✓ Save / Cancel / Remove part, other roles under "Or move it to:"; new selections say "Save it as:".
+  Erase with nothing selected opens the part under the finger. Saving joins touching parts of the same role into one
+  part (the owner's chest plate had become 3 parts) and drops stray specks (islands < 5% of the part and < 0.03% of the
+  photo; the main island always stays). "Cover other parts" tick box (default on) controls painting over existing parts.
+  Test: tools/edit-test.js.
 
 ## Ideas / to do (owner's wishes)
 - **Select similar** (tap one boot → other suggested) and auto-grouping by material.

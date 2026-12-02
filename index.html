@@ -38,7 +38,7 @@
       <button data-tool="select" class="tool on" title="Tap a part to select it">✦ Select</button>
       <button data-tool="add" class="tool" title="Brush onto the selection">🖌 Add</button>
       <button data-tool="erase" class="tool" title="Brush off the selection">⌫ Erase</button>
-      <button data-tool="pick" class="tool" title="Tap a painted part to edit or change its role">☝ Pick</button>
+      <button data-tool="pick" class="tool" title="Tap a painted part to change it">✎ Edit</button>
       <button data-tool="crop" class="tool" title="Crop the photo">⛶ Crop</button>
     </div>
     <div id="tool-opts" class="row hidden">
@@ -51,9 +51,15 @@
         <span id="sel-info" class="grow">Selection</span>
         <button id="sel-smaller" title="Smaller piece">− Smaller</button>
         <button id="sel-larger" title="Larger piece">+ Larger</button>
-        <button id="sel-clear">✕</button>
+        <button id="sel-clear" title="Clear the selection">✕</button>
       </div>
-      <div class="hint">Each tap adds a piece. With "Exclude taps" ticked, tap a selected bit to cut it out (shown in red; Cut less / Cut more adjust it). ↶ undoes the last step. Then give it a role:</div>
+      <div id="edit-actions" class="row hidden">
+        <button id="edit-save" class="primary">✓ Save</button><button id="edit-cancel">Cancel</button>
+        <span class="grow"></span><button id="edit-remove" class="danger">Remove part</button>
+      </div>
+      <div id="sel-hint" class="hint"></div>
+      <div class="row"><span id="assign-label" class="small grow"></span>
+        <label class="chk" title="When ticked, the new part paints over parts already there"><input id="cover-parts" type="checkbox" checked> Cover other parts</label></div>
       <div id="assign-roles" class="chips"></div>
     </div>
 

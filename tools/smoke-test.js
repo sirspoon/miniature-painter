@@ -1,6 +1,6 @@
 // Browser check of the whole app on a phone-sized screen (touch): import a photo, crop, tap-fill parts, Smaller /
 // Larger, "Keep other colours", tap erase (including cutting a bit out of an earlier fill), brush and eraser strokes
-// with edge snapping, undo, the paint editor, schemes, share link, and opening a mini saved by v0.7 or earlier.
+// with edge snapping, undo, the paint editor, ✨ Parts, schemes, share link, and opening a mini saved by v0.7 or earlier.
 // Usage: node tools/smoke-test.js <photo> [url]   (serve the folder first: python3 -m http.server 8765)
 // Env: CROP='[x0,y0,x1,y1]' (fractions), FILLS='[[x,y,"Role"],...]' (fractions of the cropped photo),
 //      CUT='[x,y,x2,y2]': a fill tap at x,y whose piece covers x2,y2, which a tap erase should then remove,
@@ -250,6 +250,33 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
   await page.screenshot({ path: path.join(out, 'phone.png') });
   const png = await page.evaluate(() => MP.S.outCv.toDataURL('image/png'));
   fs.writeFileSync(path.join(out, 'painted.png'), Buffer.from(png.split(',')[1], 'base64'));
+
+  // 9b. ✨ Parts: the AI guesses the parts and paints the base; tapping a part paints exactly that part
+  {
+    await page.click('#btn-parts');
+    await page.waitForFunction(() => MP.S.mini.parts && !MP.S.tapQueue.length && !MP.S.decoding, null, { timeout: 180000 });
+    const g = await page.evaluate(() => { const S = MP.S, b = S.mini.roles.indexOf('Base') + 1; return { n: S.mini.parts.reduce((a, b) => Math.max(a, b), 0), shown: S.showParts, base: b ? S.mini.labels.filter(v => v === b).length : -1 }; });
+    ok(g.n >= 4 && g.shown, `✨ Parts finds parts and shows them (${g.n})`);
+    ok(g.base > 0, `...and the base is painted (${g.base} px)`);
+    await tool('fill');
+    const r = await page.evaluate(async () => {
+      const S = MP.S, w = S.orig.width, P = S.mini.parts, L = S.mini.labels, cnt = new Map();
+      for (let i = 0; i < P.length; i++) if (P[i] && !L[i]) cnt.set(P[i], (cnt.get(P[i]) || 0) + 1);
+      const [pid] = [...cnt.entries()].sort((a, b) => b[1] - a[1])[0]; // the biggest unpainted part
+      let i0 = -1, best = -1; // a pixel deep inside it
+      for (let i = w; i < P.length - w; i++) if (P[i] === pid && P[i - 1] === pid && P[i + 1] === pid && P[i - w] === pid && P[i + w] === pid && !L[i]) { i0 = i; if (Math.random() < 0.02) break; }
+      MP.setActive(S.mini.roles.length - 1); const v = S.active + 1;
+      const before = L.slice();
+      MP.onTap(i0 % w, Math.floor(i0 / w));
+      while (S.decoding || S.tapQueue.length) await new Promise(r => setTimeout(r, 30));
+      let inPart = 0, outside = 0, partFree = 0;
+      for (let i = 0; i < P.length; i++) { const ch = S.mini.labels[i] === v && before[i] !== v; if (P[i] === pid && !before[i]) partFree++; if (ch && P[i] === pid) inPart++; else if (ch) outside++; }
+      return { inPart, outside, partFree, part: !!(S.last && S.last.part) };
+    });
+    ok(r.part && r.inPart >= 0.99 * r.partFree && r.outside === 0, `tapping a guessed part paints that part and nothing else (specks aside) (${r.inPart}/${r.partFree} px, ${r.outside} outside)`);
+    await page.click('#last-undo');
+    await page.uncheck('#show-parts');
+  }
 
   // 10. A mini saved by v0.7 (part ids + areas) opens with its colours in place
   const mig = await page.evaluate(async () => {

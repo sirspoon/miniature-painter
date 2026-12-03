@@ -95,10 +95,117 @@ async function load(want) {
   try { await loading; } finally { loading = null; }
 }
 
+// ---------- Guess parts ----------
+// The AI is asked about a grid of points over the figure (several points per decode), keeping its pieces that it is
+// sure of and that are stable (about the same size at slightly different thresholds). Overlapping near-copies are
+// merged, then the pieces are painted into one map, biggest first, so smaller pieces sit on top: each pixel ends
+// up in the smallest sure piece covering it. Points already inside a found piece are skipped, which saves most decodes.
+// Works on SAM's low-resolution output (256 x 256 for the padded image) and scales only the kept pieces up.
+async function decodeBatch(batch, rs) {
+  const P = batch.length;
+  const input_points = new Tensor('float32', batch.flatMap(p => [p.x * rs[1], p.y * rs[0]]), [1, P, 1, 2]);
+  const input_labels = new Tensor('int64', batch.map(() => 1n), [1, P, 1]);
+  return model({ ...embed, input_points, input_labels });
+}
+let partsCancel = 0;
+async function guessParts(m) {
+  const t0 = performance.now(), E0 = embed, G0 = G;
+  const rs = inputs.reshaped_input_sizes[0], W = G0.w, H = G0.h;
+  const h4 = Math.ceil(rs[0] / 4), w4 = Math.ceil(rs[1] / 4), n4 = h4 * w4, S4 = 256;
+  const o = m.opts || {};
+  const minScore = o.minScore ?? 0.7, minStab = o.minStab ?? 0.7, maxFrac = o.maxFrac ?? 0.3, nmsIoU = o.nmsIoU ?? 0.75;
+  const coverMax = n4 * (o.coverFrac ?? 0.04), bgFrac = n4 * (o.bgFrac ?? 0.08), keepVis = o.keepVis ?? 0;
+  const minA = Math.max(6, n4 * (o.minFrac ?? 0.0003)), maxA = n4 * maxFrac;
+  const cover = new Uint8Array(n4), kept = [];
+  const pts = m.points; let tDec = 0, i = 0, decodes = 0, B = o.batch || 1, lastPost = 0;
+  while (i < pts.length) {
+    const batch = [];
+    while (i < pts.length && batch.length < B) {
+      const p = pts[i++], lx = Math.min(w4 - 1, (p.x * rs[1] / 4) | 0), ly = Math.min(h4 - 1, (p.y * rs[0] / 4) | 0);
+      if (!cover[ly * w4 + lx]) { batch.push(p); cover[ly * w4 + lx] = 1; }
+    }
+    if (!batch.length) continue;
+    const td = performance.now();
+    const out = await decodeBatch(batch, rs); decodes++; tDec += performance.now() - td;
+    if (embed !== E0 || partsCancel === m.id) return; // a new photo, or cancelled: stop quietly
+    const L = out.pred_masks.data, sc = out.iou_scores.data;
+    for (let j = 0; j < batch.length; j++) {
+      const cands = [];
+      for (let k = 0; k < 3; k++) {
+        const off = (j * 3 + k) * S4 * S4;
+        const q = new Int8Array(n4), bin = new Uint8Array(n4);
+        let a = 0, a1 = 0, am1 = 0, x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+        for (let y = 0; y < h4; y++) for (let x = 0; x < w4; x++) {
+          const v = L[off + y * S4 + x], idx = y * w4 + x;
+          q[idx] = Math.max(-127, Math.min(127, Math.round(v * 8)));
+          if (v > -1) am1++;
+          if (v > 0) { a++; bin[idx] = 1; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+          if (v > 1) a1++;
+        }
+        const sides = (x0 <= 2) + (y0 <= 2) + (x1 >= w4 - 3) + (y1 >= h4 - 3);
+        const score = sc[j * 3 + k], stab = am1 ? a1 / am1 : 0;
+        cands.push({ q, bin, a, score, stab, sides, box: [x0, y0, x1, y1], ok: score >= minScore && stab >= minStab && a >= minA && a <= maxA && sides < 3 && !(sides >= 2 && a > bgFrac) });
+      }
+      // background (big and touching two or more sides of the photo, like the floor): no more points there
+      for (const c of cands) if (c.sides >= 2 && c.a > bgFrac && c.score >= minScore) for (let k = 0; k < n4; k++) if (c.bin[k]) cover[k] = 1;
+      cands.sort((u, v) => u.a - v.a);
+      cands.forEach((c, lv) => { c.level = lv; });
+      const good = cands.filter(c => c.ok);
+      // the point's smallest sure piece counts as covered (unless it's big: then finer pieces inside it are still wanted)
+      if (good.length && good[0].a <= coverMax) { const g = good[0].bin; for (let k = 0; k < n4; k++) if (g[k]) cover[k] = 1; }
+      for (const c of good) {
+        let dup = -1;
+        for (let r = 0; r < kept.length; r++) {
+          const d = kept[r], bx = d.box, cb = c.box;
+          if (bx[0] > cb[2] || cb[0] > bx[2] || bx[1] > cb[3] || cb[1] > bx[3]) continue;
+          if (Math.min(d.a, c.a) < nmsIoU * Math.max(d.a, c.a)) continue;
+          let inter = 0;
+          for (let y = Math.max(bx[1], cb[1]); y <= Math.min(bx[3], cb[3]); y++)
+            for (let x = Math.max(bx[0], cb[0]); x <= Math.min(bx[2], cb[2]); x++) { const k = y * w4 + x; if (d.bin[k] && c.bin[k]) inter++; }
+          if (inter / (d.a + c.a - inter) > nmsIoU) { dup = r; break; }
+        }
+        if (dup < 0) kept.push(c);
+        else if (c.score * c.stab > kept[dup].score * kept[dup].stab) kept[dup] = c;
+      }
+    }
+    if (performance.now() - lastPost > 300) { lastPost = performance.now(); postMessage({ type: 'partsProgress', token: m.token, id: m.id, done: i, total: pts.length }); }
+  }
+  // paint the pieces at full size, biggest first (bilinear from the low-res logits, optionally snapped to edges)
+  kept.sort((u, v) => v.a - u.a);
+  const tPaint = performance.now();
+  const lab = new Uint16Array(W * H), sx = w4 / W, sy = h4 / H, buf = new Float32Array(W * H);
+  const snap = m.snap && G === G0;
+  const tot = new Uint32Array(kept.length + 1);
+  kept.forEach((c, r) => {
+    const id = r + 1, pad = 2;
+    const X0 = Math.max(0, Math.floor((c.box[0] - pad) / sx)), X1 = Math.min(W - 1, Math.ceil((c.box[2] + 1 + pad) / sx));
+    const Y0 = Math.max(0, Math.floor((c.box[1] - pad) / sy)), Y1 = Math.min(H - 1, Math.ceil((c.box[3] + 1 + pad) / sy));
+    if (snap) buf.fill(-20);
+    for (let y = Y0; y <= Y1; y++) {
+      const fy = Math.max(0, Math.min(h4 - 1, (y + 0.5) * sy - 0.5)), yA = Math.floor(fy), yB = Math.min(h4 - 1, yA + 1), ty = fy - yA;
+      for (let x = X0; x <= X1; x++) {
+        const fx = Math.max(0, Math.min(w4 - 1, (x + 0.5) * sx - 0.5)), xA = Math.floor(fx), xB = Math.min(w4 - 1, xA + 1), tx = fx - xA;
+        const v = ((c.q[yA * w4 + xA] * (1 - tx) + c.q[yA * w4 + xB] * tx) * (1 - ty) + (c.q[yB * w4 + xA] * (1 - tx) + c.q[yB * w4 + xB] * tx) * ty) / 8;
+        if (snap) buf[y * W + x] = v; else if (v > 0) { lab[y * W + x] = id; tot[id]++; }
+      }
+    }
+    if (snap) { const pr = snapProb(buf, 0); for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) if (pr[y * W + x] > 0.5) { lab[y * W + x] = id; tot[id]++; } }
+  });
+  // optionally drop what's left of a piece mostly covered by smaller ones (off: the app splits leftovers into parts)
+  if (keepVis) {
+  const vis = new Uint32Array(kept.length + 1);
+  for (let k = 0; k < lab.length; k++) vis[lab[k]]++;
+  for (let k = 0; k < lab.length; k++) if (lab[k] && vis[lab[k]] < keepVis * tot[lab[k]]) lab[k] = 0;
+  }
+  postMessage({ type: 'parts', token: m.token, id: m.id, labels: lab, n: kept.length, decodes, ms: performance.now() - t0, tDec, tPaint: performance.now() - tPaint,
+    info: kept.map(c => ({ score: +c.score.toFixed(2), stab: +c.stab.toFixed(2), level: c.level, a: +(c.a / n4).toFixed(3), sides: c.sides, box: c.box })) }, [lab.buffer]);
+}
+
 self.onmessage = async (ev) => {
   const m = ev.data;
   try {
     if (m.type === 'load') { await load(m.engine); }
+    else if (m.type === 'cancelParts') { partsCancel = m.id; }
     else if (m.type === 'embed') {
       await load(m.engine);
       const t0 = performance.now();
@@ -108,6 +215,9 @@ self.onmessage = async (ev) => {
       inputs = await processor(img);
       embed = await model.get_image_embeddings(inputs);
       postMessage({ type: 'embedded', token: m.token, ms: performance.now() - t0, engine: used });
+    } else if (m.type === 'parts') {
+      if (!embed) throw new Error('no image');
+      await guessParts(m);
     } else if (m.type === 'decode') {
       if (!embed) throw new Error('no image');
       const rs = inputs.reshaped_input_sizes[0]; // [h, w]
@@ -138,6 +248,6 @@ self.onmessage = async (ev) => {
       postMessage({ type: 'mask', id: m.id, token: m.token, data, scores, info, n: list.length }, [data.buffer]);
     }
   } catch (e) {
-    postMessage({ type: 'error', id: m.id, message: String(e && e.message || e) });
+    postMessage({ type: 'error', id: m.id, token: m.token, message: String(e && e.message || e) });
   }
 };

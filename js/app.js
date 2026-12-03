@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab, autoColours } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '1.2';
+export const VERSION = '1.3';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -15,13 +15,14 @@ const DEFAULT_PAINT = {
 // Tools: Tap fill (the AI finds the piece you tap and paints it the active colour), Brush and Eraser
 // (a tap with the Eraser unpaints the piece you tap). The latest tap can be made smaller or larger afterwards.
 const S = {
-  mini: null,          // saved record: {id,name,w,h,photo,labels,roles,paint,schemeId,schemeName,thumb,updated}
+  mini: null,          // saved record: {id,name,w,h,photo,labels,parts?,roles,paint,schemeId,schemeName,thumb,updated}
   orig: null, prep: null, edges: null, out: null, refs: null, refsDirty: true,
   origCv: document.createElement('canvas'), outCv: document.createElement('canvas'), ovCv: document.createElement('canvas'),
   tool: 'fill', active: 0, view: { s: 1, x: 0, y: 0 }, hold: false, outlines: false,
   last: null,          // the latest tap fill / tap erase, for Smaller / Larger: {kind, before, masks|cands, idx, ...}
   taps: [],            // earlier tap fills (their AI piece), used to cut bits out of them with the Eraser
   tapQueue: [], decoding: false, stroke: null, prefShift: 0,
+  partsSeq: 0, showParts: false, // Guess parts: mini.parts holds a part id per pixel (0 = none)
   crop: null, undo: [], paints: [], schemes: [],
   sam: { worker: null, ready: false, failed: false, embedded: false, token: 0, reqId: 0 },
 };
@@ -68,6 +69,13 @@ function samWorker() {
       S.sam.embedded = true;
       status(`Ready: tap a part to paint it (analysed in ${(m.ms / 1000).toFixed(1)}s, ${m.engine === 'gpu' ? 'graphics chip' : 'CPU'})`, 4000);
       runQueue();
+    } else if (m.type === 'partsProgress') {
+      if (m.token === S.sam.token && S.tapQueue[0]?.id === m.id) status(`Finding parts… ${Math.round(100 * m.done / m.total)}%`);
+    } else if (m.type === 'parts') {
+      if (m.token !== S.sam.token) return;
+      S.decoding = false;
+      if (S.tapQueue[0]?.kind === 'parts' && S.tapQueue[0].id === m.id) { S.tapQueue.shift(); onParts(m); }
+      runQueue();
     } else if (m.type === 'note') {
       status(m.message, 3000);
     } else if (m.type === 'mask') {
@@ -75,6 +83,7 @@ function samWorker() {
       onMasks(m.data, m.scores, m.n, m.info);
     } else if (m.type === 'error') {
       console.error('SAM:', m.message);
+      if (m.token != null && m.token !== S.sam.token) return; // from a photo no longer open
       S.decoding = false; S.tapQueue = [];
       if (!S.sam.embedded) { S.sam.failed = true; status('AI select unavailable (it needs internet the first time). Use the Brush instead.', 6000); }
       else status('That tap failed: ' + m.message, 4000);
@@ -101,6 +110,12 @@ function runQueue() {
     return;
   }
   const t = S.tapQueue[0];
+  if (t.kind === 'parts') {
+    t.started = true; S.decoding = true;
+    samWorker().postMessage({ type: 'parts', id: t.id, token: S.sam.token, points: partPoints(), snap: false });
+    status('Finding parts… (you can carry on; taps wait until it is done)');
+    return;
+  }
   if (t.kind === 'more' && S.last !== t.target) { S.tapQueue.shift(); updateLastBar(); runQueue(); return; } // outdated
   t.started = true;
   let points = [{ x: t.x, y: t.y, label: 1 }];
@@ -144,6 +159,7 @@ function onMasks(data, scores, n, info) {
   // SAM's three masks are roughly sub-part / part / whole figure, and its most confident one is often the whole
   // figure. For painting we want the part, so take the middle one unless SAM rates it poorly.
   const origs = masks.filter(x => x.level === 0.5);
+  const partIdx = addGuessedPart(masks, pIdx); // tapping a guessed part: that part is the size chosen
   let bo = 0; origs.forEach((x, i) => { if (x.score > origs[bo].score) bo = i; });
   if (origs.length === 3) bo = origs[1].score >= 0.5 ? 1 : (origs[0].score >= origs[2].score - 0.1 ? 0 : 2);
   const defIdx = Math.max(0, masks.indexOf(origs[bo]));
@@ -151,11 +167,12 @@ function onMasks(data, scores, n, info) {
   let best = Math.max(0, Math.min(masks.length - 1, defIdx + (S.prefShift || 0)));
   // Zoomed in on a detail: you're aiming at what's on screen, so step down while the piece is mostly off-screen.
   let shrunk = false;
-  while (best > 0 && offFrac(masks[best].m) > 0.33) { best--; shrunk = true; }
+  if (partIdx >= 0) best = partIdx;
+  else while (best > 0 && offFrac(masks[best].m) > 0.33) { best--; shrunk = true; }
   finishLast();
   const before = pushUndo();
   const under = before[pIdx], value = t.value;
-  S.last = { kind: 'fill', before, masks, idx: best, defIdx, value, under, protect: protectOn(), x: t.x, y: t.y };
+  S.last = { kind: 'fill', before, masks, idx: best, defIdx: partIdx >= 0 ? partIdx : defIdx, part: partIdx >= 0, value, under, protect: protectOn(), x: t.x, y: t.y };
   applyLast();
   queueMoreSizes(S.last, origs);
   const what = roleName(value);
@@ -208,7 +225,7 @@ function addSizes(t, found) {
   t.idx = t.masks.indexOf(cur); t.defIdx = t.masks.indexOf(def);
   if (t.wantSmaller) {
     const was = t.wantSmaller;
-    if (t.masks[0] !== was) { t.wantSmaller = null; t.idx = 0; t.touched = true; S.prefShift = t.idx - t.defIdx; applyLast(); return; }
+    if (t.masks[0] !== was) { t.wantSmaller = null; t.idx = 0; t.touched = true; if (!t.part) S.prefShift = t.idx - t.defIdx; applyLast(); return; }
     if (t.askR >= 6) { // nothing new: try once more with a tighter ring
       t.askR /= 2; t.pending++; S.tapQueue.push({ kind: 'more', target: t, x: t.x, y: t.y, r: t.askR }); updateLastBar(); return;
     }
@@ -216,7 +233,7 @@ function addSizes(t, found) {
     t.noSmaller = true; status('That is the smallest piece the AI finds here. Use the Brush or Eraser for finer detail.', 3000);
   }
   // untouched since the tap, and later taps should keep a size from before: pick it again from the fuller list
-  if (!t.touched && S.prefShift) {
+  if (!t.touched && S.prefShift && !t.part) {
     const i = Math.max(0, Math.min(t.masks.length - 1, t.defIdx + S.prefShift));
     if (i !== t.idx) { t.idx = i; applyLast(); return; }
   }
@@ -395,7 +412,7 @@ function stepLast(d) {
   const i = t.idx + d;
   if (i < 0 && t.kind === 'fill') { askSmaller(t); return; }
   if (i < 0 || i >= n) return;
-  t.idx = i; t.touched = true; if (t.kind === 'fill') S.prefShift = i - t.defIdx;
+  t.idx = i; t.touched = true; if (t.kind === 'fill' && !t.part) S.prefShift = i - t.defIdx;
   applyLast();
   if (t.offscreen) status(OFFSCREEN.trim(), 3000);
 }
@@ -597,7 +614,10 @@ function pushUndo() {
   return labels;
 }
 function doUndo() {
-  if (S.tapQueue.length) { S.tapQueue = []; status('Cancelled', 1200); return; }
+  if (S.tapQueue.length) {
+    const g = S.tapQueue.find(q => q.kind === 'parts'); if (g) samWorker().postMessage({ type: 'cancelParts', id: g.id });
+    S.tapQueue = []; status('Cancelled', 1200); return;
+  }
   const u = S.undo.pop(); if (!u) return;
   S.last = null;
   S.taps = S.taps.filter(q => q.undoLen <= S.undo.length);
@@ -638,6 +658,20 @@ function updateOverlay() {
   const { width: w, height: h } = S.orig, ctx = S.ovCv.getContext('2d');
   const img = ctx.createImageData(w, h), d = img.data, L = S.mini.labels;
   S.ovOn = false;
+  $('show-parts').parentElement.classList.toggle('hidden', !S.mini.parts);
+  const P = S.showParts && S.mini.parts && S.mini.parts.length === L.length ? S.mini.parts : null;
+  if (P) { // guessed parts: a tint each on what's still unpainted, and a light line between parts
+    S.ovOn = true;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x, id = P[i]; if (L[i]) continue;
+      const p = i * 4;
+      if ((x < w - 1 && P[i + 1] !== id) || (y < h - 1 && P[i + w] !== id) || (x > 0 && P[i - 1] !== id) || (y > 0 && P[i - w] !== id)) {
+        d[p] = d[p + 1] = d[p + 2] = 255; d[p + 3] = 150; continue;
+      }
+      if (!id) continue;
+      const c = PART_COLS[id % PART_COLS.length]; d[p] = c[0]; d[p + 1] = c[1]; d[p + 2] = c[2]; d[p + 3] = 75;
+    }
+  }
   if (S.outlines) {
     S.ovOn = true;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -661,6 +695,98 @@ function updateOverlay() {
   }
   ctx.putImageData(img, 0, 0);
 }
+
+// ---------- Guess parts ----------
+// The AI is asked about a grid of points over the figure (in the worker), giving a map of parts. Tapping a part with
+// Tap fill then paints all of it (with − Smaller / + Larger as usual). The base is recognised and painted straight away.
+const PART_COLS = Array.from({ length: 24 }, (_, k) => { // well-spread hues
+  const hh = (k * 137.508) % 360, f = (n) => { const q = (n + hh / 30) % 12; return Math.round(255 * (0.6 - 0.35 * Math.max(-1, Math.min(q - 3, 9 - q, 1)))); };
+  return [f(0), f(8), f(4)];
+});
+function partPoints() { // a grid over the photo (24 across the longer side), skipping the dark background
+  const w = S.orig.width, h = S.orig.height, L = S.prep.L, step = Math.max(w, h) / 24, pts = [];
+  for (let y = step / 2; y < h; y += step) for (let x = step / 2; x < w; x += step)
+    if (L[Math.floor(y) * w + Math.floor(x)] > 18) pts.push({ x: x / w, y: y / h });
+  return pts;
+}
+function guessParts() {
+  if (!S.mini || !S.orig) return;
+  if (S.sam.failed) { status('AI select unavailable, so parts can\'t be guessed.', 3000); return; }
+  if (S.tapQueue.some(q => q.kind === 'parts')) { status('Already finding parts…', 1500); return; }
+  finishLast();
+  S.tapQueue.push({ kind: 'parts', id: ++S.partsSeq });
+  if (!S.sam.embedded) status('Parts will be found once the photo is analysed…');
+  runQueue();
+}
+// The worker's map (pieces painted biggest first) becomes parts: each connected area is a part, scraps under
+// ~0.1% of the photo join the part next to them (or stay unassigned).
+export function cleanParts(L16, w, h) {
+  const n = L16.length, minPx = Math.max(40, Math.round(n * 0.001)), seen = new Uint8Array(n), stack = [], comps = [];
+  for (let s0 = 0; s0 < n; s0++) {
+    const id = L16[s0]; if (!id || seen[s0]) continue;
+    const comp = [s0]; seen[s0] = 1; stack.push(s0);
+    while (stack.length) {
+      const i = stack.pop(), x = i % w;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w])
+        if (j >= 0 && j < n && !seen[j] && L16[j] === id) { seen[j] = 1; stack.push(j); comp.push(j); }
+    }
+    comps.push(comp);
+  }
+  comps.sort((a, b) => b.length - a.length);
+  const out = new Uint8Array(n); let k = 0;
+  for (const c of comps) { if (c.length < minPx || k >= 254) break; k++; for (const i of c) out[i] = k; }
+  for (let it = 0; it < 6; it++) { // scraps join a neighbouring part
+    let changed = 0; const prev = out.slice();
+    for (let i = 0; i < n; i++) if (!prev[i] && L16[i]) {
+      const x = i % w, v = (x > 0 && prev[i - 1]) || (x < w - 1 && prev[i + 1]) || (i >= w && prev[i - w]) || (i + w < n && prev[i + w]);
+      if (v) { out[i] = v; changed++; }
+    }
+    if (!changed) break;
+  }
+  return { parts: out, n: k };
+}
+// The base: parts that sit entirely in the lowest 30% of the figure and are wide (the base top and its rim).
+function findBase(P, n, w, h) {
+  const bx = Array.from({ length: n + 1 }, () => [1e9, 1e9, -1, -1]);
+  let fx0 = 1e9, fy0 = 1e9, fx1 = -1, fy1 = -1;
+  for (let i = 0; i < P.length; i++) { const id = P[i]; if (!id) continue; const x = i % w, y = (i / w) | 0, b = bx[id];
+    if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y;
+    if (x < fx0) fx0 = x; if (y < fy0) fy0 = y; if (x > fx1) fx1 = x; if (y > fy1) fy1 = y; }
+  const fw = fx1 - fx0, fh = fy1 - fy0, ids = [];
+  for (let id = 1; id <= n; id++) { const b = bx[id]; if (b[2] < 0) continue;
+    if (b[1] >= fy0 + 0.7 * fh && b[2] - b[0] >= 0.3 * fw && b[3] >= fy1 - 0.15 * fh) ids.push(id); }
+  return ids;
+}
+function onParts(m) {
+  const w = S.orig.width, h = S.orig.height;
+  if (m.labels.length !== w * h) return;
+  const { parts, n } = cleanParts(m.labels, w, h);
+  if (!n) { status('No parts found. Tap parts one by one instead.', 3000); return; }
+  S.mini.parts = parts; S.showParts = true; $('show-parts').checked = true;
+  let msg = `Found ${n} parts. Tap a part to paint all of it with the chosen colour.`;
+  const bi = S.mini.roles.indexOf('Base'), base = findBase(parts, n, w, h);
+  if (bi >= 0 && base.length) {
+    pushUndo();
+    const L = S.mini.labels, set = new Uint8Array(n + 1); for (const id of base) set[id] = 1;
+    for (let i = 0; i < L.length; i++) if (set[parts[i]] && !L[i]) L[i] = bi + 1;
+    msg = `Found ${n} parts and painted the base. Tap a part to paint all of it with the chosen colour.`;
+  }
+  console.log(`parts: ${n} (${m.n} pieces, ${m.decodes} decodes, ${(m.ms / 1000).toFixed(1)}s)`);
+  partsChanged(); status(msg, 5000);
+}
+// Tap fill on a guessed part: put the part among the sizes (in place of a SAM size within 15% of it) and return its index.
+function addGuessedPart(masks, pIdx) {
+  const P = S.showParts && S.mini.parts && S.mini.parts.length === S.mini.labels.length ? S.mini.parts : null;
+  const id = P ? P[pIdx] : 0; if (!id) return -1;
+  const m = new Uint8Array(P.length); let c = 0;
+  for (let i = 0; i < P.length; i++) if (P[i] === id) { m[i] = 1; c++; }
+  const part = { m, c, level: 0.6, score: 1 };
+  const j = masks.findIndex(x => Math.abs(x.c - c) < 0.15 * Math.max(x.c, c));
+  if (j >= 0) masks[j] = part; else { masks.push(part); masks.sort((a, b) => a.c - b.c); }
+  return masks.indexOf(part);
+}
+$('btn-parts').onclick = guessParts;
+$('show-parts').onchange = (e) => { S.showParts = e.target.checked; updateOverlay(); draw(); };
 
 // ---------- view / drawing ----------
 const cv = $('view');
@@ -1143,6 +1269,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p><b>1. Import</b> a photo. Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
     <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Tap the chosen colour again to change its paint: colour, shading, wash, edge highlight, metallic. Its shade, wash and highlight colours start on auto (worked out from the base colour); tap Shade, Wash or Highlight there to choose your own.</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
+    <p><b>✨ Parts</b> (optional): the AI looks over the whole miniature for a few seconds and tints each part it finds; the base is painted straight away. Then a tap on a tinted part paints all of it. <b>Show parts</b> hides or shows the tints.</p>
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
     <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>
     <p><b>Snap to edges</b> keeps taps and Brush strokes inside the sculpt's lines (crevices, rims). <b>Keep other colours</b> stops taps and Brush strokes spreading over colours already there (only the colour you start on is replaced). Untick either for free painting. The Eraser always rubs out exactly what's under it.</p>
@@ -1194,7 +1321,7 @@ async function backup() {
   const minis = await DB.all('minis');
   const toUrl = (b) => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
   const out = { type: 'mini-painter-backup', version: 1, schemes: S.schemes, paints: S.paints.filter(p => p.range !== 'Starter'), minis: [] };
-  for (const m of minis) out.minis.push({ ...m, photo: await toUrl(m.photo), labels: await toUrl(new Blob([m.labels])) });
+  for (const m of minis) out.minis.push({ ...m, photo: await toUrl(m.photo), labels: await toUrl(new Blob([m.labels])), parts: m.parts ? await toUrl(new Blob([m.parts])) : null });
   download('mini-painter-backup.json', new Blob([JSON.stringify(out)], { type: 'application/json' }));
 }
 async function restore(obj) {
@@ -1203,7 +1330,8 @@ async function restore(obj) {
   for (const m of obj.minis || []) {
     const photo = await (await fetch(m.photo)).blob();
     const labels = new Uint8Array(await (await fetch(m.labels)).arrayBuffer());
-    await DB.put('minis', { ...m, photo, labels });
+    const parts = typeof m.parts === 'string' ? new Uint8Array(await (await fetch(m.parts)).arrayBuffer()) : null;
+    await DB.put('minis', { ...m, photo, labels, parts });
   }
   await loadLibraries();
 }
@@ -1244,7 +1372,7 @@ export async function importPhoto(blob, name) {
   mini.thumb = thumbOf(c);
   await DB.put('minis', mini);
   await openMini(mini.id);
-  if (S.orig) status('Tip: ⋮ → Crop photo to trim it. Then pick a colour and tap a part.', 4000);
+  if (S.orig) status('Tip: ⋮ → Crop photo to trim it. ✨ Parts guesses the parts. Then pick a colour and tap a part.', 5000);
 }
 function thumbOf(c) {
   const t = document.createElement('canvas'), k = 112 / Math.max(c.width, c.height);
@@ -1264,7 +1392,8 @@ async function openMini(id) {
   const m = await DB.get('minis', id); if (!m) return;
   migrate(m);
   S.mini = m; S.undo = []; $('btn-undo').disabled = true;
-  S.last = null; S.taps = []; S.tapQueue = []; S.prefShift = 0; S.active = 0;
+  S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; S.prefShift = 0; S.active = 0;
+  S.showParts = !!m.parts; $('show-parts').checked = S.showParts;
   localStorage.setItem('mp-last', id);
   $('mini-name').textContent = m.name;
   const bmp = await createImageBitmap(m.photo);
@@ -1302,9 +1431,10 @@ $('crop-apply').onclick = async () => {
   const labels = new Uint8Array(w * hh);
   for (let yy = 0; yy < hh; yy++) labels.set(m.labels.subarray((y + yy) * S.orig.width + x, (y + yy) * S.orig.width + x + w), yy * w);
   m.labels = labels; m.w = w; m.h = hh;
+  if (m.parts) { const P = new Uint8Array(w * hh); for (let yy = 0; yy < hh; yy++) P.set(m.parts.subarray((y + yy) * S.orig.width + x, (y + yy) * S.orig.width + x + w), yy * w); m.parts = P; }
   m.photo = await new Promise(r => cc.toBlob(r, 'image/jpeg', 0.92));
   m.thumb = thumbOf(cc);
-  S.crop = null; S.undo = []; S.last = null; S.taps = []; S.tapQueue = []; $('btn-undo').disabled = true;
+  S.crop = null; S.undo = []; S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; $('btn-undo').disabled = true;
   setImage(cc); setTool('fill'); fitView(); partsChanged(); embedCurrent();
 };
 
@@ -1359,4 +1489,4 @@ async function start() {
   }
 }
 start();
-window.MP = { S, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme };
+window.MP = { S, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme };

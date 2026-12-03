@@ -62,8 +62,23 @@
   tighter), else says to use the Brush/Eraser. `S.prefShift` (steps from SAM's middle piece) replaced `prefIdx`.
   Colours: a paint may have `shadeHex`/`washHex`/`hiHex` (+ names); unset = auto (the old formulas, `autoColours`
   in render.js). Paint editor: Base / Shade / Wash / Highlight chips choose what the swatches set; ↺ Auto resets.
+- v1.3 (2026-12-03): **✨ Parts** (the owner asked for an optional guess of the initial sections; agreed plan: level 1
+  = find the parts + recognise the base; level 2 = naming parts with a recognition model, still to try). Worker
+  `guessParts`: a grid of points (24 across the longer side, skipping the dark background) decoded one at a time
+  (batching points gave no speed-up: the decoder costs ~0.23 s per point either way in a cloud session); SAM's three
+  pieces per point kept if score ≥ 0.7, stability ≥ 0.7 (area at logit > 1 vs > −1, on the 256 low-res output), not
+  > 30% of the photo, not touching 3 sides, not big and touching 2 sides (background: its area is then skipped);
+  points inside a point's smallest sure piece (if ≤ 4% of the photo) are skipped; near-copies (IoU > 0.75) merged;
+  pieces painted biggest first at full size (bilinear from int8 logits). App `cleanParts`: each connected area is a
+  part (leftovers of big pieces, like the whole figure, become parts such as "the rest of the torso"), scraps < 0.1%
+  join a neighbour. `findBase`: parts entirely in the lowest 30% of the figure, ≥ 30% of its width, reaching its
+  bottom → painted Base. Saved as `mini.parts` (cropped with the photo, in backups). A tap on a part puts the part
+  among the sizes as the default (replacing a SAM size within 15%); part taps don't change `prefShift`. On the owner's
+  test photo: 22 parts, 45 decodes, ~9 s. Scratch tools: tools/out/parts.js (renders the map), parts2.js.
 
 ## Ideas / to do (owner's wishes)
+- **Name the guessed parts** (level 2 of ✨ Parts): try an in-browser recognition model (CLIP-like, ~100-150 MB) on
+  each part's crop (skin, hair, metal, cloth, leather…); cloud AI is better but costs per photo and sends photos away.
 - **Select similar** (tap one boot → other suggested) and auto-grouping by material.
 - **Painted-photo mode**: start from an already painted mini. "Select same colour" grouping, a "flatten"
   slider to smooth painted highlights/freehand, maybe AI inpainting later.

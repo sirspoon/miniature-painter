@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab, autoColours } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '2.2';
+export const VERSION = '2.3';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -637,7 +637,7 @@ function updateSelRow() {
   if (!on) return;
   const id = S.selPart, c = partSize(id), col = id ? PART_COLS[id % PART_COLS.length] : null;
   $('sel-sw').style.background = col ? `rgb(${col.join(',')})` : UNPAINTED_BG;
-  $('sel-name').innerHTML = !id ? 'No part chosen: tap a part' : c ? `Editing this part <span class="small">(${c} px)</span>` : 'Editing a new part: draw it with the Brush';
+  $('sel-name').innerHTML = !id ? 'No part chosen: tap a part' : c ? `Editing ${partName(id) ? '<b>' + esc(partName(id)) + '</b>' : 'this part'} <span class="small">(${c} px)</span>` : 'Editing a new part: draw it with the Brush';
   $('sel-del').disabled = !c;
 }
 const strokeLayer = (layer) => layer === 'parts' ? S.mini.parts : S.mini.labels;
@@ -731,7 +731,7 @@ function endStroke() {
 // ---------- undo ----------
 function pushUndo() {
   const m = S.mini, labels = m.labels.slice();
-  S.undo.push({ labels, roles: clone(m.roles), paint: clone(m.paint), parts: m.parts ? m.parts.slice() : null });
+  S.undo.push({ labels, roles: clone(m.roles), paint: clone(m.paint), parts: m.parts ? m.parts.slice() : null, names: clone(m.partNames || {}) });
   if (S.undo.length > 15) S.undo.shift();
   updateUndo();
   return labels;
@@ -746,15 +746,26 @@ function doUndo() {
   S.taps = S.taps.filter(q => q.undoLen <= S.undo.length);
   S.mini.labels = u.labels; S.mini.roles = u.roles; S.mini.paint = u.paint;
   if ('parts' in u) { S.mini.parts = u.parts; S.joinSel = 0; }
+  if (u.names) S.mini.partNames = u.names;
   S.active = Math.min(S.active, S.mini.roles.length - 1);
   partsChanged(); updateUndo();
 }
 function updateUndo() { $('btn-undo').disabled = !S.undo.length; }
 function partsChanged() {
   S.refsDirty = true; S.partsVer = (S.partsVer || 0) + 1;
+  pruneNames();
   if (S.mode === 'parts') updateSelRow();
   renderPalette(); updateLastBar(); updateOverlay(); requestPaint(); saveSoon();
 }
+
+// Part names (mini.partNames: id → name). Names of parts that no longer exist are dropped, as new parts reuse ids.
+function pruneNames() {
+  const N = S.mini && S.mini.partNames; if (!N) return;
+  const P = S.mini.parts; if (!P) { S.mini.partNames = {}; return; }
+  const seen = new Uint8Array(256); for (let i = 0; i < P.length; i++) seen[P[i]] = 1;
+  for (const k of Object.keys(N)) if (!seen[k]) delete N[k];
+}
+const partName = (id) => (id && S.mini.partNames && S.mini.partNames[id]) || '';
 
 // ---------- painting ----------
 let paintQueued = false;
@@ -778,6 +789,19 @@ function paintNow() {
 // ---------- overlay ----------
 // Outlines (optional): a thin dark line wherever two colours meet, so you can see exactly where each colour ends.
 // The latest tap: its piece is outlined in dashed white (fill) or shown striped red (removed), until the next action.
+// Where to write each named part's name: its pixel furthest from the part's edge (a quick 2-pass distance map).
+function nameSpots(P, w, h) {
+  const N = S.mini.partNames; if (!N || !Object.keys(N).length) return null;
+  const D = new Uint16Array(P.length), best = new Int32Array(256).fill(-1), bd = new Uint16Array(256);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, id = P[i]; if (!id || !N[id]) continue;
+    const a = x > 0 && P[i - 1] === id ? D[i - 1] : 0, b = y > 0 && P[i - w] === id ? D[i - w] : 0; D[i] = Math.min(a, b) + 1; }
+  for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) { const i = y * w + x, id = P[i]; if (!id || !N[id]) continue;
+    const a = x < w - 1 && P[i + 1] === id ? D[i + 1] : 0, b = y < h - 1 && P[i + w] === id ? D[i + w] : 0;
+    const d = Math.min(D[i], Math.min(a, b) + 1); D[i] = d; if (d > bd[id]) { bd[id] = d; best[id] = i; } }
+  const out = [];
+  for (let id = 1; id < 256; id++) if (best[id] >= 0) out.push({ x: best[id] % w + 0.5, y: ((best[id] / w) | 0) + 0.5, name: N[id], id });
+  return out;
+}
 function updateOverlay() {
   if (!S.orig || !S.mini) return;
   const { width: w, height: h } = S.orig, ctx = S.ovCv.getContext('2d');
@@ -785,7 +809,7 @@ function updateOverlay() {
   S.ovOn = false;
   updatePartsCount();
   const P = S.mini.parts && S.mini.parts.length === L.length ? S.mini.parts : null, inParts = S.mode === 'parts';
-  const sel = inParts && (S.ptool === 'brush' || S.ptool === 'erase') ? S.selPart : 0;
+  const sel = inParts && (S.ptool === 'brush' || S.ptool === 'erase' || S.ptool === 'name') ? S.selPart : 0;
   if (P) { // guessed parts: a tint each on what's still unpainted, and a light line between parts
     S.ovOn = true;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -801,6 +825,7 @@ function updateOverlay() {
       const c = PART_COLS[id % PART_COLS.length]; d[p] = c[0]; d[p + 1] = c[1]; d[p + 2] = c[2]; d[p + 3] = inParts ? (sel ? 45 : 110) : 60; // other parts dimmed while one is chosen
     }
   }
+  S.nameSpots = P && inParts ? nameSpots(P, w, h) : null;
   if (S.outlines) {
     S.ovOn = true;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -926,7 +951,7 @@ function onParts(m) {
   if (!n) { status('No parts found. Tap parts one by one instead.', 3000); return; }
   if (m.figInfo) console.log('figure', JSON.stringify(m.figInfo));
   pushUndo();
-  S.mini.parts = parts; S.joinSel = 0;
+  S.mini.parts = parts; S.mini.partNames = {}; S.joinSel = 0;
   console.log(`parts: ${n} (${m.n} pieces, ${m.decodes} decodes, ${(m.ms / 1000).toFixed(1)}s)`);
   // tidy the edges first (a fraction of a second, in the same undo step), then recognise the base
   if (S.sam.embedded) { tidyEdgesNow(n); return; }
@@ -1022,6 +1047,7 @@ function partTap(ix, iy) {
     if (S.tapQueue.some(q => q.kind === 'parts')) { status('Still looking…', 1200); return; }
     S.tapQueue.push({ kind: 'parts', id: ++S.partsSeq, split: pid }); runQueue(); return;
   }
+  if (S.ptool === 'name') { S.selPart = pid; updateOverlay(); draw(); openNameSheet(pid); return; }
   if (S.ptool === 'erase' || S.ptool === 'brush') { // a tap chooses the part to edit
     S.selPart = pid; updateSelRow(); updateOverlay(); draw(); return;
   }
@@ -1029,6 +1055,7 @@ function partTap(ix, iy) {
   if (!S.joinSel || S.joinSel === pid) { S.joinSel = S.joinSel === pid ? 0 : pid; status(S.joinSel ? 'Now tap the parts to join to it.' : 'Nothing chosen.', 2000); updateOverlay(); draw(); return; }
   pushUndo();
   for (let k = 0; k < P.length; k++) if (P[k] === pid) P[k] = S.joinSel;
+  if (!partName(S.joinSel) && partName(pid)) { S.mini.partNames[S.joinSel] = partName(pid); }
   if (S.selPart === pid) S.selPart = S.joinSel;
   partsChanged(); status('Joined. Tap more parts to add them.', 2000);
 }
@@ -1037,6 +1064,52 @@ $('sel-del').onclick = () => {
   const id = S.selPart, P = S.mini.parts; if (!id || !P) return;
   pushUndo(); for (let k = 0; k < P.length; k++) if (P[k] === id) P[k] = 0;
   S.selPart = 0; partsChanged(); status('Part removed.', 1500);
+};
+// 🏷 Name: a sheet with a text box and suggestions (names used on this model, its colours, names used before)
+const NAME_EXTRA = ['Base rim', 'Face', 'Gloves', 'Boots', 'Cloak', 'Belt', 'Weapon', 'Shield', 'Gold', 'Silver', 'Wings', 'Pads'];
+function recentNames() { try { return JSON.parse(localStorage.getItem('mp-part-names') || '[]'); } catch { return []; } }
+function rememberName(n) { const r = recentNames().filter(x => x.toLowerCase() !== n.toLowerCase()); r.unshift(n); localStorage.setItem('mp-part-names', JSON.stringify(r.slice(0, 40))); }
+function setPartName(pid, n) {
+  const N = S.mini.partNames || (S.mini.partNames = {});
+  if ((N[pid] || '') === n) return;
+  pushUndo();
+  if (n) { N[pid] = n; rememberName(n); } else delete N[pid];
+  partsChanged(); status(n ? `Named “${n}”. Tap the next part.` : 'Name removed.', 1800);
+}
+function openNameSheet(pid) {
+  const cur = partName(pid), seen = new Set(), list = [];
+  const add = (n) => { if (n && !seen.has(n.toLowerCase())) { seen.add(n.toLowerCase()); list.push(n); } };
+  Object.values(S.mini.partNames || {}).forEach(add); S.mini.roles.forEach(add); recentNames().forEach(add);
+  DEFAULT_ROLES.forEach(add); NAME_EXTRA.forEach(add);
+  openSheet(cur ? `Rename “${cur}”` : 'Name this part', (body) => {
+    const row = h('<div class="row"><input id="pname-in" class="grow" maxlength="40" placeholder="e.g. Cloak, Skin, Gems"><button class="primary" id="pname-ok">✓</button></div>');
+    body.appendChild(row);
+    const inp = row.querySelector('input'); inp.value = cur;
+    const done = (n) => { closeSheet(); setPartName(pid, (n || '').trim().slice(0, 40)); };
+    row.querySelector('button').onclick = () => done(inp.value);
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(inp.value); });
+    body.appendChild(h('<p class="small">Or tap one:</p>'));
+    const chips = h('<div class="chips"></div>');
+    for (const n of list) { const b = h(`<button class="chip">${esc(n)}</button>`); if (n === cur) b.classList.add('on'); b.onclick = () => done(n); chips.appendChild(b); }
+    body.appendChild(chips);
+    if (cur) { const rm = h('<p><button class="danger">Remove the name</button></p>'); rm.querySelector('button').onclick = () => done(''); body.appendChild(rm); }
+  });
+}
+// 🏷 Paint parts by their names: each named part gets the colour of the same name (added if missing)
+$('btn-byname').onclick = () => {
+  const m = S.mini, P = m.parts, N = m.partNames || {}; if (!P) return;
+  const ids = Object.keys(N).map(Number); if (!ids.length) return;
+  finishLast(); pushUndo();
+  const roleOf = new Uint8Array(256), added = [];
+  for (const id of ids) {
+    const n = N[id]; let i = m.roles.findIndex(r => r.toLowerCase() === n.toLowerCase());
+    if (i < 0) { if (m.roles.length >= 250) continue; m.roles.push(n); i = m.roles.length - 1; added.push(n);
+      if (!m.paint[n]) m.paint[n] = specFromPaint(paintByName(DEFAULT_PAINT[n]) || S.paints[(i * 7 + 3) % S.paints.length]); }
+    roleOf[id] = i + 1;
+  }
+  const L = m.labels; for (let k = 0; k < L.length; k++) if (roleOf[P[k]]) L[k] = roleOf[P[k]];
+  const cols = new Set(ids.map(id => roleOf[id]).filter(Boolean)).size;
+  partsChanged(); status(`Painted ${ids.length} named part${ids.length === 1 ? '' : 's'} in ${cols} colour${cols === 1 ? '' : 's'}${added.length ? ` (new: ${added.join(', ')})` : ''}. ↶ undoes it.`, 4000);
 };
 document.querySelectorAll('#modes button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
 document.querySelectorAll('[data-ptool]').forEach(b => b.addEventListener('click', () => setPtool(b.dataset.ptool === S.ptool ? 'none' : b.dataset.ptool)));
@@ -1055,7 +1128,7 @@ function tidyEdgesNow(found) { // found: called by ✨ Find parts with the numbe
 $('btn-tidy').onclick = () => tidyEdgesNow();
 $('btn-parts-clear').onclick = () => {
   if (!S.mini.parts || !confirm('Remove all the parts? The paint stays.')) return;
-  finishLast(); pushUndo(); S.mini.parts = null; S.joinSel = 0; S.selPart = 0; partsChanged(); status('Parts cleared.', 1500);
+  finishLast(); pushUndo(); S.mini.parts = null; S.mini.partNames = {}; S.joinSel = 0; S.selPart = 0; partsChanged(); status('Parts cleared.', 1500);
 };
 
 // ---------- view / drawing ----------
@@ -1086,6 +1159,17 @@ function draw() {
     const w = S.orig.width, h = S.orig.height, cw = Math.abs(c.x1 - c.x0), ch = Math.abs(c.y1 - c.y0);
     ctx.fillRect(0, 0, w, y); ctx.fillRect(0, y + ch, w, h - y - ch); ctx.fillRect(0, y, x, ch); ctx.fillRect(x + cw, y, w - x - cw, ch);
     ctx.strokeStyle = '#e0a63a'; ctx.lineWidth = 2 / v.s; ctx.strokeRect(x, y, cw, ch);
+  }
+  if (S.nameSpots && S.mode === 'parts' && !S.hold) { // part names, at a fixed size on screen
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.font = '600 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const t of S.nameSpots) {
+      const sx = v.x + t.x * v.s, sy = v.y + t.y * v.s, tw = ctx.measureText(t.name).width + 10;
+      ctx.fillStyle = t.id === S.selPart && S.ptool === 'name' ? 'rgba(224,166,58,.95)' : 'rgba(20,22,28,.78)';
+      ctx.beginPath(); ctx.roundRect(sx - tw / 2, sy - 9, tw, 18, 9); ctx.fill();
+      ctx.fillStyle = t.id === S.selPart && S.ptool === 'name' ? '#1b1406' : '#fff'; ctx.fillText(t.name, sx, sy + 0.5);
+    }
+    ctx.setTransform(dpr * v.s, 0, 0, dpr * v.s, dpr * v.x, dpr * v.y);
   }
   // brush outline while painting
   if (S.scribble && S.scribble.length > 1) { // the scribble being drawn
@@ -1227,6 +1311,7 @@ const PHINTS = {
   pick: 'Tap something, or scribble along it, to make it a part (− Smaller / + Larger to adjust). Or ✨ Find parts to let the AI find them all.',
   split: 'Tap a part to break it into smaller parts (the AI takes a few seconds).',
   join: 'Tap a part, then the parts to join to it.',
+  name: 'Tap a part to name it. Give parts the names of colours (Armour, Skin…) and in 🎨 Paint, 🏷 Paint parts by their names paints them all at once.',
   brush: 'Tap a part to choose it, then drag to add to it. A stroke takes over the part it starts on (and areas in no part), never other parts. ＋ New part to draw a new one.',
   erase: 'Tap a part to choose it, then drag to rub out of it (other parts are left alone; with "Give to the part next to it", the part next door takes it over).',
   none: 'Nothing chosen: drag to move the picture, pinch to zoom.',
@@ -1311,6 +1396,7 @@ function renderPalette() {
   const r = m.roles[S.active], p = r && m.paint[r];
   $('active-info').innerHTML = r ? `<b>${esc(r)}</b> · ${p ? esc(p.name || p.hex) + (p.metal ? ' · metallic' : '') : 'not painted (shows the photo)'}` : 'Add a colour to start';
   $('btn-paint').disabled = !r;
+  $('btn-byname').classList.toggle('hidden', !(m.parts && m.partNames && Object.keys(m.partNames).length));
   $('scheme-name').textContent = m.schemeName ? `Scheme: ${m.schemeName}` : '';
 }
 $('btn-paint').onclick = () => { const r = S.mini && S.mini.roles[S.active]; if (r) openPaintEditor(r); };
@@ -1320,11 +1406,12 @@ function openSheet(title, build) {
   $('sheet-title').textContent = title;
   const body = $('sheet-body'); body.innerHTML = '';
   build(body);
-  $('sheet').classList.remove('hidden');
+  $('sheet').classList.remove('hidden'); S.sheetAt = performance.now();
 }
 function closeSheet() { $('sheet').classList.add('hidden'); }
 $('sheet-close').onclick = closeSheet;
-$('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
+// (not just after opening: a tap on the picture that opens a sheet is followed by a click that lands on its backdrop)
+$('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet' && performance.now() - (S.sheetAt || 0) > 500) closeSheet(); });
 function h(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
 
 function openPaintEditor(role) {

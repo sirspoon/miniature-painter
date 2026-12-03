@@ -50,6 +50,7 @@
         <button data-ptool="erase" class="tool" title="Drag to rub out of the chosen part">⌫ Eraser</button>
         <button data-ptool="split" class="tool" title="Tap a part to break it into smaller parts">✂ Split</button>
         <button data-ptool="join" class="tool" title="Tap a part, then the parts to join to it">🔗 Join</button>
+        <button data-ptool="name" class="tool" title="Tap a part to give it a name (Cloak, Skin…)">🏷 Name</button>
       </div>
     </div>
     <div id="sel-row" class="row opts hidden">
@@ -83,6 +84,7 @@
 
     <div id="palette">
       <div class="row head"><span class="grow small" id="active-info"></span><button id="btn-paint">🎨 Paint…</button></div>
+      <button id="btn-byname" class="hidden" title="Paint each named part with the colour of the same name (adds the colours that are missing)">🏷 Paint parts by their names</button>
       <div id="chips" class="chips"></div>
       <div class="row"><label class="chk" title="Draw a line where colours meet"><input id="outlines" type="checkbox"> Outlines</label>
         <span class="grow"></span><span id="scheme-name" class="small"></span></div>

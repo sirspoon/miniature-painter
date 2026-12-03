@@ -25,7 +25,8 @@ shading. Every area with the same colour takes the same paint.
    areas it missed get a second look; it paints the base), **✨ Tidy edges** pulls the parts' outlines
    onto the photo's edges (it also runs after Find parts), **✦ Pick** makes what you tap a part (− Smaller / + Larger),
    or scribble roughly along something and the AI outlines it as a part, **✂ Split** asks the AI to break a part into smaller ones, **🔗 Join** joins the parts
-   you tap to the first one, **🖌 Brush** and **⌫ Eraser** edit the
+   you tap to the first one, **🏷 Name** names the part you tap (type a name or tap a suggestion; the names show on
+   the picture, and in Paint, **🏷 Paint parts by their names** paints each named part with the colour of that name), **🖌 Brush** and **⌫ Eraser** edit the
    *chosen* part (tap a part to choose it: it's highlighted and the others dim): the Brush adds to it (a stroke takes over
    the part it starts on and areas in no part, never a third part, so a new part can be carved out of an old one), the Eraser rubs out of it only (with **Give to the part next to it**, on by default, the neighbouring
    part takes over what you rub out); **＋ New part** starts a new one and **🗑** removes the chosen part. Stray specks

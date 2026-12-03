@@ -369,6 +369,25 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     ok(await page.evaluate((p) => MP.S.mini.parts[p.iy * MP.S.orig.width + p.ix] === 0, pk), '🗑 removes the chosen part');
     await page.click('[data-mode="paint"]');
     ok(await page.evaluate(() => MP.S.mode === 'paint' && MP.S.tool === 'fill' && !MP.S.last), 'back in 🎨 Paint, the tool is as before');
+    // 🏷 Name: a real tap on a part opens the name sheet; a suggestion names it; Paint by names paints it; ↶ undoes
+    await page.click('[data-mode="parts"]'); await page.click('[data-ptool="name"]');
+    const nk = await page.evaluate(() => { const P = MP.S.mini.parts, w = MP.S.orig.width, c = new Uint32Array(256); for (const v of P) c[v]++;
+      let id = 1; for (let k = 1; k < 256; k++) if (c[k] > c[id]) id = k;
+      let best = -1, bd = -1; for (let i = 0; i < P.length; i += 7) { if (P[i] !== id) continue; const x = i % w, y = (i / w) | 0; let d = 0;
+        while (d < 60 && P[i + d] === id && P[i - d] === id && P[i + d * w] === id && P[i - d * w] === id) d++; if (d > bd) { bd = d; best = i; } }
+      return { id, ix: best % w, iy: (best / w) | 0 }; });
+    const [nx, ny] = await scr(nk.ix / wh[0], nk.iy / wh[1]);
+    await page.touchscreen.tap(nx, ny); await page.waitForTimeout(300);
+    const sheetOpen = await page.isVisible('#sheet');
+    ok(sheetOpen, '🏷 Name: a tap on a part opens the name sheet (and stays open)');
+    if (sheetOpen) await page.locator('#sheet-body .chip', { hasText: /^Spikes$/ }).first().click();
+    ok(await page.evaluate((id) => MP.S.mini.partNames[id] === 'Spikes' && MP.S.nameSpots.some(t => t.id === id), nk.id), '...a suggestion names it, and the name shows on the picture');
+    await page.click('[data-mode="paint"]');
+    ok(await page.isVisible('#btn-byname'), '🏷 Paint parts by their names shows in Paint once parts have names');
+    await page.click('#btn-byname');
+    const byName = await page.evaluate((id) => { const P = MP.S.mini.parts, L = MP.S.mini.labels, r = MP.S.mini.roles.indexOf('Spikes') + 1; let n = 0, y = 0; for (let i = 0; i < P.length; i++) if (P[i] === id) { n++; if (L[i] === r) y++; } return [y, n]; }, nk.id);
+    ok(byName[0] === byName[1] && byName[1] > 0, `...and paints the named part with that colour (${byName[0]}/${byName[1]} px)`);
+    await page.click('#btn-undo');
     page.once('dialog', d => d.accept());
     await page.click('[data-mode="parts"]'); await page.click('#btn-parts-clear'); await page.click('[data-mode="paint"]');
     ok(await page.evaluate(() => !MP.S.mini.parts), 'Clear all removes the parts');

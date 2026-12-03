@@ -141,9 +141,24 @@
   gaps inside it. Owner's photo: 12 background pieces dropped, base rim found, 46 → 47 parts, ~12 → ~21 s on desktop.
   Greyscale was considered and rejected: colour is SAM's strongest cue on a painted mini.
 
+- v2.3 (2026-12-03): the owner asked to name parts once they're done. **🏷 Name** (6th Parts tool; the tools are now a
+  3x2 grid): a tap opens a sheet with a text box and suggestions (names on this model, its colours, the last 40 names
+  used on any model in localStorage `mp-part-names`, DEFAULT_ROLES, a few extras). `mini.partNames` = {part id: name},
+  saved with the mini and in undo snapshots; `pruneNames` (in partsChanged) drops names of ids that no longer exist,
+  as new parts reuse ids. Join keeps the first part's name (or takes the joined one's); Split keeps it on the biggest
+  piece; Find parts and Clear reset them. Names are drawn on the picture in Parts mode at each part's pixel furthest
+  from its edge (`nameSpots`, 2-pass distance map). Paint: **🏷 Paint parts by their names** paints each named part
+  with the colour of the same name (case-insensitive), adding missing colours. Same name on several parts = a group.
+  Bug fixed: a touch tap that opens a sheet was followed by a click on the sheet's backdrop, closing it at once
+  (backdrop clicks ignored for 500 ms after opening; this would have hit any sheet opened from the picture).
+  Discussed, not built: suggesting names on a new, similar model from a named one (per-part average of SAM's image
+  embedding, matched by cosine similarity; colour too for models painted alike). Needs a second photo to test.
+
 ## Ideas / to do (owner's wishes)
 - **AI checks the parts** (level 2 of the v2.1 discussion, not built yet): flag parts that look wrong
   (low SAM agreement, ragged edges) for a quick look.
+- **Suggest names from a named model** (v2.3 discussion): match new parts to an earlier model's named parts by SAM
+  embedding (+ colour); the user confirms. Outlines themselves can't be copied across poses.
 - **Name the guessed parts** (level 2 of ✨ Parts): try an in-browser recognition model (CLIP-like, ~100-150 MB) on
   each part's crop (skin, hair, metal, cloth, leather…); cloud AI is better but costs per photo and sends photos away.
 - **Select similar** (tap one boot → other suggested) and auto-grouping by material.

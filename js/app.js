@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab, autoColours } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '1.7';
+export const VERSION = '1.8';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -25,6 +25,7 @@ const S = {
   // Two modes: 'paint' (tools: fill, brush, erase) and 'parts' (ptools: pick, split, join, remove; S.tool is 'none'
   // there, so one finger moves the picture). mini.parts holds a part id per pixel (0 = none).
   mode: 'paint', ptool: 'pick', paintTool: 'fill', partsSeq: 0, joinSel: 0,
+  selPart: 0, // Parts mode: the chosen part, which the Brush adds to and the Eraser rubs out of
   crop: null, undo: [], paints: [], schemes: [],
   sam: { worker: null, ready: false, failed: false, embedded: false, token: 0, reqId: 0 },
 };
@@ -179,7 +180,7 @@ function onMasks(data, scores, n, info) {
   S.last = { kind: 'fill', layer: t.layer, before, masks, idx: best, defIdx: partIdx >= 0 ? partIdx : defIdx, part: partIdx >= 0, value, under, protect: t.layer === 'parts' ? false : protectOn(), x: t.x, y: t.y };
   applyLast();
   queueMoreSizes(S.last, origs);
-  if (t.layer === 'parts') { status('New part. − Smaller / + Larger to adjust.' + (S.last.offscreen ? OFFSCREEN : ''), 2200); runQueue(); return; }
+  if (t.layer === 'parts') { S.selPart = value; status('New part. − Smaller / + Larger to adjust.' + (S.last.offscreen ? OFFSCREEN : ''), 2200); runQueue(); return; }
   const what = roleName(value);
   status((under && under !== value ? `${what}: painted over ${roleName(under)}.` : `Painted ${what}. − Smaller / + Larger to adjust.`)
     + (shrunk ? ' Zoomed in, so it took the piece on screen (+ Larger for more).' : '') + (S.last.offscreen ? OFFSCREEN : ''), S.last.offscreen || shrunk ? 4000 : 2200);
@@ -522,12 +523,18 @@ function startStroke(ix, iy, erase) {
   let before = pushUndo();
   if (layer === 'parts') { if (!S.mini.parts) S.mini.parts = new Uint8Array(before.length); before = S.mini.parts.slice(); }
   const L = strokeLayer(layer), w = S.orig.width;
-  const start = L[Math.floor(iy) * w + Math.floor(ix)] || 0;
-  const value = erase ? 0 : layer === 'parts' ? (start || newPartId()) : S.active + 1;
-  if (!erase && !value) { S.undo.pop(); updateUndo(); status('Too many parts: join or remove some first.', 2500); return; }
+  let start = L[Math.floor(iy) * w + Math.floor(ix)] || 0, value = erase ? 0 : S.active + 1, protect = protectOn(), only = 0;
+  if (layer === 'parts') {
+    // the chosen part (if none: the part under the finger, or for the Brush a new part); the Brush only fills areas in
+    // no part, the Eraser only rubs out the chosen part
+    if (!S.selPart || (erase && !partSize(S.selPart))) S.selPart = start || (erase ? 0 : newPartId());
+    if (!S.selPart) { S.undo.pop(); updateUndo(); status(erase ? 'Tap a part to choose it first.' : 'Too many parts: join or remove some first.', 2500); return; }
+    if (erase) only = S.selPart; else { value = S.selPart; protect = true; start = value; }
+    updateSelRow();
+  }
   // The Eraser rubs out exactly what's under it: snapped, it barely removed anything in detailed areas.
   // (Neither tick box applies to it; ↶ undoes a slip.)
-  S.stroke = { erase, layer, value, start, protect: protectOn(), snap: !erase && snapOn() && !!S.edges,
+  S.stroke = { erase, layer, value, start, only, protect, snap: !erase && snapOn() && !!S.edges,
     T: new Uint8Array(L.length), before, first: true, n: 0 };
   dab(ix, iy);
 }
@@ -554,6 +561,41 @@ function giveToNeighbours(st) {
     q = nq;
   }
 }
+// After a parts stroke: stray islands of a part (any piece but its biggest, under ~0.02% of the photo) join what's
+// around them, and small holes inside one part are filled with it, so edits don't leave lace behind.
+function tidyParts() {
+  const P = S.mini.parts; if (!P) return;
+  const w = S.orig.width, n = P.length, minPx = Math.max(30, Math.round(n * 0.0002));
+  const comp = new Int32Array(n).fill(-1), comps = [], stack = [], nb = (i) => { const x = i % w; return [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]; };
+  for (let s0 = 0; s0 < n; s0++) {
+    if (comp[s0] >= 0) continue;
+    const id = P[s0], k = comps.length, px = [s0]; comp[s0] = k; stack.push(s0);
+    while (stack.length) { const i = stack.pop(); for (const j of nb(i)) if (j >= 0 && j < n && comp[j] < 0 && P[j] === id) { comp[j] = k; stack.push(j); px.push(j); } }
+    comps.push({ id, px });
+  }
+  const biggest = new Map();
+  comps.forEach((c, k) => { const b = biggest.get(c.id); if (b == null || comps[b].px.length < c.px.length) biggest.set(c.id, k); });
+  comps.forEach((c, k) => {
+    if (c.px.length >= minPx || (c.id && biggest.get(c.id) === k)) return;
+    const cnt = new Map(); let edge = false;
+    for (const i of c.px) { const x = i % w; if (x === 0 || x === w - 1 || i < w || i >= n - w) edge = true;
+      for (const j of nb(i)) if (j >= 0 && j < n && comp[j] !== k) cnt.set(P[j], (cnt.get(P[j]) || 0) + 1); }
+    if (!c.id && (edge || cnt.size !== 1 || cnt.has(0))) return; // a gap that isn't a hole inside one part
+    let best = 0, bc = -1; for (const [v, m] of cnt) if (m > bc) { bc = m; best = v; }
+    for (const i of c.px) { P[i] = best; comp[i] = -2; }
+  });
+}
+const partSize = (id) => { const P = S.mini.parts; let c = 0; if (P && id) for (let i = 0; i < P.length; i++) if (P[i] === id) c++; return c; };
+// The row showing the chosen part (Brush / Eraser in Parts mode).
+function updateSelRow() {
+  const on = S.mode === 'parts' && (S.ptool === 'brush' || S.ptool === 'erase');
+  $('sel-row').classList.toggle('hidden', !on);
+  if (!on) return;
+  const id = S.selPart, c = partSize(id), col = id ? PART_COLS[id % PART_COLS.length] : null;
+  $('sel-sw').style.background = col ? `rgb(${col.join(',')})` : UNPAINTED_BG;
+  $('sel-name').innerHTML = !id ? 'No part chosen: tap a part' : c ? `Editing this part <span class="small">(${c} px)</span>` : 'Editing a new part: draw it with the Brush';
+  $('sel-del').disabled = !c;
+}
 const strokeLayer = (layer) => layer === 'parts' ? S.mini.parts : S.mini.labels;
 // Can the stroke change this pixel? With "Keep other colours" the brush paints unpainted pixels, its own colour and
 // the colour it started on. The eraser removes everything under it: limited to the colour it started on, a stroke
@@ -570,7 +612,7 @@ function dab(ix, iy) {
   const y0 = Math.max(0, Math.floor(iy - r)), y1 = Math.min(h - 1, Math.ceil(iy + r));
   if (x0 > x1 || y0 > y1) return;
   const inC = (x, y) => (x - ix) ** 2 + (y - iy) ** 2 <= r2;
-  const set = (i) => { if (T[i]) return; T[i] = 1; if (strokeMay(st, L[i]) && L[i] !== st.value) { L[i] = st.value; st.n++; } };
+  const set = (i) => { if (T[i]) return; T[i] = 1; if ((!st.only || L[i] === st.only) && strokeMay(st, L[i]) && L[i] !== st.value) { L[i] = st.value; st.n++; } };
   if (!st.snap) {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (inC(x, y)) set(y * w + x);
     return;
@@ -636,7 +678,7 @@ function dab(ix, iy) {
 function endStroke() {
   const st = S.stroke; if (!st) return;
   S.stroke = null;
-  if (st.layer === 'parts' && st.erase && st.n && $('give').checked) giveToNeighbours(st);
+  if (st.layer === 'parts' && st.n) { if (st.erase && $('give').checked) giveToNeighbours(st); tidyParts(); }
   if (!st.n) { S.undo.pop(); updateUndo(); }
   if (st.blocked > 4 && !S.toldSnap) { S.toldSnap = true; status('Snap to edges kept the stroke on its part. Start a new stroke on the next part, or untick Snap to edges.', 4500); }
   partsChanged();
@@ -666,6 +708,7 @@ function doUndo() {
 function updateUndo() { $('btn-undo').disabled = !S.undo.length; }
 function partsChanged() {
   S.refsDirty = true;
+  if (S.mode === 'parts') updateSelRow();
   renderPalette(); updateLastBar(); updateOverlay(); requestPaint(); saveSoon();
 }
 
@@ -698,17 +741,20 @@ function updateOverlay() {
   S.ovOn = false;
   updatePartsCount();
   const P = S.mini.parts && S.mini.parts.length === L.length ? S.mini.parts : null, inParts = S.mode === 'parts';
+  const sel = inParts && (S.ptool === 'brush' || S.ptool === 'erase') ? S.selPart : 0;
   if (P) { // guessed parts: a tint each on what's still unpainted, and a light line between parts
     S.ovOn = true;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x, id = P[i]; if (L[i] && !inParts) continue; // painting: tints only where unpainted
       const p = i * 4;
       if ((x < w - 1 && P[i + 1] !== id) || (y < h - 1 && P[i + w] !== id) || (x > 0 && P[i - 1] !== id) || (y > 0 && P[i - w] !== id)) {
+        if (sel && id === sel) { const s = ((x + y) >> 2) & 1; d[p] = s ? 255 : 30; d[p + 1] = s ? 170 : 20; d[p + 2] = s ? 20 : 10; d[p + 3] = 255; continue; }
         d[p] = d[p + 1] = d[p + 2] = 255; d[p + 3] = 150; continue;
       }
       if (!id) continue;
+      if (sel && id === sel) { const c = PART_COLS[id % PART_COLS.length]; d[p] = c[0]; d[p + 1] = c[1]; d[p + 2] = c[2]; d[p + 3] = 175; continue; }
       if (id === S.joinSel) { const s = ((x + y) >> 2) & 1; d[p] = 255; d[p + 1] = 190; d[p + 2] = 40; d[p + 3] = s ? 190 : 110; continue; }
-      const c = PART_COLS[id % PART_COLS.length]; d[p] = c[0]; d[p + 1] = c[1]; d[p + 2] = c[2]; d[p + 3] = inParts ? 110 : 60;
+      const c = PART_COLS[id % PART_COLS.length]; d[p] = c[0]; d[p + 1] = c[1]; d[p + 2] = c[2]; d[p + 3] = inParts ? (sel ? 45 : 110) : 60; // other parts dimmed while one is chosen
     }
   }
   if (S.outlines) {
@@ -857,6 +903,7 @@ function setMode(mode) {
   document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
   for (const id of ['tools', 'palette']) $(id).classList.toggle('hidden', S.mode !== 'paint');
   for (const id of ['ptools', 'parts-opts']) $(id).classList.toggle('hidden', S.mode !== 'parts');
+  updateSelRow();
   setPtool(S.mode === 'parts' ? S.ptool : S.ptool, true);
   updateOverlay(); draw();
 }
@@ -865,16 +912,15 @@ function setPtool(t, keep) {
   S.ptool = t; S.joinSel = 0;
   document.querySelectorAll('[data-ptool]').forEach(b => b.classList.toggle('on', b.dataset.ptool === t));
   if (!brushTool()) S.cursor = null;
-  updateToolOpts(); updateHint(); updateOverlay(); draw();
+  updateToolOpts(); updateSelRow(); updateHint(); updateOverlay(); draw();
 }
 // The options row: brush size for brush-like tools; Snap / Keep other colours (or parts) for taps and brushes.
 function updateToolOpts() {
   const parts = S.mode === 'parts', t = parts ? S.ptool : S.tool;
   $('brush-opt').classList.toggle('hidden', !brushTool());
   $('tool-opts').classList.toggle('hidden', S.tool === 'crop' || (parts && !(t === 'brush' || t === 'erase' || t === 'pick')));
-  $('protect-opt').classList.toggle('hidden', parts && t !== 'brush');
+  $('protect-opt').classList.toggle('hidden', parts);
   $('give-opt').classList.toggle('hidden', !(parts && t === 'erase'));
-  $('protect-txt').textContent = parts ? 'Keep other parts' : 'Keep other colours';
 }
 function updatePartsCount() {
   const P = S.mini && S.mini.parts; let n = 0;
@@ -895,28 +941,33 @@ function partTap(ix, iy) {
     S.tapQueue = S.tapQueue.filter(q => q.kind !== 'more' || q.started);
     S.tapQueue.push({ kind: 'fill', layer: 'parts', x: (ix + 0.5) / w, y: (iy + 0.5) / S.orig.height, value: id }); runQueue(); return;
   }
-  if (!pid) { status(P ? 'Tap a tinted part.' : 'No parts yet: ✨ Find parts, or ✦ Pick them one by one.', 2500); return; }
+  if (!pid) { status(S.ptool === 'brush' || S.ptool === 'erase' ? 'That\'s not in a part. Tap a part to choose it, or ＋ New part.' : P ? 'Tap a tinted part.' : 'No parts yet: ✨ Find parts, or ✦ Pick them one by one.', 2500); return; }
   if (S.ptool === 'split') {
     if (S.tapQueue.some(q => q.kind === 'parts')) { status('Still looking…', 1200); return; }
     S.tapQueue.push({ kind: 'parts', id: ++S.partsSeq, split: pid }); runQueue(); return;
   }
-  if (S.ptool === 'erase') { // a tap removes the whole part (a drag rubs out)
-    pushUndo(); for (let k = 0; k < P.length; k++) if (P[k] === pid) P[k] = 0;
-    partsChanged(); status('Part removed. (Drag to rub out just a bit.)', 2000); return;
+  if (S.ptool === 'erase' || S.ptool === 'brush') { // a tap chooses the part to edit
+    S.selPart = pid; updateSelRow(); updateOverlay(); draw(); return;
   }
-  if (S.ptool === 'brush') { status('Drag to paint onto a part: start on the part to extend it, or off any part for a new one.', 3000); return; }
   // join: the first part tapped is kept; each part tapped after it joins it
   if (!S.joinSel || S.joinSel === pid) { S.joinSel = S.joinSel === pid ? 0 : pid; status(S.joinSel ? 'Now tap the parts to join to it.' : 'Nothing chosen.', 2000); updateOverlay(); draw(); return; }
   pushUndo();
   for (let k = 0; k < P.length; k++) if (P[k] === pid) P[k] = S.joinSel;
+  if (S.selPart === pid) S.selPart = S.joinSel;
   partsChanged(); status('Joined. Tap more parts to add them.', 2000);
 }
+$('sel-new').onclick = () => { const id = newPartId(); if (!id) { status('Too many parts: join or remove some first.', 2500); return; } S.selPart = id; if (S.ptool !== 'brush') setPtool('brush'); updateSelRow(); updateOverlay(); draw(); };
+$('sel-del').onclick = () => {
+  const id = S.selPart, P = S.mini.parts; if (!id || !P) return;
+  pushUndo(); for (let k = 0; k < P.length; k++) if (P[k] === id) P[k] = 0;
+  S.selPart = 0; partsChanged(); status('Part removed.', 1500);
+};
 document.querySelectorAll('#modes button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
 document.querySelectorAll('[data-ptool]').forEach(b => b.addEventListener('click', () => setPtool(b.dataset.ptool === S.ptool ? 'none' : b.dataset.ptool)));
 $('btn-parts').onclick = guessParts;
 $('btn-parts-clear').onclick = () => {
   if (!S.mini.parts || !confirm('Remove all the parts? The paint stays.')) return;
-  finishLast(); pushUndo(); S.mini.parts = null; S.joinSel = 0; partsChanged(); status('Parts cleared.', 1500);
+  finishLast(); pushUndo(); S.mini.parts = null; S.joinSel = 0; S.selPart = 0; partsChanged(); status('Parts cleared.', 1500);
 };
 
 // ---------- view / drawing ----------
@@ -1074,8 +1125,8 @@ const PHINTS = {
   pick: 'Tap something to make it a part (− Smaller / + Larger to adjust), or ✨ Find parts to let the AI find them all.',
   split: 'Tap a part to break it into smaller parts (the AI takes a few seconds).',
   join: 'Tap a part, then the parts to join to it.',
-  brush: 'Drag to add to a part: start on the part to extend it, or off any part to make a new one.',
-  erase: 'Drag to rub out of parts (with "Give to the part next to it", the part next door takes it over), or tap a part to remove it.',
+  brush: 'Tap a part to choose it, then drag to add to it (only areas in no part are filled). ＋ New part to draw a new one.',
+  erase: 'Tap a part to choose it, then drag to rub out of it (other parts are left alone; with "Give to the part next to it", the part next door takes it over).',
   none: 'Nothing chosen: drag to move the picture, pinch to zoom.',
 };
 const activeName = () => S.mini && S.mini.roles[S.active] || '';
@@ -1415,7 +1466,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p><b>1. Import</b> a photo. Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
     <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Tap the chosen colour again to change its paint: colour, shading, wash, edge highlight, metallic. Its shade, wash and highlight colours start on auto (worked out from the base colour); tap Shade, Wash or Highlight there to choose your own.</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
-    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between two modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap a part, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> adds to a part (start the stroke on it; off any part makes a new one), <b>⌫ Eraser</b> rubs out of parts (with <b>Give to the part next to it</b> ticked, the neighbouring part takes over what you rub out; a tap removes a whole part). Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
+    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between two modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap a part, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it where there's no part yet, the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
     <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>
     <p><b>Snap to edges</b> keeps taps and Brush strokes inside the sculpt's lines (crevices, rims). <b>Keep other colours</b> stops taps and Brush strokes spreading over colours already there (only the colour you start on is replaced). Untick either for free painting. The Eraser always rubs out exactly what's under it.</p>
@@ -1539,7 +1590,7 @@ async function openMini(id) {
   migrate(m);
   S.mini = m; S.undo = []; $('btn-undo').disabled = true;
   S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; S.prefShift = 0; S.active = 0;
-  S.joinSel = 0;
+  S.joinSel = 0; S.selPart = 0;
   localStorage.setItem('mp-last', id);
   $('mini-name').textContent = m.name;
   const bmp = await createImageBitmap(m.photo);

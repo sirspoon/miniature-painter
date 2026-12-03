@@ -306,43 +306,37 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
       return { id: S.mini.parts[iy * w + ix], last: S.last && S.last.layer, info: document.getElementById('last-info').textContent, n0, n1: new Set(S.mini.parts).size, ix, iy }; });
     ok(pk.id > 0 && pk.last === 'parts' && /New part/.test(pk.info), `✦ Pick makes the tapped piece a part (${pk.n0 - 1} -> ${pk.n1 - 1} parts)`);
     await page.click('#last-ok');
-    // 🖌 Brush from a part outwards extends it; ⌫ Eraser drag rubs out of parts, a tap removes a whole part
+    // 🖌 Brush / ⌫ Eraser edit the chosen part only (made-up part map: part 1 left of cx, part 2 right, a speck of 2 in 1)
     await page.click('[data-ptool="brush"]');
-    ok(await page.isVisible('#brush-size') && await page.isVisible('#protect-opt') && /parts/.test(await page.textContent('#protect-txt')), 'Parts 🖌 Brush shows the size and "Keep other parts"');
-    const pc = (id) => page.evaluate((id) => MP.S.mini.parts.reduce((a, v) => a + (v === id), 0), id);
-    const wh = await page.evaluate(() => [MP.S.orig.width, MP.S.orig.height]);
-    const pid = pk.id, c0 = await pc(pid);
-    await page.uncheck('#protect'); await page.uncheck('#snap');
-    const [sx0, sy0] = await scr(pk.ix / wh[0], pk.iy / wh[1]);
-    await stroke([sx0, sy0], [sx0 + 40, sy0 + 10]);
-    const c1 = await pc(pid);
-    ok(c1 > c0, `Parts 🖌 Brush extends the part the stroke starts on (${c0} -> ${c1} px)`);
-    await page.click('[data-ptool="erase"]');
-    await stroke([sx0 + 40, sy0 + 10], [sx0 + 25, sy0 + 6]);
-    const c2 = await pc(pid);
-    ok(c2 < c1, `Parts ⌫ Eraser drag rubs out of it (${c1} -> ${c2} px)`);
-    // "Give to the part next to it": rubbing out next to another part gives it that part; off, it goes to no part
-    const give = await page.evaluate(() => {
-      const S = MP.S, w = S.orig.width, h = S.orig.height, keep = S.mini.parts.slice(), P = S.mini.parts;
-      const run = (on) => {
-        P.fill(0); // part 1 on the left of x = cx, part 2 on the right, in a box in the middle
-        const cx = w >> 1, cy = h >> 1;
-        for (let y = cy - 30; y < cy + 30; y++) for (let x = cx - 60; x < cx + 60; x++) P[y * w + x] = x < cx ? 1 : 2;
-        document.getElementById('give').checked = on;
-        document.getElementById('brush-size').value = 10 * S.view.s; // 10 image px across
-        MP.startStroke(cx - 6, cy, true); for (let k = 0; k <= 10; k++) MP.dab(cx - 6 - k * 4, cy); MP.endStroke(); // rubs out x = cx-51..cx-1, next to part 2
-        const r = { near: P[cy * w + cx - 3], far: P[cy * w + cx - 48] };
-        return r;
-      };
-      const on = run(true), off = run(false);
-      S.mini.parts = keep; document.getElementById('give').checked = true; MP.updateOverlay();
-      return { on, off };
+    ok(await page.isVisible('#brush-size') && await page.isVisible('#sel-row') && !(await page.isVisible('#protect-opt')), 'Parts 🖌 Brush shows the size and the chosen part');
+    const ed = await page.evaluate(() => {
+      const S = MP.S, w = S.orig.width, h = S.orig.height, keep = S.mini.parts.slice(), P = S.mini.parts, cx = w >> 1, cy = h >> 1, at = (x, y) => P[y * w + x];
+      const reset = () => { P.fill(0); for (let y = cy - 30; y < cy + 30; y++) for (let x = cx - 60; x < cx + 60; x++) P[y * w + x] = x < cx ? 1 : 2;
+        for (let y = cy + 20; y < cy + 23; y++) for (let x = cx - 50; x < cx - 47; x++) P[y * w + x] = 2; };
+      const line = (erase, x0, y0, x1, y1) => { MP.startStroke(x0, y0, erase); for (let k = 1; k <= 20; k++) MP.dab(x0 + (x1 - x0) * k / 20, y0 + (y1 - y0) * k / 20); MP.endStroke(); };
+      document.getElementById('snap').checked = false;
+      document.getElementById('brush-size').value = 10 * S.view.s; // 10 image px across
+      const r = {};
+      reset(); S.selPart = 1;
+      line(false, cx - 20, cy, cx - 20, cy - 45); line(false, cx - 20, cy - 10, cx + 30, cy - 10);
+      r.brushOut = at(cx - 20, cy - 40); r.brushOther = at(cx + 20, cy - 10); r.speck = at(cx - 49, cy + 21);
+      for (const on of [true, false]) {
+        reset(); S.selPart = 1; document.getElementById('give').checked = on;
+        line(true, cx + 15, cy, cx - 50, cy); // crosses into part 2, then rubs out a strip of part 1 next to it
+        r[on ? 'on' : 'off'] = { near: at(cx - 3, cy), far: at(cx - 40, cy), other: at(cx + 8, cy) };
+      }
+      S.mini.parts = keep; S.selPart = 0; document.getElementById('give').checked = true; document.getElementById('snap').checked = true; MP.updateOverlay();
+      return r;
     });
-    ok(give.on.near === 2 && give.off.near === 0, `Parts ⌫ Eraser "Give to the part next to it": the neighbour takes it over (${give.on.near}), off it's no part (${give.off.near})`);
-    ok(give.on.far === 2 && give.off.far === 0, `...spreading through all that was rubbed out next to it (far end: ${give.on.far})`);
-    await page.evaluate(() => { document.getElementById('protect').checked = true; document.getElementById('snap').checked = true; });
+    ok(ed.brushOut === 1 && ed.brushOther === 2, `Parts 🖌 Brush adds to the chosen part where there's no part, and leaves other parts alone (${ed.brushOut}, ${ed.brushOther})`);
+    ok(ed.speck === 1, `a stray speck of another part inside it is tidied away (${ed.speck})`);
+    ok(ed.on.other === 2 && ed.off.other === 2, `Parts ⌫ Eraser only rubs out the chosen part (${ed.on.other}, ${ed.off.other})`);
+    ok(ed.on.near === 2 && ed.on.far === 2 && ed.off.near === 0 && ed.off.far === 0, `"Give to the part next to it": the neighbour takes over what's rubbed out (${ed.on.near}, ${ed.on.far}); off, no part (${ed.off.near}, ${ed.off.far})`);
+    await page.click('[data-ptool="erase"]');
     await ptap([pk.ix, pk.iy]);
-    ok(await page.evaluate((p) => MP.S.mini.parts[p.iy * MP.S.orig.width + p.ix] === 0, pk), 'Parts ⌫ Eraser tap removes the whole part');
+    ok(await page.evaluate((p) => MP.S.selPart === MP.S.mini.parts[p.iy * MP.S.orig.width + p.ix] && MP.S.selPart > 0, pk), 'tapping a part chooses it');
+    await page.click('#sel-del');
+    ok(await page.evaluate((p) => MP.S.mini.parts[p.iy * MP.S.orig.width + p.ix] === 0, pk), '🗑 removes the chosen part');
     await page.click('[data-mode="paint"]');
     ok(await page.evaluate(() => MP.S.mode === 'paint' && MP.S.tool === 'fill' && !MP.S.last), 'back in 🎨 Paint, the tool is as before');
     page.once('dialog', d => d.accept());

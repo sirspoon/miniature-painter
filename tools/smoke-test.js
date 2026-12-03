@@ -74,6 +74,15 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
       ok(n2 <= n1, `Smaller paints less or the same (${n1} -> ${n2})`);
       await page.click('#last-larger'); ok(await count(v) === n1, 'Larger goes back');
     }
+    // v1.2: more sizes than SAM's three (found after the tap), and − Smaller at the smallest asks for a smaller piece
+    const sz = await page.evaluate(() => ({ n: MP.S.last.masks.length, sam: MP.S.last.masks.filter(x => x.level === 0.5).length, info: document.getElementById('last-info').textContent }));
+    ok(sz.n > sz.sam && /size \d+\/\d+/.test(sz.info), `more sizes are offered (${sz.n}, SAM's own ${sz.sam}; "${sz.info}")`);
+    while (await page.evaluate(() => MP.S.last.idx > 0)) await page.click('#last-smaller');
+    const s0 = await page.evaluate(() => ({ c: MP.S.last.masks[0].c, n: MP.S.last.masks.length }));
+    if (await page.isEnabled('#last-smaller')) { await page.click('#last-smaller'); await idle(); }
+    const s1 = await page.evaluate(() => ({ c: MP.S.last.masks[0].c, n: MP.S.last.masks.length, idx: MP.S.last.idx, no: !!MP.S.last.noSmaller }));
+    ok((s1.n > s0.n && s1.c < s0.c && s1.idx === 0) || s1.no, `− Smaller at the smallest finds a smaller piece or says there is none (${s0.c} -> ${s1.c} px, ${s0.n} -> ${s1.n} sizes)`);
+    await page.evaluate(() => { MP.S.prefShift = 0; });
     await page.click('#last-undo');
     ok(await count(v) === c0, `↶ Undo in the bar removes the tap (${await count(v)} vs ${c0})`);
 
@@ -129,7 +138,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     const [ix, iy, ex, ey] = JSON.parse(process.env.CUT);
     await tool('fill');
     await pick('Hair');
-    await page.evaluate(() => { MP.S.prefIdx = null; });
+    await page.evaluate(() => { MP.S.prefShift = 0; });
     await tapAt(ix, iy);
     const hv = (await roleIdx('Hair')) + 1;
     ok(await labelAt(ex, ey) === hv, 'fill covers the spot to cut out');
@@ -181,7 +190,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     const n = await page.evaluate(async ([zx, zy]) => {
       const S = MP.S, w = S.orig.width, h = S.orig.height, cv = document.getElementById('view');
       const s = S.view.s * 6; S.view = { s, x: cv.clientWidth / 2 - zx * w * s, y: cv.clientHeight / 2 - zy * h * s }; MP.draw();
-      MP.finishLast(); S.prefIdx = 2; // as if + Larger had been pressed on an earlier tap
+      MP.finishLast(); S.prefShift = 10; // as if + Larger had been pressed (a lot) on an earlier tap
       const before = S.mini.labels.slice();
       MP.onTap(Math.floor(zx * w), Math.floor(zy * h));
       while (S.decoding || S.tapQueue.length) await new Promise(r => setTimeout(r, 30));
@@ -190,7 +199,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     }, [zx, zy]);
     ok(n[0] > 0 && n[0] < n[1] * 0.05, `zoomed in, a tap after + Larger paints the piece on screen, not the figure (${n[0]} px)`);
     await page.click('#last-undo');
-    await page.evaluate(() => { MP.S.prefIdx = null; });
+    await page.evaluate(() => { MP.S.prefShift = 0; });
     await page.evaluate(() => document.querySelector('#btn-menu').click());
     await page.click('text=Fit to screen');
   }
@@ -216,6 +225,21 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
   ok(await page.isVisible('#sheet') && (await page.textContent('#sheet-title')) === role, 'tapping the chosen colour opens its paint');
   await page.click('.swatch[title="Emerald"]');
   ok(await page.evaluate((r) => MP.S.mini.paint[r].name === 'Emerald', role), 'paint editor sets a colour');
+  // v1.2: its shade colour can be chosen separately (changes the render) and set back to auto
+  {
+    const px = () => page.evaluate(() => { const c = MP.S.outCv, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] * 3 + d[i + 1] * 5 + d[i + 2] * 7; return s; });
+    const settle = () => page.waitForTimeout(400);
+    await settle(); const a = await px();
+    await page.click('.slot[data-slot="shade"]');
+    ok(/auto/.test(await page.textContent('#pe-name')), 'Shade starts on auto');
+    await page.click('.swatch[title="Deep Crimson"]');
+    await settle(); const b = await px();
+    const sh = await page.evaluate((r) => MP.S.mini.paint[r], role);
+    ok(sh.shadeHex && sh.name === 'Emerald' && b !== a, `a chosen shade colour changes the shadows only (${sh.shadeHex}, base still ${sh.name})`);
+    await page.click('#pe-auto'); await settle();
+    ok(!(await page.evaluate((r) => MP.S.mini.paint[r].shadeHex, role)) && await px() === a, 'Auto puts the shade back');
+    await page.click('.slot[data-slot="base"]');
+  }
   await page.click('#sheet-close');
   page.once('dialog', d => d.accept('Test scheme'));
   await page.click('#btn-schemes');

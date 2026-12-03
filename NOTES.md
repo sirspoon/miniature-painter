@@ -54,6 +54,14 @@
   (2) zoomed in, a tap steps down to a smaller piece while the chosen one is over a third off-screen (a sticky
   + Larger made zoomed taps take the whole figure, and with Keep other colours that painted the leftover unpainted
   bits anywhere); (3) the message warns when anything painted is off-screen.
+- v1.2 (2026-12-03): the owner said the smallest tap size was often far too big and wanted finer steps, and separate
+  shade / wash / highlight colours. Sizes: after a tap, background decodes with a ring of 8 negative points at radii
+  below SAM's smallest piece (and one between its smallest and middle) add extra sizes (kept if not within 15% of an
+  existing one, trimmed to the next bigger SAM piece so sizes nest), plus the crevice patch inside SAM's smallest
+  piece. Typically 5-10 sizes. − Smaller at the smallest queues another ring decode at half that size (retrying
+  tighter), else says to use the Brush/Eraser. `S.prefShift` (steps from SAM's middle piece) replaced `prefIdx`.
+  Colours: a paint may have `shadeHex`/`washHex`/`hiHex` (+ names); unset = auto (the old formulas, `autoColours`
+  in render.js). Paint editor: Base / Shade / Wash / Highlight chips choose what the swatches set; ↺ Auto resets.
 
 ## Ideas / to do (owner's wishes)
 - **Select similar** (tap one boot → other suggested) and auto-grouping by material.
@@ -73,6 +81,8 @@
   photo dropped, thickened 1 px. The Eraser drag ignores Snap and Keep other colours (the owner needs it to always work; ↶ undoes slips). A stroke grows only from its
   own pixels (no restart mid-stroke, that leaked across lines); the first dab takes the patch under the centre if
   ≥15% of the circle, else the biggest patch; under 8% (fine texture) the stroke brushes normally.
+- Smaller SAM pieces: a ring of negative points around the tap works. Box prompts are silently ignored by this ONNX
+  decoder, and thresholding SAM's logits tighter gave splodgy pieces (EXTRA hook in sam-worker.js left empty).
 - Exclude = SAM with positive+negative points (better than subtracting the negative tap's own piece).
 - Version is shown bottom-left of the picture (`#ver-tag`), on the start screen and at the bottom of the ⋮ menu.
 - Never run SAM in fp16 on WebGPU (garbage masks on the owner's Android phone).

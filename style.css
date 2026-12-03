@@ -52,6 +52,12 @@ main#main{flex:1;display:flex;flex-direction:column;min-height:0}
 .role .meta{font-size:12px;color:var(--dim)}
 .role.unused{opacity:.55}
 .head{font-size:14px}
+/* paint editor: base / shade / wash / highlight colours */
+.slots{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0 4px}
+.slot{display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 2px;font-size:13px;min-width:0}
+.slot .sw{width:30px;height:30px;border-radius:8px}
+.slot small{font-size:10px;color:var(--dim);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.slot.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
 /* sheet */
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center;z-index:10}
 .sheet-card{background:var(--panel);width:100%;max-width:560px;max-height:88dvh;overflow:auto;border-radius:14px 14px 0 0;padding:12px;padding-bottom:max(14px,env(safe-area-inset-bottom))}

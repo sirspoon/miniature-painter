@@ -11,9 +11,13 @@ shading. Every area with the same colour takes the same paint.
    trims it.
 2. **Pick a colour** in the palette at the bottom. Tap the chosen colour again (or **🎨 Paint…**) to set its paint:
    colour (starter paints, your own paints, or any colour), shading depth, wash (darkens recesses), edge highlight,
-   metallic finish. **+ Colour** adds one. Hold **◐ Original** to compare.
-3. **✦ Tap fill**: tap a part and it's painted. **− Smaller / + Larger** change that tap (SAM offers roughly
-   sub-part / part / whole figure); later taps keep that size, except that zoomed in a tap takes the piece on screen.
+   metallic finish. **Base / Shade / Wash / Highlight** at the top choose which colour the paints below set: shade,
+   wash and highlight start on *auto* (worked out from the base colour) and can each be set to any paint (↺ Auto
+   puts one back). **+ Colour** adds one. Hold **◐ Original** to compare.
+3. **✦ Tap fill**: tap a part and it's painted. **− Smaller / + Larger** change that tap: SAM offers roughly
+   sub-part / part / whole figure, and a moment later more sizes in between and smaller are added (the AI asked again
+   with a ring of "not here" points around the tap, plus the patch between the sculpt's lines). The bar shows e.g.
+   *size 3/9*; − Smaller at the smallest asks the AI for a smaller piece still. Later taps keep that size, except that zoomed in a tap takes the piece on screen.
    A tap paints only the piece you tapped (separate bits of the AI's outline elsewhere are dropped), and warns if
    any of it is off-screen. Tapping something that already has a colour repaints it.
 4. **🖌 Brush** paints with the chosen colour; **⌫ Eraser**: tap a painted bit to remove that piece (− Less / + More),

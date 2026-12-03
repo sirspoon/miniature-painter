@@ -47,7 +47,7 @@ function makeGuide(rgba, w, h) {
 }
 // Snap a mask to the photo's edges: a guided filter of SAM's probabilities, using the photo's lightness as the
 // guide, pulls the 50% line onto nearby light/dark boundaries (crevices, rims) and drops fuzzy specks.
-function snapMask(logits, off, out, outOff) {
+function snapProb(logits, off) {
   const { I, mI, vI, w, h, r } = G, n = w * h, eps = 1e-3;
   const p = new Float32Array(n), Ip = new Float32Array(n);
   for (let i = 0; i < n; i++) { const v = 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, logits[off + i])))); p[i] = v; Ip[i] = v * I[i]; }
@@ -55,8 +55,18 @@ function snapMask(logits, off, out, outOff) {
   const a = p, b = Ip; // reuse buffers
   for (let i = 0; i < n; i++) { const ai = (mIp[i] - mI[i] * mp[i]) / (vI[i] + eps); a[i] = ai; b[i] = mp[i] - ai * mI[i]; }
   const ma = box(a, w, h, r), mb = box(b, w, h, r);
-  for (let i = 0; i < n; i++) out[outOff + i] = ma[i] * I[i] + mb[i] > 0.5 ? 1 : 0;
+  const q = mp; // reuse
+  for (let i = 0; i < n; i++) q[i] = ma[i] * I[i] + mb[i];
+  return q;
 }
+function sigmoid(logits, off, n) {
+  const q = new Float32Array(n);
+  for (let i = 0; i < n; i++) q[i] = 1 / (1 + Math.exp(-Math.max(-20, Math.min(20, logits[off + i]))));
+  return q;
+}
+// Extra thresholded versions of SAM's masks (tighter cores) were tried for more sizes but gave splodges, not parts;
+// the app asks again with a ring of "not here" points instead. Kept as a hook: [[levels for the smallest], ...].
+const EXTRA = [];
 
 // Engines: 'cpu' = WASM with 8-bit weights (reliable, the tested default).
 // 'gpu' = WebGPU at full precision (faster on most phones; experimental).
@@ -104,16 +114,28 @@ self.onmessage = async (ev) => {
       const pts = m.points.map(p => [p.x * rs[1], p.y * rs[0]]);
       const input_points = new Tensor('float32', pts.flat(), [1, 1, pts.length, 2]);
       const input_labels = new Tensor('int64', m.points.map(p => BigInt(p.label)), [1, 1, pts.length]);
+      // (box prompts are ignored by this model's decoder: tested, identical masks)
       const out = await model({ ...embed, input_points, input_labels });
       const masks = await processor.post_process_masks(out.pred_masks, inputs.original_sizes, inputs.reshaped_input_sizes, { binarize: false });
       const t = masks[0]; // [1, 3, H, W] logits
-      const data = new Uint8Array(t.data.length), n = t.dims[2] * t.dims[3];
+      const K = t.dims[1], n = t.dims[2] * t.dims[3];
       const snap = m.snap && G && G.w * G.h === n;
-      for (let k = 0; k < t.dims[1]; k++) {
-        if (snap) snapMask(t.data, k * n, data, k * n);
-        else for (let i = k * n; i < (k + 1) * n; i++) data[i] = t.data[i] > 0 ? 1 : 0;
+      const probs = [], sizes = [];
+      for (let k = 0; k < K; k++) {
+        const q = snap ? snapProb(t.data, k * n) : sigmoid(t.data, k * n, n);
+        let c = 0; for (let i = 0; i < n; i++) if (q[i] > 0.5) c++;
+        probs.push(q); sizes.push(c);
       }
-      postMessage({ type: 'mask', id: m.id, token: m.token, data, scores: Array.from(out.iou_scores.data), n: t.dims[1] }, [data.buffer]);
+      const order = [...Array(K).keys()].sort((a, b) => sizes[a] - sizes[b]);
+      const list = []; // [prob map, level, SAM mask index]
+      for (let k = 0; k < K; k++) list.push([probs[k], 0.5, k]);
+      EXTRA.forEach((levels, r) => { if (r < K) for (const lv of levels) list.push([probs[order[r]], lv, order[r]]); });
+      const data = new Uint8Array(list.length * n), scores = [], info = [];
+      list.forEach(([q, lv, k], j) => {
+        const o = j * n; for (let i = 0; i < n; i++) data[o + i] = q[i] > lv ? 1 : 0;
+        scores.push(out.iou_scores.data[k]); info.push({ sam: k, level: lv });
+      });
+      postMessage({ type: 'mask', id: m.id, token: m.token, data, scores, info, n: list.length }, [data.buffer]);
     }
   } catch (e) {
     postMessage({ type: 'error', id: m.id, message: String(e && e.message || e) });

@@ -91,7 +91,22 @@ export function roleRefs(prep, labels, areaRole, nRoles) {
   });
 }
 
-// paints[r] = { lab:[L,a,b], wash 0..1, highlight 0..1, metal bool, shade 0..1.5 } or null (leave unpainted)
+export function labToHex(L, a, b) {
+  const o = [0, 0, 0]; labTo(o, 0, L, a, b);
+  return '#' + o.map(v => v.toString(16).padStart(2, '0')).join('');
+}
+// The colours used when a paint has no shade / wash / highlight colour of its own ("auto"), for showing in the editor.
+// (Rendering in auto mode uses the formulas below directly.)
+export function autoColours(hex) {
+  const [L, a, b] = hexToLab(hex);
+  return { shade: labToHex(L * 0.3, a, b), wash: labToHex(L * 0.55, a, b), hi: labToHex(L + (100 - L) * 0.6, a * 0.55, b * 0.55) };
+}
+
+// paints[r] = { lab:[L,a,b], wash 0..1, highlight 0..1, metal bool, shade 0..1.5,
+//               shadeLab / washLab / hiLab: optional [L,a,b] colours for shadows, recesses and highlights } or null
+// Without those colours, shadows darken the base colour, the wash darkens recesses and highlights pale it towards white.
+// With them, shadows blend towards the shade colour, recesses towards the wash colour and highlights (and raised
+// edges) towards the highlight colour, by the same amounts.
 export function render(out, orig, prep, labels, areaRole, paints, refs) {
   const { L: L0, D } = prep;
   const src = orig.data, dst = out.data;
@@ -101,17 +116,32 @@ export function render(out, orig, prep, labels, areaRole, paints, refs) {
     const r = areaRole[a]; if (r < 0) continue;
     const pt = paints[r]; if (!pt) continue;
     const Lt = pt.lab[0], ref = refs[r], l0 = L0[i], d = D[i];
-    const s = pt.shade * (pt.metal ? 1.45 : 1);
-    let L;
-    if (l0 < ref) L = Lt * Math.max(0, 1 - s * (1 - l0 / ref));
-    else L = Lt + (100 - Lt) * ((l0 - ref) / (100.5 - ref)) * s * (pt.metal ? 1.1 : 0.75);
-    if (d < 0) L += d * pt.wash * 2.2;
-    else L += d * pt.highlight * 2.2;
+    const s = pt.shade * (pt.metal ? 1.45 : 1), SL = pt.shadeLab, WL = pt.washLab, HL = pt.hiLab;
+    let L, A = pt.lab[1], B = pt.lab[2];
+    if (l0 < ref) {
+      const t = s * (1 - l0 / ref);
+      if (SL) { // towards the shade colour; past it (deep shadow) a little darker still
+        const k = Math.min(1, t * 1.3);
+        L = Lt + (SL[0] - Lt) * k; A += (SL[1] - A) * k; B += (SL[2] - B) * k;
+        if (t * 1.3 > 1) L *= Math.max(0, 1 - (t * 1.3 - 1) * 0.6);
+      } else L = Lt * Math.max(0, 1 - t);
+    } else {
+      const t = ((l0 - ref) / (100.5 - ref)) * s * (pt.metal ? 1.1 : 0.75);
+      if (HL) { const k = Math.min(1, t * 1.3); L = Lt + (HL[0] - Lt) * k; A += (HL[1] - A) * k; B += (HL[2] - B) * k; }
+      else L = Lt + (100 - Lt) * t;
+    }
+    if (d < 0) {
+      if (WL) { const k = Math.min(1, -d * pt.wash * 0.09); L += (WL[0] - L) * k; A += (WL[1] - A) * k; B += (WL[2] - B) * k; }
+      else L += d * pt.wash * 2.2;
+    } else {
+      if (HL) { const k = Math.min(1, d * pt.highlight * 0.09); L += (HL[0] - L) * k; A += (HL[1] - A) * k; B += (HL[2] - B) * k; }
+      else L += d * pt.highlight * 2.2;
+    }
     if (pt.metal) L += d * 0.8;
     L = L < 0 ? 0 : L > 100 ? 100 : L;
-    // Paler towards white in highlights (strongly for metal), slightly richer in shade.
+    // Auto highlights: paler towards white (strongly for metal). A chosen highlight colour sets its own chroma.
     let cf = 1;
-    if (L > Lt) cf = 1 - ((L - Lt) / (100.5 - Lt)) * (pt.metal ? 0.85 : 0.55);
-    labTo(dst, p, L, pt.lab[1] * cf, pt.lab[2] * cf);
+    if (!HL && L > Lt) cf = 1 - ((L - Lt) / (100.5 - Lt)) * (pt.metal ? 0.85 : 0.55);
+    labTo(dst, p, L, A * cf, B * cf);
   }
 }

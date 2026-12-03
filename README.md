@@ -1,32 +1,35 @@
 # Mini Painter
 
-Try paint schemes on a photo of a miniature, straight from your phone. No SVG prep: tap a part and an
-AI model (Segment Anything) outlines it, give it a role (Armour, Cloth, Skin…), and every part with that role
-takes the same paint, keeping the photo's own shading.
+Try paint schemes on a photo of a miniature, straight from your phone. No SVG prep: pick a colour (Armour,
+Cloth, Skin…), tap a part, and an AI model (Segment Anything) finds it and paints it, keeping the photo's own
+shading. Every area with the same colour takes the same paint.
 
-**Prototype v0.1.** A plain web app: no build step, no server, no account.
+**Prototype.** A plain web app: no build step, no server, no account.
 
 ## Using it
-1. **Import** a photo. Grey or white undercoated minis on a plain, darker background work best. **⛶ Crop** away anything else.
-2. **✦ Select**: tap a part. Each tap adds a piece; with *Exclude taps* ticked a tap cuts a piece out.
-   **− Smaller / + Larger** change the latest piece (SAM offers roughly sub-part / part / whole figure), and later
-   taps keep that size. Pinch to zoom and fix edges with the **🖌 Add / ⌫ Erase** brushes. **↶** steps back.
-3. Tap a **role** to assign the selection. New parts paint over old ones, so do big areas first, then details.
-4. Tap a role in the list to set its **paint**: colour (starter paints, your own paints, or any colour),
-   shading depth, wash (darkens recesses), edge highlight, metallic finish. Hold **◐ Original** to compare.
-5. **✎ Edit**: tap a finished part, reshape it (Select taps, Add / Erase), then **✓ Save**, or move it to another
-   role. Erase with nothing selected edits the part under your finger. Untick *Cover other parts* to save a new
-   part only where nothing is painted yet. **↶** undoes.
-6. **Schemes** save the role colours: apply one to another miniature or to *all* of them, duplicate it to try
+1. **Import** a photo. Grey or white undercoated minis on a plain, darker background work best. **⋮ → Crop photo**
+   trims it.
+2. **Pick a colour** in the palette at the bottom. Tap the chosen colour again (or **🎨 Paint…**) to set its paint:
+   colour (starter paints, your own paints, or any colour), shading depth, wash (darkens recesses), edge highlight,
+   metallic finish. **+ Colour** adds one. Hold **◐ Original** to compare.
+3. **✦ Tap fill**: tap a part and it's painted. **− Smaller / + Larger** change that tap (SAM offers roughly
+   sub-part / part / whole figure); later taps keep that size. Tapping something that already has a colour repaints it.
+4. **🖌 Brush** paints with the chosen colour; **⌫ Eraser**: tap a painted bit to remove that piece (− Less / + More),
+   or drag to rub out. Pinch to zoom for detail; **↶** undoes.
+5. **Snap to edges** (on by default) keeps taps and strokes inside the sculpt's lines: tap outlines are pulled onto
+   nearby light/dark edges, and a brush stroke stays on the patch it started on, stopping at crevices.
+   **Keep other colours** (on) stops taps and strokes spreading over other colours: only unpainted areas and the
+   colour you start on change. **Outlines** draws a line where colours meet.
+6. **Schemes** save the colours: apply one to another miniature or to *all* of them, duplicate it to try
    variations, share it as a link or file.
 7. **⋮ More**: save the painted image as a PNG, manage your paints, back up / restore everything as one file.
 
 ## Offline and storage
-- Everything runs on the device. The first time you use Select, the AI model (SlimSAM, ~14 MB) and the
+- Everything runs on the device. The first time, the AI model (SlimSAM, ~14 MB) and the
   ONNX runtime download from Hugging Face / jsDelivr; the browser caches them, and a service worker
   caches the app, so after that it works with no connection. Install it to the home screen from the
   browser menu ("Add to Home screen").
-- Photos, parts, schemes and paints are stored in the browser (IndexedDB) on that device only. Use
+- Photos, painted areas, schemes and paints are stored in the browser (IndexedDB) on that device only. Use
   **Back up everything** to move them to another device.
 
 ## Running / hosting
@@ -37,21 +40,26 @@ deploy from `main`, root. (Pages on a private repo needs a paid GitHub plan; a p
 ## How it works
 - `js/sam-worker.js`: Segment Anything in a Web Worker via transformers.js (WebGPU when available, else WASM).
   Each photo is analysed once (a few seconds); each tap then takes a fraction of a second.
-  Masks are cleaned of specks and small holes.
+  Masks are cleaned of specks and small holes. With snapping on, SAM's raw scores go through a guided filter
+  (the photo's lightness as the guide) before thresholding, which moves the outline onto nearby edges.
 - `js/render.js`: painting. Each pixel keeps the photo's lightness relative to its role's typical tone,
   recoloured in Lab space. Local detail (lightness minus a blurred copy) drives the wash and edge highlight;
   metallic raises contrast and fades highlights to white.
-- `js/app.js`: UI, tools, parts (a per-pixel part map + part → role), schemes, storage (`js/store.js`).
-- A **scheme** is just `role name → paint settings`, so it carries over to any miniature using the same role names.
+- `js/app.js`: UI, tools, the paint map (`mini.labels`: per pixel 0 = unpainted or the colour's index + 1, into
+  `mini.roles`), schemes, storage (`js/store.js`). The snapping brush uses a crevice map (pixels clearly darker than
+  their surroundings, thickened a pixel) and floods inside the brush circle without crossing it.
+- A **scheme** is just `colour name → paint settings`, so it carries over to any miniature using the same names.
 
 ## Tests
-`node tools/smoke-test.js <photo>` with the folder being served on port 8765 (needs Playwright). It imports the
-photo, waits for the model, and can crop and tap parts given in env vars, then checks the paint editor,
-schemes, pick/remove/undo, brush, applying a scheme to a second miniature, and share links. Example:
+`node tools/smoke-test.js <photo>` with the folder being served on port 8765 (needs Playwright). On a phone-sized
+screen with touch it imports the photo, crops, tap-fills parts, checks Smaller / Larger, Keep other colours, tap
+erase (and cutting a bit out of an earlier fill), brush and eraser strokes, edge snapping, undo, the paint editor,
+schemes, share links, and converting a mini saved by v0.7 or earlier. Example (the owner's test photo):
 ```
-CROP='[0,0.27,1,0.84]' TAPS='[[0.54,0.088,"Hair"],[0.616,0.561,"Armour"]]' node tools/smoke-test.js photo.jpg
+CROP='[0,0.27,1,0.84]' FILLS='[[0.60,0.30,"Armour"],[0.473,0.80,"Base"],[0.517,0.263,"Metal trim"]]' \
+CUT='[0.54,0.088,0.574,0.188]' EDGE='[0.60,0.25,-0.13,0.0]' node tools/smoke-test.js photo.jpg
 ```
-Screenshots go to `tools/out/`. `node tools/edit-test.js <photo>` checks editing finished parts with touch input.
+Screenshots go to `tools/out/`.
 
 `tools/model-compare.js` runs several segmentation models at the same tap points on one photo and saves a grid of
 their masks (see the top of the file; set `CONFIGS` and `POINTS`).

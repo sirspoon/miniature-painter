@@ -34,6 +34,16 @@ main#main{flex:1;display:flex;flex-direction:column;min-height:0}
 .hint{font-size:12px;color:var(--dim)}
 .chips{display:flex;flex-wrap:wrap;gap:5px}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:16px;font-size:14px}
+.chip.pal{opacity:.8}
+.chip.pal.used{opacity:1}
+.chip.pal.on{opacity:1;border-color:#fff;box-shadow:0 0 0 2px var(--acc);font-weight:600}
+.chip.pal.on::after{content:'✎';font-size:12px;opacity:.7}
+.opts{gap:10px}
+.opts input[type=range]{width:110px}
+#last-info{font-size:13px;min-width:110px}
+#last-info .sw{vertical-align:-3px;margin-right:2px}
+#last-bar{padding:6px 8px}
+#last-bar button{padding:6px 9px}
 .sw{width:16px;height:16px;border-radius:50%;border:1px solid rgba(255,255,255,.35);display:inline-block;flex:none}
 .rolelist{display:flex;flex-direction:column;gap:4px}
 .role{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px;cursor:pointer}

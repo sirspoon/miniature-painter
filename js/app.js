@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '0.7';
+export const VERSION = '0.8';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -11,16 +11,19 @@ const DEFAULT_PAINT = {
 };
 
 // ---------- state ----------
+// The picture is painted directly: mini.labels holds, for every pixel, 0 (unpainted) or the role's index + 1.
+// Tools: Tap fill (the AI finds the piece you tap and paints it the active colour), Brush and Eraser
+// (a tap with the Eraser unpaints the piece you tap). The latest tap can be made smaller or larger afterwards.
 const S = {
-  mini: null,          // saved record: {id,name,w,h,photo,labels,areas,roles,paint,schemeId,schemeName,thumb,updated}
-  orig: null, prep: null, out: null, refs: null, refsDirty: true,
+  mini: null,          // saved record: {id,name,w,h,photo,labels,roles,paint,schemeId,schemeName,thumb,updated}
+  orig: null, prep: null, edges: null, out: null, refs: null, refsDirty: true,
   origCv: document.createElement('canvas'), outCv: document.createElement('canvas'), ovCv: document.createElement('canvas'),
-  tool: 'select', view: { s: 1, x: 0, y: 0 }, hold: false, showAreas: false,
-  // Selection = base, plus (or minus) the latest tap's piece. Each tap is its own AI query; its piece is merged into
-  // base when the next tap or brush stroke starts. Smaller/Larger change the latest piece. selHist holds earlier bases.
-  base: null, piece: null, selHist: [], posTaps: [], tapQueue: [], decoding: false, sel: null, pickedArea: 0,
+  tool: 'fill', active: 0, view: { s: 1, x: 0, y: 0 }, hold: false, outlines: false,
+  last: null,          // the latest tap fill / tap erase, for Smaller / Larger: {kind, before, masks|cands, idx, ...}
+  taps: [],            // earlier tap fills (their AI piece), used to cut bits out of them with the Eraser
+  tapQueue: [], decoding: false, stroke: null, prefIdx: null,
   crop: null, undo: [], paints: [], schemes: [],
-  sam: { worker: null, ready: false, failed: false, embedded: false, token: 0, reqId: 0, pending: false },
+  sam: { worker: null, ready: false, failed: false, embedded: false, token: 0, reqId: 0 },
 };
 
 // ---------- helpers ----------
@@ -42,6 +45,10 @@ function download(name, blobOrUrl) {
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const b64url = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64url = (s) => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
+const roleName = (v) => v ? S.mini.roles[v - 1] : 'unpainted';
+const snapOn = () => $('snap').checked;
+const protectOn = () => $('protect').checked;
+const UNPAINTED_BG = 'repeating-conic-gradient(#555 0 25%,#333 0 50%) 0/10px 10px';
 
 // ---------- AI select (worker) ----------
 function samWorker() {
@@ -59,7 +66,7 @@ function samWorker() {
     } else if (m.type === 'embedded') {
       if (m.token !== S.sam.token) return;
       S.sam.embedded = true;
-      status(`Ready: tap a part of the miniature (analysed in ${(m.ms / 1000).toFixed(1)}s, ${m.engine === 'gpu' ? 'graphics chip' : 'CPU'})`, 4000);
+      status(`Ready: tap a part to paint it (analysed in ${(m.ms / 1000).toFixed(1)}s, ${m.engine === 'gpu' ? 'graphics chip' : 'CPU'})`, 4000);
       runQueue();
     } else if (m.type === 'note') {
       status(m.message, 3000);
@@ -68,11 +75,12 @@ function samWorker() {
       onMasks(m.data, m.scores, m.n);
     } else if (m.type === 'error') {
       console.error('SAM:', m.message);
-      if (!S.sam.embedded) { S.sam.failed = true; status('AI select unavailable (it needs internet the first time). Use the Add brush instead.', 6000); }
-      else status('Selection failed: ' + m.message, 4000);
+      S.decoding = false; S.tapQueue = [];
+      if (!S.sam.embedded) { S.sam.failed = true; status('AI select unavailable (it needs internet the first time). Use the Brush instead.', 6000); }
+      else status('That tap failed: ' + m.message, 4000);
     }
   };
-  w.onerror = (e) => { console.error(e); S.sam.failed = true; status('AI select could not start. Use the Add brush instead.', 6000); };
+  w.onerror = (e) => { console.error(e); S.sam.failed = true; status('AI select could not start. Use the Brush instead.', 6000); };
   S.sam.worker = w;
   return w;
 }
@@ -88,39 +96,40 @@ function embedCurrent() {
 function runQueue() {
   if (S.decoding || !S.tapQueue.length) return;
   if (!S.sam.embedded) {
-    if (S.sam.failed) { S.tapQueue = []; status('AI select unavailable. Use the Add brush instead.', 4000); }
+    if (S.sam.failed) { S.tapQueue = []; status('AI select unavailable. Use the Brush instead.', 4000); }
     else status('Still analysing the photo, one moment…');
     return;
   }
   const t = S.tapQueue[0];
-  if (!t.started) { t.started = true; commitPiece(); }
   let points = [{ x: t.x, y: t.y, label: 1 }];
   if (t.stage === 'refined') points = [...t.rel.map(q => ({ x: q.x, y: q.y, label: 1 })), { x: t.x, y: t.y, label: 0 }];
   S.decoding = true; S.sam.reqId++;
-  samWorker().postMessage({ type: 'decode', id: S.sam.reqId, token: S.sam.token, points });
+  samWorker().postMessage({ type: 'decode', id: S.sam.reqId, token: S.sam.token, points, snap: snapOn() });
 }
 function onMasks(data, scores, n) {
   S.decoding = false;
   const t = S.tapQueue[0];
-  const w = S.orig.width, sz = w * S.orig.height;
+  const w = S.orig.width, h = S.orig.height, sz = w * h;
   if (!t || data.length !== n * sz) { S.tapQueue.shift(); runQueue(); return; } // from a different image size
   let masks = [];
   for (let k = 0; k < n; k++) masks.push({ m: data.slice(k * sz, (k + 1) * sz), score: scores[k] });
-  for (const x of masks) x.c = despeckle(x.m, w, S.orig.height);
+  for (const x of masks) x.c = despeckle(x.m, w, h);
   masks = masks.filter(x => x.c > 0).sort((a, b) => a.c - b.c); // smallest first
-  const pIdx = Math.floor(t.y * S.orig.height) * w + Math.floor(t.x * w);
+  const pIdx = Math.floor(t.y * h) * w + Math.floor(t.x * w);
 
-  if (t.sign < 0) {
+  if (t.kind === 'erase') {
     if (t.stage !== 'refined') {
-      // Exclude tap, step 1: the pieces at the tap. Then ask SAM again with the include taps whose piece
-      // covers this spot plus this spot as "not this", which usually gives the part without the unwanted bit.
+      finishLast();
+      // Tap erase, step 1: the pieces at the tap. Then, if earlier tap fills of this colour cover the spot, ask the
+      // AI again with those taps as "yes" and this spot as "no": that usually gives the part without the unwanted bit.
       t.plain = masks;
-      t.rel = S.posTaps.filter(q => q.m[pIdx]);
+      const under = S.mini.labels[pIdx];
+      t.rel = S.taps.filter(q => q.value === under && q.masks[q.idx].m[pIdx]);
       if (t.rel.length) { t.stage = 'refined'; runQueue(); return; }
       t.refined = [];
     } else t.refined = masks;
     S.tapQueue.shift();
-    finishExclude(t, pIdx);
+    finishErase(t, pIdx);
     runQueue();
     return;
   }
@@ -131,34 +140,76 @@ function onMasks(data, scores, n) {
   // figure. For painting we want the part, so take the middle one unless SAM rates it poorly.
   let best = 0; masks.forEach((x, i) => { if (x.score > masks[best].score) best = i; });
   if (masks.length === 3) best = masks[1].score >= 0.5 ? 1 : (masks[0].score >= masks[2].score - 0.1 ? 0 : 2);
-  // After Smaller/Larger, later taps start at that size.
-  if (S.prefIdx != null) best = Math.min(S.prefIdx, masks.length - 1);
-  S.piece = { masks, idx: best, sign: 1, x: t.x, y: t.y };
-  rebuildSel();
+  if (S.prefIdx != null) best = Math.min(S.prefIdx, masks.length - 1); // after Smaller/Larger, later taps keep that size
+  finishLast();
+  const before = pushUndo();
+  const under = before[pIdx], value = t.value;
+  S.last = { kind: 'fill', before, masks, idx: best, value, under, protect: protectOn(), x: t.x, y: t.y };
+  applyLast();
+  const what = roleName(value);
+  status(under && under !== value ? `${what}: painted over ${roleName(under)}` : `Painted ${what}. − Smaller / + Larger to adjust`, 2200);
   runQueue();
 }
-// Build the choices for an exclude tap (each a whole new selection), ordered from "cuts least" to "cuts most".
-function finishExclude(t, pIdx) {
-  const sel0 = S.base, sz = S.orig.width * S.orig.height;
-  if (!sel0 || !sel0[pIdx]) { status('Tap on the selected (blue) area to cut part of it out', 2500); rebuildSel(); return; }
-  let n0 = 0; for (let i = 0; i < sz; i++) n0 += sel0[i];
+// Tap erase: choices from "removes least" to "removes most"; each is a mask of pixels to unpaint.
+function finishErase(t, pIdx) {
+  const L = S.mini.labels, sz = L.length, under = L[pIdx];
+  if (!under) { status('Nothing painted there to remove', 2000); return; }
   const C = new Uint8Array(sz);
-  for (const q of t.rel) for (let i = 0; i < sz; i++) if (q.m[i]) C[i] = 1;
+  for (const q of t.rel) { const m = q.masks[q.idx].m; for (let i = 0; i < sz; i++) if (m[i]) C[i] = 1; }
   const cands = [];
-  const add = (cut, score, refined) => {
-    const sel = sel0.slice(); let c = 0;
-    for (let i = 0; i < sz; i++) { if (cut(i)) sel[i] = 0; c += sel[i]; }
-    if (c < n0 && !cands.some(x => Math.abs(x.c - c) < 20)) cands.push({ sel, c, score, refined });
+  const add = (cut, score, refined, plainIdx) => {
+    const clear = new Uint8Array(sz); let c = 0;
+    for (let i = 0; i < sz; i++) if (L[i] === under && cut(i)) { clear[i] = 1; c++; }
+    if (c && !cands.some(x => Math.abs(x.c - c) < 20)) cands.push({ clear, c, score, refined, plainIdx });
   };
-  for (const r of t.refined) if (!r.m[pIdx]) add(i => C[i] && !r.m[i], r.score, true); // keep only what SAM now says
-  for (const m of t.plain) add(i => m.m[i], m.score, false);                         // remove the piece at the tap
-  if (!cands.length) { status('Could not cut that out; try the Erase brush', 2500); rebuildSel(); return; }
-  cands.sort((a, b) => b.c - a.c);
+  for (const r of t.refined) if (!r.m[pIdx]) add(i => C[i] && !r.m[i], r.score, true, -1); // keep only what the AI now says
+  t.plain.forEach((m, k) => add(i => m.m[i], m.score, false, k));                        // remove the piece at the tap
+  if (!cands.length) { status('Could not find a piece there; drag the Eraser instead', 2500); return; }
+  cands.sort((a, b) => a.c - b.c);
   let idx = -1, bestScore = -1;
   cands.forEach((x, i) => { if (x.refined && x.score > bestScore) { bestScore = x.score; idx = i; } });
-  if (idx < 0) idx = 0;
-  S.piece = { sign: -1, cands, idx };
-  rebuildSel();
+  if (idx < 0) { idx = cands.findIndex(x => x.plainIdx === Math.min(1, t.plain.length - 1)); if (idx < 0) idx = 0; }
+  finishLast();
+  const before = pushUndo();
+  S.last = { kind: 'erase', before, cands, idx, under };
+  applyLast();
+  status(`Removed ${roleName(under)} there. − Less / + More to adjust`, 2200);
+}
+// Re-apply the latest tap (after Smaller / Larger) on top of the picture as it was before the tap.
+function applyLast() {
+  const t = S.last; if (!t) return;
+  const L = S.mini.labels, B = t.before, sz = L.length, w = S.orig.width, h = S.orig.height;
+  L.set(B);
+  const changed = new Uint8Array(sz);
+  if (t.kind === 'fill') {
+    const m = t.masks[t.idx].m, v = t.value, u = t.under;
+    // "Keep other colours": fill only unpainted pixels and the colour you tapped on (so a tap replaces what's under
+    // your finger but doesn't spill over neighbouring colours).
+    for (let i = 0; i < sz; i++) if (m[i] && B[i] !== v && (!t.protect || !B[i] || B[i] === u)) { L[i] = v; changed[i] = 1; }
+    for (const comp of strayBits(changed, w, h)) for (const i of comp) { L[i] = B[i]; changed[i] = 0; }
+  } else {
+    const c = t.cands[t.idx].clear;
+    for (let i = 0; i < sz; i++) if (c[i]) { L[i] = 0; changed[i] = 1; }
+  }
+  t.changed = changed;
+  partsChanged();
+}
+// The latest tap is final once something else happens: keep only its chosen piece for later tap erases.
+function finishLast() {
+  const t = S.last; if (!t) return;
+  if (t.kind === 'fill') {
+    t.masks = [t.masks[t.idx]]; t.idx = 0; t.before = null; t.changed = null; t.undoLen = S.undo.length;
+    S.taps.push(t); if (S.taps.length > 24) S.taps.shift();
+  }
+  S.last = null;
+  updateLastBar(); updateOverlay(); draw();
+}
+function stepLast(d) {
+  const t = S.last; if (!t) return;
+  const n = t.kind === 'fill' ? t.masks.length : t.cands.length;
+  const i = t.idx + d; if (i < 0 || i >= n) return;
+  t.idx = i; if (t.kind === 'fill') S.prefIdx = i;
+  applyLast();
 }
 
 // Remove small specks from a mask and fill small holes (SAM's masks can be speckled). Returns the new pixel count.
@@ -187,150 +238,165 @@ function despeckle(m, w, h) {
   let c = 0; for (let i = 0; i < m.length; i++) c += m[i];
   return c;
 }
-
-// ---------- selection ----------
-function compose() {
-  const sz = S.orig.width * S.orig.height, b = S.base, p = S.piece;
-  const sel = b ? b.slice() : new Uint8Array(sz);
-  if (p && p.sign < 0) return p.cands[p.idx].sel.slice();
-  if (p) { const m = p.masks[p.idx].m; for (let i = 0; i < sz; i++) if (m[i]) sel[i] = 1; }
-  return sel;
-}
-// Merge the latest piece into base (remembering the old base for undo).
-function commitPiece() {
-  if (!S.piece) return;
-  pushSelHist();
-  S.base = compose();
-  if (S.piece.sign > 0) S.posTaps.push({ x: S.piece.x, y: S.piece.y, m: S.piece.masks[S.piece.idx].m });
-  S.piece = null;
-}
-function pushSelHist() {
-  S.selHist.push({ base: S.base ? S.base.slice() : null, nPos: S.posTaps.length });
-  if (S.selHist.length > 30) S.selHist.shift();
-}
-function rebuildSel() {
-  if (!S.orig) return;
-  let sel = null, any = 0;
-  if (S.base || S.piece) { sel = compose(); for (let i = 0; i < sel.length; i++) any += sel[i]; }
-  S.sel = any ? sel : null;
-  S.selCount = any;
-  updateOverlay(); updateSelBar(); draw();
-}
-function clearSel() {
-  S.selCount = 0; S.base = null; S.piece = null; S.prefIdx = null; S.selHist = []; S.posTaps = []; S.tapQueue = []; S.sel = null; S.pickedArea = 0;
-  updateOverlay(); updateSelBar(); draw();
-}
-// Undo inside the current selection: drop the latest piece / brush stroke. Returns false if there was nothing.
-function undoSel() {
-  if (S.piece) { S.piece = null; rebuildSel(); return true; }
-  if (S.selHist.length) { const e = S.selHist.pop(); S.base = e.base; S.posTaps.length = Math.min(S.posTaps.length, e.nPos); rebuildSel(); return true; }
-  if (S.base) { clearSel(); return true; }
-  return false;
-}
-function startStroke() {
-  commitPiece();
-  pushSelHist();
-  if (!S.base) S.base = new Uint8Array(S.orig.width * S.orig.height);
-}
-function brushAt(ix, iy, erase) {
-  const { width: w, height: h } = S.orig, b = S.base;
-  const r = Math.max(1, +$('brush-size').value / S.view.s / 2);
-  const x0 = Math.max(0, Math.floor(ix - r)), x1 = Math.min(w - 1, Math.ceil(ix + r));
-  const y0 = Math.max(0, Math.floor(iy - r)), y1 = Math.min(h - 1, Math.ceil(iy + r));
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-    if ((x - ix) ** 2 + (y - iy) ** 2 <= r * r) b[y * w + x] = erase ? 0 : 1;
-  }
-}
-
-// ---------- parts (areas) & roles ----------
-function pushUndo() {
-  const m = S.mini;
-  S.undo.push({ labels: m.labels.slice(), areas: clone(m.areas), roles: clone(m.roles), paint: clone(m.paint) });
-  if (S.undo.length > 20) S.undo.shift();
-  $('btn-undo').disabled = false;
-}
-function doUndo() {
-  const u = S.undo.pop(); if (!u) return;
-  Object.assign(S.mini, u);
-  $('btn-undo').disabled = !S.undo.length;
-  partsChanged();
-}
-function compactAreas() {
-  const m = S.mini, used = new Uint8Array(256);
-  for (const a of m.labels) used[a] = 1;
-  const map = new Uint8Array(256), areas = [null];
-  for (let a = 1; a < m.areas.length; a++) if (used[a] && m.areas[a]) { map[a] = areas.length; areas.push(m.areas[a]); }
-  for (let i = 0; i < m.labels.length; i++) m.labels[i] = map[m.labels[i]];
-  m.areas = areas;
-}
-// Remove stray specks from part `id`: islands under 5% of the part (and under 0.03% of the photo).
-// The part's largest island always stays, so tiny parts such as eyes are safe.
-function dropSpecks(L, id, w, h) {
-  const seen = new Uint8Array(L.length), stack = new Int32Array(L.length), comps = [];
+// Stray bits of a mask: islands under 5% of it (and under 0.03% of the photo). The largest island always stays.
+function strayBits(M, w, h) {
+  const seen = new Uint8Array(M.length), stack = new Int32Array(M.length), comps = [];
   let total = 0;
-  for (let s0 = 0; s0 < L.length; s0++) {
-    if (seen[s0] || L[s0] !== id) continue;
+  for (let s0 = 0; s0 < M.length; s0++) {
+    if (seen[s0] || !M[s0]) continue;
     const comp = []; let top = 0; stack[top++] = s0; seen[s0] = 1;
     while (top) {
       const i = stack[--top]; comp.push(i);
       const x = i % w, y = (i / w) | 0;
-      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1])
-        if (j >= 0 && !seen[j] && L[j] === id) { seen[j] = 1; stack[top++] = j; }
+      if (x > 0 && !seen[i - 1] && M[i - 1]) { seen[i - 1] = 1; stack[top++] = i - 1; }
+      if (x < w - 1 && !seen[i + 1] && M[i + 1]) { seen[i + 1] = 1; stack[top++] = i + 1; }
+      if (y > 0 && !seen[i - w] && M[i - w]) { seen[i - w] = 1; stack[top++] = i - w; }
+      if (y < h - 1 && !seen[i + w] && M[i + w]) { seen[i + w] = 1; stack[top++] = i + w; }
     }
     comps.push(comp); total += comp.length;
   }
-  if (comps.length < 2) return;
-  const limit = Math.min(total * 0.05, L.length * 0.0003);
+  if (comps.length < 2) return [];
+  const limit = Math.min(total * 0.05, M.length * 0.0003);
   const biggest = comps.reduce((a, b) => (b.length > a.length ? b : a));
-  for (const c of comps) if (c !== biggest && c.length <= limit) for (const i of c) L[i] = 0;
+  return comps.filter(c => c !== biggest && c.length <= limit);
 }
-function assignSel(role) {
-  if (!S.sel) return;
-  const wasEditing = !!S.pickedArea;
-  pushUndo();
-  const m = S.mini;
-  if (m.areas.length >= 250) compactAreas();
-  if (S.pickedArea) for (let i = 0; i < m.labels.length; i++) if (m.labels[i] === S.pickedArea) m.labels[i] = 0;
-  const id = m.areas.length, L = m.labels, w = S.orig.width, h = S.orig.height;
-  m.areas.push({ role });
-  const cover = $('cover-parts').checked;
-  for (let i = 0; i < L.length; i++) if (S.sel[i] && (cover || !L[i])) L[i] = id;
-  dropSpecks(L, id, w, h);
-  // Join touching parts of the same role into this one, so a part saved in several goes edits as one.
-  const join = new Set();
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x; if (L[i] !== id) continue;
-    for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1]) {
-      const a = j >= 0 ? L[j] : 0;
-      if (a && a !== id && m.areas[a] && m.areas[a].role === role) join.add(a);
-    }
+
+// ---------- edges (for the snapping brush) ----------
+// Crevices and outlines: pixels clearly darker than their surroundings (prep.D = lightness minus its local mean).
+// The threshold adapts to the photo: the darkest ~22% of the figure's pixels (background excluded).
+function computeEdges(prep) {
+  const { L, D } = prep, n = L.length, hist = new Uint32Array(400);
+  let cnt = 0;
+  for (let i = 0; i < n; i++) if (L[i] > 18) { const v = Math.max(0, Math.min(399, (-D[i] * 10) | 0)); hist[v]++; cnt++; }
+  let thr = 2.5, c = 0;
+  if (cnt) for (let k = 399; k >= 0; k--) { c += hist[k]; if (c >= cnt * 0.22) { thr = Math.max(1.5, k / 10); break; } }
+  const E0 = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (-D[i] > thr) E0[i] = 1;
+  // thicken by a pixel so small gaps in the lines close and strokes can't slip through diagonally
+  const w = prep.w, h = prep.h, E = E0.slice();
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x;
+    if (!E0[i] && (E0[i - 1] || E0[i + 1] || E0[i - w] || E0[i + w] || E0[i - w - 1] || E0[i - w + 1] || E0[i + w - 1] || E0[i + w + 1])) E[i] = 1;
   }
-  if (join.size) for (let i = 0; i < L.length; i++) if (join.has(L[i])) L[i] = id;
-  compactAreas();
-  if (!m.paint[role]) { const p = paintByName(DEFAULT_PAINT[role]) || S.paints[(m.roles.indexOf(role) * 7) % S.paints.length]; m.paint[role] = specFromPaint(p); }
-  clearSel();
+  return E;
+}
+
+// ---------- brush / eraser ----------
+function startStroke(ix, iy, erase) {
+  finishLast();
+  const L = S.mini.labels, w = S.orig.width;
+  const start = L[Math.floor(iy) * w + Math.floor(ix)] || 0;
+  S.stroke = { erase, value: erase ? 0 : S.active + 1, start, protect: protectOn(), snap: snapOn() && !!S.edges,
+    T: new Uint8Array(L.length), before: pushUndo(), first: true, n: 0 };
+  dab(ix, iy);
+}
+// Can the stroke change this pixel? With "Keep other colours" the brush paints unpainted pixels, its own colour and
+// the colour it started on; the eraser removes only the colour it started on (anything, if it started on bare photo).
+function strokeMay(st, v) {
+  if (!st.protect) return true;
+  if (st.erase) return !st.start || v === st.start;
+  return !v || v === st.value || v === st.start;
+}
+function dab(ix, iy) {
+  const st = S.stroke; if (!st) return;
+  const L = S.mini.labels, { width: w, height: h } = S.orig, T = st.T, E = S.edges;
+  const r = Math.max(1, +$('brush-size').value / S.view.s / 2), r2 = r * r;
+  const x0 = Math.max(0, Math.floor(ix - r)), x1 = Math.min(w - 1, Math.ceil(ix + r));
+  const y0 = Math.max(0, Math.floor(iy - r)), y1 = Math.min(h - 1, Math.ceil(iy + r));
+  if (x0 > x1 || y0 > y1) return;
+  const inC = (x, y) => (x - ix) ** 2 + (y - iy) ** 2 <= r2;
+  const set = (i) => { if (T[i]) return; T[i] = 1; if (strokeMay(st, L[i]) && L[i] !== st.value) { L[i] = st.value; st.n++; } };
+  if (!st.snap) {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (inC(x, y)) set(y * w + x);
+    return;
+  }
+  // Snapping: grow from what this stroke already covers (or the dab's centre) inside the brush circle, without
+  // crossing crevice lines, so the stroke stays on the part it started on. Line pixels next to it get painted too.
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1, seen = new Uint8Array(bw * bh), stack = [];
+  const push = (x, y) => { const k = (y - y0) * bw + (x - x0); if (!seen[k]) { seen[k] = 1; stack.push(x, y); } };
+  const grow = () => {
+    const region = [], lines = [];
+    while (stack.length) {
+      const y = stack.pop(), x = stack.pop(), i = y * w + x;
+      region.push(i);
+      for (const [nx, ny] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) {
+        if (nx < x0 || nx > x1 || ny < y0 || ny > y1 || !inC(nx, ny)) continue;
+        const j = ny * w + nx;
+        if (E[j]) { if (!T[j]) lines.push(j); continue; }   // paint into the line, but don't cross it
+        push(nx, ny);
+      }
+    }
+    return { region, lines };
+  };
+  let area = 0, part = null;
+  if (st.first) {
+    // First dab: the patches between lines under the brush. Take the one under the centre if it's a fair size,
+    // otherwise the biggest (a stroke started right on a crevice or a small detail picks the part around it).
+    st.first = false;
+    let best = -1, bd = 1e9;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      if (!inC(x, y)) continue; area++;
+      const d = (x - ix) ** 2 + (y - iy) ** 2; if (!E[y * w + x] && d < bd) { bd = d; best = y * w + x; }
+    }
+    let centre = null, biggest = null;
+    if (best >= 0) { push(best % w, (best / w) | 0); centre = biggest = grow(); }
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      if (!inC(x, y) || E[y * w + x] || seen[(y - y0) * bw + (x - x0)]) continue;
+      push(x, y); const c = grow(); if (!biggest || c.region.length > biggest.region.length) biggest = c;
+    }
+    part = centre && centre.region.length >= area * 0.15 ? centre : biggest;
+    // inside fine texture everything is boxed in (hair strands, chainmail): brush normally for this stroke
+    if (!part || part.region.length < area * 0.08) { st.snap = false; dab(ix, iy); return; }
+  } else {
+    // Later dabs grow only from what the stroke already covers, so it stays on the part it started on.
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * w + x; if (T[i] && !E[i] && inC(x, y)) push(x, y); }
+    if (!stack.length) { st.blocked = (st.blocked || 0) + 1; return; } // held at a line
+    part = grow();
+  }
+  const { region, lines } = part;
+  // Paint up to 3 pixels into the lines the stroke touched (never out the other side), so crevices don't stay bare.
+  for (let d = 0, cur = lines; d < 3 && cur.length; d++) {
+    const nxt = [];
+    for (const j of cur) {
+      if (T[j]) continue;
+      set(j);
+      const x = j % w, y = (j / w) | 0;
+      for (const k of [x > x0 ? j - 1 : -1, x < x1 ? j + 1 : -1, y > y0 ? j - w : -1, y < y1 ? j + w : -1])
+        if (k >= 0 && E[k] && !T[k] && inC(k % w, (k / w) | 0)) nxt.push(k);
+    }
+    cur = nxt;
+  }
+  for (const i of region) set(i);
+}
+function endStroke() {
+  const st = S.stroke; if (!st) return;
+  S.stroke = null;
+  if (!st.n) { S.undo.pop(); updateUndo(); }
+  if (st.blocked > 4 && !S.toldSnap) { S.toldSnap = true; status('Snap to edges kept the stroke on its part. Start a new stroke on the next part, or untick Snap to edges.', 4500); }
   partsChanged();
-  status(wasEditing ? `Saved ${role}` : `Painted as ${role}. Tap the next part.`, 2000);
 }
-function removePicked() {
-  if (!S.pickedArea) return;
-  pushUndo();
-  const m = S.mini;
-  for (let i = 0; i < m.labels.length; i++) if (m.labels[i] === S.pickedArea) m.labels[i] = 0;
-  compactAreas(); clearSel(); partsChanged();
+
+// ---------- undo ----------
+function pushUndo() {
+  const m = S.mini, labels = m.labels.slice();
+  S.undo.push({ labels, roles: clone(m.roles), paint: clone(m.paint) });
+  if (S.undo.length > 15) S.undo.shift();
+  updateUndo();
+  return labels;
 }
-function pickAt(ix, iy) {
-  const m = S.mini, a = m.labels[iy * S.orig.width + ix];
-  if (!a) { status('No painted part there. Use ✦ Select to make one.', 2000); return; }
-  clearSel();
-  S.base = new Uint8Array(m.labels.length);
-  for (let i = 0; i < m.labels.length; i++) if (m.labels[i] === a) S.base[i] = 1;
-  S.pickedArea = a;
-  rebuildSel();
+function doUndo() {
+  if (S.tapQueue.length) { S.tapQueue = []; status('Cancelled', 1200); return; }
+  const u = S.undo.pop(); if (!u) return;
+  S.last = null;
+  S.taps = S.taps.filter(q => q.undoLen <= S.undo.length);
+  S.mini.labels = u.labels; S.mini.roles = u.roles; S.mini.paint = u.paint;
+  S.active = Math.min(S.active, S.mini.roles.length - 1);
+  partsChanged(); updateUndo();
 }
+function updateUndo() { $('btn-undo').disabled = !S.undo.length; }
 function partsChanged() {
   S.refsDirty = true;
-  renderRoles(); updateOverlay(); requestPaint(); saveSoon();
+  renderPalette(); updateLastBar(); updateOverlay(); requestPaint(); saveSoon();
 }
 
 // ---------- painting ----------
@@ -343,8 +409,8 @@ function paintNow() {
   if (!S.mini || !S.orig) return;
   const m = S.mini, roles = m.roles;
   const areaRole = new Int16Array(256).fill(-1);
-  m.areas.forEach((a, i) => { if (a) areaRole[i] = roles.indexOf(a.role); });
-  if (S.refsDirty || !S.refs) { S.refs = roleRefs(S.prep, m.labels, areaRole, roles.length); S.refsDirty = false; }
+  for (let i = 0; i < roles.length && i < 255; i++) areaRole[i + 1] = i;
+  if ((S.refsDirty && !S.stroke) || !S.refs) { S.refs = roleRefs(S.prep, m.labels, areaRole, roles.length); S.refsDirty = false; }
   const paints = roles.map(r => { const p = m.paint[r]; return p ? { ...p, lab: hexToLab(p.hex) } : null; });
   render(S.out, S.orig, S.prep, m.labels, areaRole, paints, S.refs);
   S.outCv.getContext('2d').putImageData(S.out, 0, 0);
@@ -352,50 +418,35 @@ function paintNow() {
 }
 
 // ---------- overlay ----------
-const ROLE_HUES = [200, 30, 120, 280, 0, 60, 330, 160, 240, 90, 10, 300];
+// Outlines (optional): a thin dark line wherever two colours meet, so you can see exactly where each colour ends.
+// The latest tap: its piece is outlined in dashed white (fill) or shown striped red (removed), until the next action.
 function updateOverlay() {
-  if (!S.orig) return;
+  if (!S.orig || !S.mini) return;
   const { width: w, height: h } = S.orig, ctx = S.ovCv.getContext('2d');
-  const img = ctx.createImageData(w, h), d = img.data;
-  const m = S.mini;
-  if (S.showAreas) {
-    const col = m.areas.map((a, i) => {
-      if (!a) return null;
-      const hue = (ROLE_HUES[m.roles.indexOf(a.role) % ROLE_HUES.length] + i * 23) % 360;
-      const c = hsl(hue, 0.75, 0.55); return c;
-    });
+  const img = ctx.createImageData(w, h), d = img.data, L = S.mini.labels;
+  S.ovOn = false;
+  if (S.outlines) {
+    S.ovOn = true;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x, a = m.labels[i]; if (!a) continue;
-      const edge = (x > 0 && m.labels[i - 1] !== a) || (y > 0 && m.labels[i - w] !== a) || (x < w - 1 && m.labels[i + 1] !== a) || (y < h - 1 && m.labels[i + w] !== a);
-      const c = col[a], p = i * 4;
-      if (edge) { d[p] = 0; d[p + 1] = 0; d[p + 2] = 0; d[p + 3] = 200; }
-      else { d[p] = c[0]; d[p + 1] = c[1]; d[p + 2] = c[2]; d[p + 3] = 120; }
+      const i = y * w + x, a = L[i];
+      if ((x < w - 1 && L[i + 1] !== a && (a || L[i + 1])) || (y < h - 1 && L[i + w] !== a && (a || L[i + w]))) {
+        const p = i * 4; d[p] = 10; d[p + 1] = 10; d[p + 2] = 12; d[p + 3] = 230;
+      }
     }
   }
-  if (S.sel) {
-    const s = S.sel;
+  const t = S.last;
+  if (t && t.changed) {
+    S.ovOn = true;
+    const c = t.changed;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x; if (!s[i]) continue;
-      const edge = x === 0 || y === 0 || x === w - 1 || y === h - 1 || !s[i - 1] || !s[i + 1] || !s[i - w] || !s[i + w];
+      const i = y * w + x; if (!c[i]) continue;
       const p = i * 4;
-      if (edge) { d[p] = 255; d[p + 1] = 255; d[p + 2] = 255; d[p + 3] = 255; }
-      else { d[p] = 76; d[p + 1] = 195; d[p + 2] = 217; d[p + 3] = 105; }
-    }
-  }
-  // An exclude tap's cut-out shows in red (striped) until the next tap, so Cut less / Cut more are easy to judge.
-  if (S.piece && S.piece.sign < 0 && S.base) {
-    const b = S.base, s = S.sel;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x; if (!b[i] || (s && s[i])) continue;
-      const p = i * 4, stripe = ((x + y) >> 2) & 1;
-      d[p] = 255; d[p + 1] = 70; d[p + 2] = 70; d[p + 3] = stripe ? 170 : 90;
+      if (t.kind === 'erase') { const s = ((x + y) >> 2) & 1; d[p] = 255; d[p + 1] = 60; d[p + 2] = 60; d[p + 3] = s ? 170 : 70; continue; }
+      const edge = x === 0 || y === 0 || x === w - 1 || y === h - 1 || !c[i - 1] || !c[i + 1] || !c[i - w] || !c[i + w];
+      if (edge) { const s = ((x + y) >> 2) & 1; d[p] = s ? 255 : 0; d[p + 1] = s ? 255 : 0; d[p + 2] = s ? 255 : 0; d[p + 3] = 255; }
     }
   }
   ctx.putImageData(img, 0, 0);
-}
-function hsl(h, s, l) {
-  const a = s * Math.min(l, 1 - l), f = (n) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
-  return [f(0), f(8), f(4)];
 }
 
 // ---------- view / drawing ----------
@@ -419,13 +470,19 @@ function draw() {
   ctx.setTransform(dpr * v.s, 0, 0, dpr * v.s, dpr * v.x, dpr * v.y);
   ctx.imageSmoothingEnabled = v.s * dpr < 2.5;
   ctx.drawImage(S.hold ? S.origCv : S.outCv, 0, 0);
-  if (!S.hold && (S.sel || S.showAreas)) ctx.drawImage(S.ovCv, 0, 0);
+  if (!S.hold && S.ovOn) ctx.drawImage(S.ovCv, 0, 0);
   if (S.crop) {
     const c = S.crop, x = Math.min(c.x0, c.x1), y = Math.min(c.y0, c.y1);
     ctx.fillStyle = 'rgba(0,0,0,.55)';
     const w = S.orig.width, h = S.orig.height, cw = Math.abs(c.x1 - c.x0), ch = Math.abs(c.y1 - c.y0);
     ctx.fillRect(0, 0, w, y); ctx.fillRect(0, y + ch, w, h - y - ch); ctx.fillRect(0, y, x, ch); ctx.fillRect(x + cw, y, w - x - cw, ch);
     ctx.strokeStyle = '#e0a63a'; ctx.lineWidth = 2 / v.s; ctx.strokeRect(x, y, cw, ch);
+  }
+  // brush outline while painting
+  if (S.cursor && (S.tool === 'brush' || S.tool === 'erase')) {
+    const [cx, cy] = S.cursor, r = +$('brush-size').value / v.s / 2;
+    ctx.lineWidth = 1.5 / v.s; ctx.strokeStyle = 'rgba(255,255,255,.85)';
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
   }
 }
 const toImg = (cx, cy) => [(cx - S.view.x) / S.view.s, (cy - S.view.y) / S.view.s];
@@ -435,9 +492,12 @@ function zoomAt(cx, cy, k) {
 }
 
 // ---------- pointer input ----------
+// Tap fill: tap = fill, drag = move. Brush: drag = paint. Eraser: tap = remove the piece, drag = rub out.
+// Two fingers always pinch-zoom and move.
 const ptrs = new Map();
 let gest = null;
 function localXY(e) { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+const inImg = (ix, iy) => ix >= 0 && iy >= 0 && ix < S.orig.width && iy < S.orig.height;
 cv.addEventListener('pointerdown', (e) => {
   if (!S.orig) return;
   cv.setPointerCapture(e.pointerId);
@@ -446,24 +506,27 @@ cv.addEventListener('pointerdown', (e) => {
   if (ptrs.size === 2) {
     const [a, b] = [...ptrs.values()];
     gest = { mode: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, v: { ...S.view } };
-    if (S.strokeActive) { S.strokeActive = false; rebuildSel(); }
+    // a second finger means zoom, not paint: undo the stroke the first finger just started
+    if (S.stroke) { const st = S.stroke; S.stroke = null; S.mini.labels.set(st.before); S.undo.pop(); updateUndo(); partsChanged(); }
+    S.cursor = null;
     return;
   }
   if (ptrs.size > 2) return;
-  const brush = S.tool === 'add' || S.tool === 'erase';
-  gest = { mode: brush ? 'brush' : S.tool === 'crop' ? 'crop' : 'tap', x0: x, y0: y, moved: false, v: { ...S.view }, last: toImg(x, y) };
-  if (brush && S.tool === 'erase' && !S.sel) {
-    const [ix, iy] = toImg(x, y).map(Math.floor);
-    const a = ix >= 0 && iy >= 0 && ix < S.orig.width && iy < S.orig.height ? S.mini.labels[iy * S.orig.width + ix] : 0;
-    if (a) { pickAt(ix, iy); status(`Editing ${S.mini.areas[a].role}: erase, then ✓ Save`, 2500); }
-    else { status('Nothing selected here. Erase works on the selection or on a painted part.', 2500); gest.mode = 'none'; return; }
+  const [ix, iy] = toImg(x, y);
+  const mode = S.tool === 'brush' ? 'brush' : S.tool === 'erase' ? 'erase' : S.tool === 'crop' ? 'crop' : 'tap';
+  gest = { mode, x0: x, y0: y, moved: false, v: { ...S.view }, last: [ix, iy] };
+  if (mode === 'brush') {
+    if (!S.mini.roles.length) { status('Add a colour first', 2000); gest.mode = 'none'; return; }
+    S.cursor = [ix, iy]; startStroke(ix, iy, false); requestPaint();
   }
-  if (brush) { S.strokeActive = true; startStroke(); const [ix, iy] = toImg(x, y); brushAt(ix, iy, S.tool === 'erase'); rebuildSelFast(); }
-  if (S.tool === 'crop') { const [ix, iy] = toImg(x, y); S.crop = { x0: ix, y0: iy, x1: ix, y1: iy }; draw(); }
+  if (mode === 'crop') { S.crop = { x0: ix, y0: iy, x1: ix, y1: iy }; draw(); }
 });
 cv.addEventListener('pointermove', (e) => {
-  if (!ptrs.has(e.pointerId) || !gest) return;
   const [x, y] = localXY(e);
+  if (!ptrs.has(e.pointerId) || !gest) {
+    if (e.pointerType === 'mouse' && S.orig && (S.tool === 'brush' || S.tool === 'erase')) { S.cursor = toImg(x, y); draw(); }
+    return;
+  }
   ptrs.set(e.pointerId, { x, y });
   if (gest.mode === 'pinch' && ptrs.size >= 2) {
     const [a, b] = [...ptrs.values()];
@@ -473,11 +536,17 @@ cv.addEventListener('pointermove', (e) => {
     S.view = { s, x: mx - (gest.mx - v0.x) * kk, y: my - (gest.my - v0.y) * kk };
     draw(); return;
   }
+  if (gest.mode === 'erase' && !gest.moved) {
+    // the Eraser waits to see if this is a tap (remove the piece) or a drag (rub out)
+    if (Math.hypot(x - gest.x0, y - gest.y0) < 6) return;
+    gest.moved = true; gest.mode = 'brush';
+    const [lx, ly] = gest.last; startStroke(lx, ly, true);
+  }
   if (gest.mode === 'brush') {
     const [ix, iy] = toImg(x, y), [lx, ly] = gest.last;
     const steps = Math.max(1, Math.ceil(Math.hypot(ix - lx, iy - ly) / Math.max(1, +$('brush-size').value / S.view.s / 4)));
-    for (let k = 1; k <= steps; k++) brushAt(lx + (ix - lx) * k / steps, ly + (iy - ly) * k / steps, S.tool === 'erase');
-    gest.last = [ix, iy]; rebuildSelFast(); return;
+    for (let k = 1; k <= steps; k++) dab(lx + (ix - lx) * k / steps, ly + (iy - ly) * k / steps);
+    gest.last = [ix, iy]; S.cursor = [ix, iy]; requestPaint(); return;
   }
   if (gest.mode === 'crop') { const [ix, iy] = toImg(x, y); S.crop.x1 = ix; S.crop.y1 = iy; draw(); return; }
   if (gest.mode === 'tap') {
@@ -490,115 +559,116 @@ function endPtr(e) {
   ptrs.delete(e.pointerId);
   if (!gest) return;
   if (gest.mode === 'pinch') { if (ptrs.size === 0) gest = null; else gest = { mode: 'none' }; return; }
-  if (gest.mode === 'brush') { S.strokeActive = false; rebuildSel(); }
-  if (gest.mode === 'tap' && !gest.moved && e.type === 'pointerup') {
+  if (gest.mode === 'brush') { endStroke(); if (e.pointerType !== 'mouse') S.cursor = null; draw(); }
+  if ((gest.mode === 'tap' || gest.mode === 'erase') && !gest.moved && e.type === 'pointerup') {
     const [ix, iy] = toImg(gest.x0, gest.y0);
-    if (ix >= 0 && iy >= 0 && ix < S.orig.width && iy < S.orig.height) onTap(Math.floor(ix), Math.floor(iy));
+    if (inImg(ix, iy)) onTap(Math.floor(ix), Math.floor(iy));
   }
   if (ptrs.size === 0) gest = null;
 }
 cv.addEventListener('pointerup', endPtr);
 cv.addEventListener('pointercancel', endPtr);
+cv.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && S.cursor && !ptrs.size) { S.cursor = null; draw(); } });
 cv.addEventListener('wheel', (e) => { e.preventDefault(); const [x, y] = localXY(e); zoomAt(x, y, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
-let fastQueued = false;
-function rebuildSelFast() { if (fastQueued) return; fastQueued = true; requestAnimationFrame(() => { fastQueued = false; rebuildSel(); }); }
 
 function onTap(ix, iy) {
-  if (S.tool === 'pick') { pickAt(ix, iy); return; }
-  if (S.tool === 'select') {
-    S.tapQueue.push({ x: (ix + 0.5) / S.orig.width, y: (iy + 0.5) / S.orig.height, sign: $('neg-point').checked ? -1 : 1 });
-    runQueue();
-  }
+  const w = S.orig.width, h = S.orig.height, x = (ix + 0.5) / w, y = (iy + 0.5) / h;
+  if (S.tool === 'erase') {
+    if (!S.mini.labels[iy * w + ix] && !S.tapQueue.length) { status('Nothing painted there. Drag to rub out, or tap a painted bit.', 2200); return; }
+    S.tapQueue.push({ kind: 'erase', x, y });
+  } else if (S.tool === 'fill') {
+    if (!S.mini.roles.length) { status('Add a colour first', 2000); return; }
+    S.tapQueue.push({ kind: 'fill', x, y, value: S.active + 1 });
+  } else return;
+  runQueue();
 }
 
 // ---------- tools & panel UI ----------
 document.querySelectorAll('.tool').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
+const HINTS = {
+  fill: () => `Tap a part to paint it <b>${esc(activeName())}</b>. Tapping a colour replaces it. Drag to move, pinch to zoom.`,
+  brush: () => `Drag to paint <b>${esc(activeName())}</b>. Two fingers move and zoom.`,
+  erase: () => 'Tap a painted bit to remove it, or drag to rub out. Two fingers move and zoom.',
+  crop: () => '',
+};
+const activeName = () => S.mini && S.mini.roles[S.active] || '';
 function setTool(t) {
+  if (t !== S.tool) finishLast();
   S.tool = t;
   document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
-  $('tool-opts').classList.toggle('hidden', !(t === 'add' || t === 'erase' || t === 'select'));
-  $('brush-size').parentElement.classList.toggle('hidden', t === 'select');
-  $('neg-point').parentElement.classList.toggle('hidden', t !== 'select');
+  $('brush-opt').classList.toggle('hidden', !(t === 'brush' || t === 'erase'));
+  $('tool-opts').classList.toggle('hidden', t === 'crop');
   $('crop-bar').classList.toggle('hidden', t !== 'crop');
   if (t !== 'crop' && S.crop) { S.crop = null; draw(); }
-  if (t === 'pick' && !S.showAreas) { $('show-areas').checked = true; S.showAreas = true; updateOverlay(); draw(); }
-  updateSelBar();
+  if (!(t === 'brush' || t === 'erase')) S.cursor = null;
+  updateHint();
 }
-function updateSelBar() {
-  const on = !!S.sel && S.tool !== 'crop';
-  $('btn-undo').disabled = !(S.sel || S.piece || S.selHist.length || S.undo.length);
-  $('sel-bar').classList.toggle('hidden', !on);
-  $('roles-box').classList.toggle('hidden', on);
-  if (!on) return;
-  const m = S.mini;
-  const cur = S.pickedArea ? m.areas[S.pickedArea]?.role : null;
-  const editing = !!S.pickedArea;
-  $('sel-info').innerHTML = editing ? `Editing part: <b>${esc(cur)}</b>` : 'New selection';
-  $('sel-clear').classList.toggle('hidden', editing);
-  $('edit-actions').classList.toggle('hidden', !editing);
-  $('sel-hint').textContent = editing
-    ? 'Change it with Select taps (Exclude taps cuts bits out) or the Add / Erase brushes, then ✓ Save. Or tap another role to move it there.'
-    : 'Each tap adds a piece. Tick "Exclude taps" and tap to cut bits out (shown red). Add / Erase brush the edges; ↶ undoes.';
-  $('assign-label').textContent = editing ? 'Or move it to:' : 'Save it as:';
-  const cut = S.piece && S.piece.sign < 0;
-  $('sel-smaller').textContent = cut ? '− Cut less' : '− Smaller';
-  $('sel-larger').textContent = cut ? '+ Cut more' : '+ Larger';
-  $('sel-smaller').disabled = !S.piece || S.piece.idx <= 0;
-  $('sel-larger').disabled = !S.piece || S.piece.idx >= pieceLen() - 1;
-  const box = $('assign-roles'); box.innerHTML = '';
-  m.roles.forEach(r => {
-    if (editing && r === cur) return;
-    const b = document.createElement('button'); b.className = 'chip';
-    const p = m.paint[r];
-    b.innerHTML = `<span class="sw" style="background:${p ? p.hex : 'transparent'}"></span>${esc(r)}`;
-    b.onclick = () => assignSel(r);
-    box.appendChild(b);
-  });
-  const nb = document.createElement('button'); nb.className = 'chip'; nb.textContent = '+ New role';
-  nb.onclick = () => { const r = addRole(); if (r) assignSel(r); };
-  box.appendChild(nb);
+function updateHint() { $('hint').innerHTML = (HINTS[S.tool] || (() => ''))(); }
+function updateLastBar() {
+  const t = S.last;
+  $('last-bar').classList.toggle('hidden', !t);
+  if (!t) return;
+  const n = t.kind === 'fill' ? t.masks.length : t.cands.length;
+  $('last-info').innerHTML = t.kind === 'fill'
+    ? `<span class="sw" style="background:${S.mini.paint[roleName(t.value)]?.hex || 'transparent'}"></span> Painted <b>${esc(roleName(t.value))}</b>`
+    : `Removed <b>${esc(roleName(t.under))}</b>`;
+  $('last-smaller').textContent = t.kind === 'fill' ? '− Smaller' : '− Less';
+  $('last-larger').textContent = t.kind === 'fill' ? '+ Larger' : '+ More';
+  $('last-smaller').disabled = t.idx <= 0;
+  $('last-larger').disabled = t.idx >= n - 1;
 }
-$('edit-save').onclick = () => { const r = S.mini.areas[S.pickedArea]?.role; if (r) assignSel(r); };
-$('edit-cancel').onclick = () => { clearSel(); status('No changes made', 1500); };
-$('edit-remove').onclick = removePicked;
-const pieceLen = () => S.piece ? (S.piece.sign < 0 ? S.piece.cands.length : S.piece.masks.length) : 0;
-$('sel-smaller').onclick = () => { if (S.piece && S.piece.idx > 0) { S.piece.idx--; if (S.piece.sign > 0) S.prefIdx = S.piece.idx; rebuildSel(); } };
-$('sel-larger').onclick = () => { if (S.piece && S.piece.idx < pieceLen() - 1) { S.piece.idx++; if (S.piece.sign > 0) S.prefIdx = S.piece.idx; rebuildSel(); } };
-$('sel-clear').onclick = clearSel;
-$('show-areas').onchange = (e) => { S.showAreas = e.target.checked; updateOverlay(); draw(); };
-$('btn-undo').onclick = () => { if (!undoSel()) doUndo(); };
+$('last-smaller').onclick = () => stepLast(-1);
+$('last-larger').onclick = () => stepLast(1);
+$('last-undo').onclick = doUndo;
+$('last-ok').onclick = finishLast;
+$('outlines').onchange = (e) => { S.outlines = e.target.checked; updateOverlay(); draw(); };
+$('btn-undo').onclick = doUndo;
 const hold = $('btn-hold');
 hold.addEventListener('pointerdown', (e) => { e.preventDefault(); S.hold = true; draw(); });
 for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) hold.addEventListener(ev, () => { if (S.hold) { S.hold = false; draw(); } });
 hold.addEventListener('contextmenu', e => e.preventDefault());
 
 function addRole() {
-  const n = (prompt('Name of the new role (e.g. Gems, Tabard, Trim):') || '').trim();
+  if (S.mini.roles.length >= 250) { alert('That is the most colours a miniature can have.'); return null; }
+  const n = (prompt('Name of the new colour (e.g. Gems, Tabard, Trim):') || '').trim();
   if (!n) return null;
   if (!S.mini.roles.includes(n)) S.mini.roles.push(n);
-  renderRoles(); saveSoon();
+  const i = S.mini.roles.indexOf(n);
+  if (!S.mini.paint[n]) S.mini.paint[n] = specFromPaint(paintByName(DEFAULT_PAINT[n]) || S.paints[(i * 7 + 3) % S.paints.length]);
+  setActive(i); saveSoon();
   return n;
 }
-$('btn-add-role').onclick = addRole;
+function setActive(i) {
+  S.active = i;
+  renderPalette(); updateHint();
+}
 
-function renderRoles() {
-  const m = S.mini, box = $('role-list');
+// The colour palette: tap a colour to paint with it; tap the chosen one again to change its paint.
+function renderPalette() {
+  const m = S.mini, box = $('chips');
   box.innerHTML = '';
   if (!m) return;
-  const counts = {};
-  m.areas.forEach(a => { if (a) counts[a.role] = (counts[a.role] || 0) + 1; });
-  const order = [...m.roles].sort((a, b) => (counts[b] ? 1 : 0) - (counts[a] ? 1 : 0));
-  for (const r of order) {
-    const p = m.paint[r], n = counts[r] || 0;
-    const el = document.createElement('div');
-    el.className = 'role' + (n ? '' : ' unused');
-    el.innerHTML = `<span class="sw" style="background:${p ? p.hex : 'repeating-conic-gradient(#555 0 25%,#333 0 50%) 0/10px 10px'}"></span>
-      <span class="nm">${esc(r)}<div class="meta">${p ? esc(p.name || p.hex) + (p.metal ? ' · metallic' : '') : 'unpainted'} · ${n ? n + ' part' + (n > 1 ? 's' : '') : 'no parts yet'}</div></span>›`;
-    el.onclick = () => openPaintEditor(r);
-    box.appendChild(el);
-  }
+  if (S.active >= m.roles.length) S.active = Math.max(0, m.roles.length - 1);
+  const used = new Uint8Array(256);
+  for (const v of m.labels) used[v] = 1;
+  m.roles.forEach((r, i) => {
+    const p = m.paint[r];
+    const b = document.createElement('button');
+    b.className = 'chip pal' + (i === S.active ? ' on' : '') + (used[i + 1] ? ' used' : '');
+    b.innerHTML = `<span class="sw" style="background:${p ? p.hex : UNPAINTED_BG}"></span>${esc(r)}`;
+    b.title = i === S.active ? 'Tap again to change the paint' : `Paint with ${r}`;
+    b.onclick = () => { if (i === S.active) openPaintEditor(r); else setActive(i); };
+    box.appendChild(b);
+  });
+  const nb = document.createElement('button'); nb.className = 'chip'; nb.textContent = '+ Colour';
+  nb.onclick = addRole;
+  box.appendChild(nb);
+  const r = m.roles[S.active], p = r && m.paint[r];
+  $('active-info').innerHTML = r ? `<b>${esc(r)}</b> · ${p ? esc(p.name || p.hex) + (p.metal ? ' · metallic' : '') : 'not painted (shows the photo)'}` : 'Add a colour to start';
+  $('btn-paint').disabled = !r;
   $('scheme-name').textContent = m.schemeName ? `Scheme: ${m.schemeName}` : '';
 }
+$('btn-paint').onclick = () => { const r = S.mini && S.mini.roles[S.active]; if (r) openPaintEditor(r); };
 
 // ---------- sheets ----------
 function openSheet(title, build) {
@@ -630,7 +700,7 @@ function openPaintEditor(role) {
     };
     const sl = [mk('shade', 'Shading', 1.5), mk('wash', 'Wash (recesses)', 1), mk('highlight', 'Edge highlight', 1)];
     const metal = h(`<label class="chk" style="margin:4px 0 8px"><input type="checkbox"> Metallic finish</label>`);
-    metal.querySelector('input').onchange = (e) => { if (cur()) { cur().metal = e.target.checked; requestPaint(); saveSoon(); renderRoles(); } };
+    metal.querySelector('input').onchange = (e) => { if (cur()) { cur().metal = e.target.checked; requestPaint(); saveSoon(); renderPalette(); } };
     sliders.appendChild(metal);
     body.appendChild(sliders);
 
@@ -643,7 +713,7 @@ function openPaintEditor(role) {
       sl.forEach(s => s.sync());
       metal.querySelector('input').checked = !!(p && p.metal);
       body.querySelectorAll('.swatch').forEach(s => s.classList.toggle('on', !!p && s.dataset.hex === p.hex && s.title === p.name));
-      renderRoles();
+      renderPalette();
     };
     const setPaint = (pp) => {
       const old = cur();
@@ -666,7 +736,7 @@ function openPaintEditor(role) {
     }
     const acts = h(`<div class="row" style="margin-top:14px">
       <button id="pe-save">Save colour to my paints</button><button id="pe-none">Unpainted</button>
-      <span class="grow"></span><button id="pe-ren">Rename</button><button id="pe-del" class="danger">Delete role</button></div>`);
+      <span class="grow"></span><button id="pe-ren">Rename</button><button id="pe-del" class="danger">Delete colour</button></div>`);
     body.appendChild(acts);
     $('pe-save').onclick = async () => {
       const p = cur(); if (!p) return;
@@ -676,21 +746,21 @@ function openPaintEditor(role) {
     };
     $('pe-none').onclick = () => { delete m.paint[role]; sync(); requestPaint(); saveSoon(); };
     $('pe-ren').onclick = () => {
-      const n = (prompt('Rename role:', role) || '').trim();
+      const n = (prompt('Rename colour:', role) || '').trim();
       if (!n || n === role || m.roles.includes(n)) return;
       m.roles[m.roles.indexOf(role)] = n;
-      m.areas.forEach(a => { if (a && a.role === role) a.role = n; });
       if (m.paint[role]) { m.paint[n] = m.paint[role]; delete m.paint[role]; }
       partsChanged(); openPaintEditor(n);
     };
     $('pe-del').onclick = () => {
-      const used = m.areas.some(a => a && a.role === role);
-      if (used && !confirm(`Delete "${role}"? Its parts go back to unpainted.`)) return;
-      pushUndo();
+      const k = m.roles.indexOf(role) + 1, used = m.labels.includes(k);
+      if (used && !confirm(`Delete "${role}"? Where it's painted goes back to unpainted.`)) return;
+      finishLast(); pushUndo();
       m.roles = m.roles.filter(r => r !== role); delete m.paint[role];
-      m.areas.forEach((a, i) => { if (a && a.role === role) m.areas[i] = null; });
-      for (let i = 0; i < m.labels.length; i++) if (!m.areas[m.labels[i]]) m.labels[i] = 0;
-      compactAreas(); partsChanged(); closeSheet();
+      const L = m.labels;
+      for (let i = 0; i < L.length; i++) { const v = L[i]; if (v === k) L[i] = 0; else if (v > k) L[i] = v - 1; }
+      S.taps = [];
+      partsChanged(); closeSheet();
     };
     sync();
   });
@@ -718,7 +788,7 @@ function openSchemes() {
         const name = (prompt('Scheme name:', m.schemeName ? m.schemeName + ' 2' : 'My scheme') || '').trim(); if (!name) return;
         const sc = { id: DB.uid(), name, roles: clone(m.paint), updated: Date.now() };
         await DB.put('schemes', sc); S.schemes.push(sc);
-        m.schemeId = sc.id; m.schemeName = name; saveSoon(); renderRoles(); openSchemes();
+        m.schemeId = sc.id; m.schemeName = name; saveSoon(); renderPalette(); openSchemes();
       };
     }
     body.appendChild(h(`<div class="sec">Saved schemes</div>`));
@@ -805,24 +875,26 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
   const add = (label, fn) => { const b = h(`<button>${label}</button>`); b.onclick = () => { fn(); }; menu.appendChild(b); };
   add('Import photo', () => { closeSheet(); $('file-photo').click(); });
   if (S.mini) add('Save painted image (PNG)', () => { S.outCv.toBlob(b => download((S.mini.name || 'mini') + '.png', b)); closeSheet(); });
+  if (S.mini) add('Crop photo', () => { closeSheet(); setTool('crop'); status('Drag a box around the miniature', 2500); });
   add('Fit to screen', () => { fitView(); closeSheet(); });
   add(`AI select engine: ${aiEngine() === 'gpu' ? 'Graphics chip (experimental)' : 'CPU (reliable)'} – change`, () => {
     localStorage.setItem('mp-engine', aiEngine() === 'gpu' ? 'cpu' : 'gpu');
     closeSheet();
     status(`Switched to ${aiEngine() === 'gpu' ? 'graphics chip (experimental)' : 'CPU'}`, 2000);
-    clearSel(); if (S.orig) embedCurrent();
+    finishLast(); if (S.orig) embedCurrent();
   });
   add('Paints', openPaints);
   add('Back up everything (file)', backup);
   add('Restore from back-up file', () => { closeSheet(); $('file-json').click(); });
   add('About, licence & credits', openAbout);
   add('How to use', () => openSheet('How to use', (b) => b.appendChild(h(`<div class="small" style="font-size:14px;color:var(--text)">
-    <p><b>1. Import</b> a photo. Plain grey or white undercoated minis on a dark background work best. Crop it with ⛶ Crop.</p>
-    <p><b>2. Select</b> a part by tapping it. Tap more spots to grow the selection, tick "Exclude taps" and tap to cut bits out, or use − Smaller / + Larger. Fix edges with the Add / Erase brushes (pinch to zoom in).</p>
-    <p><b>3. Give it a role</b> (Armour, Cloth, Skin…). Every part with the same role gets the same paint.</p>
-    <p><b>4. Paint</b>: tap a role to choose its colour, shading, wash, edge highlight and metallic finish. Hold ◐ Original to compare.</p>
-    <p><b>5. Schemes</b> save the role colours so you can apply them to other miniatures, or all of them at once, and share them as a link or file.</p>
-    <p>✎ Edit: tap a finished part to reshape it (Select taps, Add / Erase), then ✓ Save, or move it to another role. Erase with nothing selected edits the part under your finger.</p>
+    <p><b>1. Import</b> a photo. Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
+    <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Tap the chosen colour again to change its paint: colour, shading, wash, edge highlight, metallic.</p>
+    <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger. Tapping a part that already has a colour repaints it.</p>
+    <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
+    <p><b>Snap to edges</b> keeps taps and brush strokes inside the sculpt's lines (crevices, rims). <b>Keep other colours</b> stops them spreading over colours already there (only the colour you start on is replaced). Untick either for free painting.</p>
+    <p><b>Outlines</b> draws a line where colours meet. Hold ◐ Original to compare with the photo. ↶ undoes.</p>
+    <p><b>Schemes</b> save the colours so you can apply them to other miniatures, or all of them at once, and share them as a link or file.</p>
     <p class="small">Version ${VERSION}. The AI select model (~14 MB) downloads the first time; after that the app works offline.</p></div>`))));
   body.appendChild(menu);
   body.appendChild(h(`<div class="small" style="margin-top:10px;text-align:center">Mini Painter v${VERSION}</div>`));
@@ -912,14 +984,14 @@ export async function importPhoto(blob, name) {
   const last = S.mini ? S.mini.paint : null;
   for (const r of DEFAULT_ROLES) { const p = paintByName(DEFAULT_PAINT[r]); if (p) paint[r] = specFromPaint(p); }
   const mini = {
-    id: DB.uid(), name: name || 'Miniature', w, h: hh, photo, labels: new Uint8Array(w * hh), areas: [null],
+    id: DB.uid(), name: name || 'Miniature', w, h: hh, photo, labels: new Uint8Array(w * hh),
     roles: last ? [...new Set([...S.mini.roles])] : [...DEFAULT_ROLES], paint: last ? clone(last) : paint,
     schemeId: S.mini?.schemeId || null, schemeName: S.mini?.schemeName || null, thumb: '', updated: Date.now(),
   };
   mini.thumb = thumbOf(c);
   await DB.put('minis', mini);
   await openMini(mini.id);
-  if (S.orig) status('Tip: use ⛶ Crop to trim the photo, then tap a part to select it', 4000);
+  if (S.orig) status('Tip: ⋮ → Crop photo to trim it. Then pick a colour and tap a part.', 4000);
 }
 function thumbOf(c) {
   const t = document.createElement('canvas'), k = 112 / Math.max(c.width, c.height);
@@ -927,16 +999,26 @@ function thumbOf(c) {
   t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
   return t.toDataURL('image/jpeg', 0.8);
 }
+// Before v0.8 pixels held part ids, each part with a role ({areas: [null, {role}, ...]}). Now they hold role index + 1.
+function migrate(m) {
+  if (!m.areas) return;
+  const map = new Uint8Array(256);
+  m.areas.forEach((a, i) => { if (a && i < 256) { let k = m.roles.indexOf(a.role); if (k < 0) { m.roles.push(a.role); k = m.roles.length - 1; } map[i] = Math.min(255, k + 1); } });
+  for (let i = 0; i < m.labels.length; i++) m.labels[i] = map[m.labels[i]];
+  delete m.areas;
+}
 async function openMini(id) {
   const m = await DB.get('minis', id); if (!m) return;
+  migrate(m);
   S.mini = m; S.undo = []; $('btn-undo').disabled = true;
+  S.last = null; S.taps = []; S.tapQueue = []; S.prefIdx = null; S.active = 0;
   localStorage.setItem('mp-last', id);
   $('mini-name').textContent = m.name;
   const bmp = await createImageBitmap(m.photo);
   setImage(bmp);
   showEmpty(false);
-  clearSel(); setTool('select');
-  renderRoles(); fitView(); requestPaint();
+  setTool('fill');
+  partsChanged(); fitView();
   embedCurrent();
 }
 function setImage(src) {
@@ -947,12 +1029,13 @@ function setImage(src) {
   S.orig = ctx.getImageData(0, 0, w, hh);
   S.out = new ImageData(w, hh);
   S.prep = prepare(S.orig);
+  S.edges = computeEdges(S.prep);
   S.refsDirty = true;
 }
-function showEmpty(on) { $('empty').classList.toggle('hidden', !on); if (on) { $('mini-name').textContent = 'Mini Painter'; renderRoles(); draw(); } }
+function showEmpty(on) { $('empty').classList.toggle('hidden', !on); if (on) { $('mini-name').textContent = 'Mini Painter'; renderPalette(); draw(); } }
 
 // crop
-$('crop-cancel').onclick = () => setTool('select');
+$('crop-cancel').onclick = () => setTool('fill');
 $('crop-apply').onclick = async () => {
   const c = S.crop; if (!c) return;
   S.sam.embedded = false; S.sam.token++;
@@ -968,8 +1051,8 @@ $('crop-apply').onclick = async () => {
   m.labels = labels; m.w = w; m.h = hh;
   m.photo = await new Promise(r => cc.toBlob(r, 'image/jpeg', 0.92));
   m.thumb = thumbOf(cc);
-  S.crop = null; S.undo = []; $('btn-undo').disabled = true;
-  setImage(cc); clearSel(); setTool('select'); fitView(); compactAreas(); partsChanged(); embedCurrent();
+  S.crop = null; S.undo = []; S.last = null; S.taps = []; S.tapQueue = []; $('btn-undo').disabled = true;
+  setImage(cc); setTool('fill'); fitView(); partsChanged(); embedCurrent();
 };
 
 // ---------- saving ----------
@@ -1007,7 +1090,7 @@ async function start() {
   const last = localStorage.getItem('mp-last');
   if (last && await DB.get('minis', last)) await openMini(last);
   else showEmpty(true);
-  setTool('select');
+  if (!S.mini) setTool('fill');
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     // When an update replaces an older version that's running, reload once so the new files are used.
     const hadOld = !!navigator.serviceWorker.controller;
@@ -1023,4 +1106,4 @@ async function start() {
   }
 }
 start();
-window.MP = { S, updateOverlay, draw, clearSel, undoSel, startStroke, brushAt, rebuildSel, importPhoto, assignSel, setTool, onTap, openPaintEditor, requestPaint, applyScheme, importScheme };
+window.MP = { S, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme };

@@ -28,6 +28,16 @@
   part (the owner's chest plate had become 3 parts) and drops stray specks (islands < 5% of the part and < 0.03% of the
   photo; the main island always stays). "Cover other parts" tick box (default on) controls painting over existing parts.
   Test: tools/edit-test.js.
+- v0.8 (2026-12-03): redesign after the owner found parts/selections confusing (areas they couldn't remove, unclear
+  whether something was selected, unexplained colours). No more selections or parts: you **paint directly** with
+  the chosen colour. Palette of colours at the bottom (tap the chosen one again to edit its paint). Tools: ✦ Tap fill
+  (AI piece painted at once; − Smaller / + Larger / ↶ / ✓ bar for the latest tap), 🖌 Brush, ⌫ Eraser (tap = remove the
+  AI piece, using the yes/no-points trick against earlier fills of that colour; drag = rub out). "Keep other colours"
+  (default on): taps/strokes change only unpainted pixels and the colour you start on. "Snap to edges" (default on):
+  guided filter on SAM's scores (worker), and a brush that floods inside its circle without crossing a crevice map and
+  never restarts on the far side mid-stroke. Outlines toggle replaces "Show parts". Crop moved to ⋮.
+  Data: `mini.labels` = colour index + 1 (old minis converted on open; `mini.areas` dropped). tools/smoke-test.js
+  rewritten (phone, touch); edit-test.js removed.
 
 ## Ideas / to do (owner's wishes)
 - **Select similar** (tap one boot → other suggested) and auto-grouping by material.
@@ -40,6 +50,11 @@
   heavier models (inpainting) and do real-phone testing over USB.
 
 ## Decisions
+- v0.8: paint directly, no selection step; what you see is what's saved. Keep it that way (the owner found the
+  select-then-assign flow confusing).
+- Snapping brush: crevices = prep.D below the figure's 22nd percentile, thickened 1 px. A stroke grows only from its
+  own pixels (no restart mid-stroke, that leaked across lines); the first dab takes the patch under the centre if
+  ≥15% of the circle, else the biggest patch; under 8% (fine texture) the stroke brushes normally.
 - Exclude = SAM with positive+negative points (better than subtracting the negative tap's own piece).
 - Version is shown bottom-left of the picture (`#ver-tag`), on the start screen and at the bottom of the ⋮ menu.
 - Never run SAM in fp16 on WebGPU (garbage masks on the owner's Android phone).

@@ -1,132 +1,193 @@
-// Browser check: import a photo, let the AI select parts at given points, assign roles, paint, save a scheme.
-// Usage: node tools/smoke-test.js <photo> [url]   (serve the folder first, e.g. python3 -m http.server 8765)
-const { chromium } = require('playwright');
+// Browser check of the whole app on a phone-sized screen (touch): import a photo, crop, tap-fill parts, Smaller /
+// Larger, "Keep other colours", tap erase (including cutting a bit out of an earlier fill), brush and eraser strokes
+// with edge snapping, undo, the paint editor, schemes, share link, and opening a mini saved by v0.7 or earlier.
+// Usage: node tools/smoke-test.js <photo> [url]   (serve the folder first: python3 -m http.server 8765)
+// Env: CROP='[x0,y0,x1,y1]' (fractions), FILLS='[[x,y,"Role"],...]' (fractions of the cropped photo),
+//      CUT='[x,y,x2,y2]': a fill tap at x,y whose piece covers x2,y2, which a tap erase should then remove,
+//      EDGE='[x,y,dx,dy]': a brush stroke from x,y moving by dx,dy (fractions) that should stop at a crevice.
+const { chromium, devices } = require('playwright');
 const path = require('path');
+const fs = require('fs');
 const photo = process.argv[2];
 const url = process.argv[3] || 'http://localhost:8765/';
-// [x, y] as fractions of the photo, role
-const TAPS = JSON.parse(process.env.TAPS || '[]');
+const FILLS = JSON.parse(process.env.FILLS || '[]');
+const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
 (async () => {
   const proxy = process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: 'localhost,127.0.0.1' } : undefined;
   const browser = await chromium.launch({ proxy });
-  const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+  const ctx = await browser.newContext({ ...devices['Pixel 7'] });
+  const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  const ok = (c, msg) => console.log((c ? 'PASS ' : 'FAIL ') + msg);
   await page.goto(url);
   await page.setInputFiles('#file-photo', photo);
   await page.waitForFunction(() => window.MP && MP.S.sam.embedded, null, { timeout: 180000 });
-  console.log('PASS model loaded and photo analysed');
+  ok(true, 'model loaded and photo analysed');
   if (process.env.CROP) {
-    const [a, b, c, d] = JSON.parse(process.env.CROP);
-    await page.evaluate(([a, b, c, d]) => { const S = MP.S; MP.setTool('crop'); S.crop = { x0: a * S.orig.width, y0: b * S.orig.height, x1: c * S.orig.width, y1: d * S.orig.height }; }, [a, b, c, d]);
+    const c = JSON.parse(process.env.CROP);
+    await page.evaluate((c) => { const S = MP.S; MP.setTool('crop'); S.crop = { x0: c[0] * S.orig.width, y0: c[1] * S.orig.height, x1: c[2] * S.orig.width, y1: c[3] * S.orig.height }; }, c);
     const h0 = await page.evaluate(() => MP.S.orig.height);
     await page.click('#crop-apply');
     await page.waitForFunction((h0) => MP.S.orig.height !== h0 && MP.S.sam.embedded, h0, { timeout: 60000 });
-    console.log('PASS cropped to ' + (await page.evaluate(() => MP.S.orig.width + 'x' + MP.S.orig.height)));
+    ok(true, 'cropped to ' + (await page.evaluate(() => MP.S.orig.width + 'x' + MP.S.orig.height)));
   }
-  for (const [fx, fy, role] of TAPS) {
-    await page.evaluate(([fx, fy]) => {
-      const S = MP.S; MP.clearSel(); MP.setTool('select');
-      MP.onTap(Math.floor(fx * S.orig.width), Math.floor(fy * S.orig.height));
-    }, [fx, fy]);
-    await page.waitForFunction(() => MP.S.sel, null, { timeout: 30000 });
-    const n = await page.evaluate((role) => { const c = MP.S.selCount; MP.assignSel(role); return c; }, role);
-    console.log(`${n > 50 ? 'PASS' : 'FAIL'} ${role}: ${n} px`);
+  // helpers
+  const px = (fx, fy) => page.evaluate(([fx, fy]) => { const S = MP.S; return [Math.floor(fx * S.orig.width), Math.floor(fy * S.orig.height)]; }, [fx, fy]);
+  const scr = (fx, fy) => page.evaluate(([fx, fy]) => { const S = MP.S, r = document.getElementById('view').getBoundingClientRect(); return [r.left + S.view.x + fx * S.orig.width * S.view.s, r.top + S.view.y + fy * S.orig.height * S.view.s]; }, [fx, fy]);
+  const labelAt = (fx, fy) => page.evaluate(([fx, fy]) => { const S = MP.S; return S.mini.labels[Math.floor(fy * S.orig.height) * S.orig.width + Math.floor(fx * S.orig.width)]; }, [fx, fy]);
+  const count = (v) => page.evaluate((v) => MP.S.mini.labels.reduce((a, x) => a + (x === v ? 1 : 0), 0), v);
+  const roleIdx = (r) => page.evaluate((r) => MP.S.mini.roles.indexOf(r), r);
+  // choose a colour (clicking the chosen one again would open its paint sheet)
+  const pick = async (r) => { if (await page.evaluate((r) => MP.S.mini.roles[MP.S.active] !== r, r)) await page.click(`#chips .chip:has-text("${r}")`); };
+  const idle = () => page.waitForFunction(() => !MP.S.decoding && !MP.S.tapQueue.length, null, { timeout: 30000 });
+  const tapAt = async (fx, fy) => { const [x, y] = await scr(fx, fy); await page.touchscreen.tap(x, y); await page.waitForTimeout(50); await idle(); };
+  const cdp = await ctx.newCDPSession(page);
+  const tp = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const stroke = async (a, b) => { await tp('touchStart', a[0], a[1]); for (let k = 1; k <= 10; k++) await tp('touchMove', a[0] + (b[0] - a[0]) * k / 10, a[1] + (b[1] - a[1]) * k / 10); await tp('touchEnd'); await page.waitForTimeout(150); };
+
+  // 1. Tap fill each part with its colour
+  await page.click('[data-tool="fill"]');
+  for (const [fx, fy, role] of FILLS) {
+    await pick(role);
+    await tapAt(fx, fy);
+    const v = (await roleIdx(role)) + 1;
+    ok(await labelAt(fx, fy) === v, `${role}: tap paints it (${await count(v)} px)`);
+    await page.click('#last-ok');
   }
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: path.join(__dirname, 'out', 'app.png') });
-  const ok = (c, msg) => console.log((c ? 'PASS ' : 'FAIL ') + msg);
-  if (TAPS.length) {
-    // Owner's scenario: tap, Smaller, erase part of it, tap again (inside the erased bit): the new piece is added.
-    const [fx, fy] = TAPS[0];
-    const at = (dx, dy) => page.evaluate(([x, y]) => { const S = MP.S; return [Math.floor(x * S.orig.width), Math.floor(y * S.orig.height)]; }, [fx + dx, fy + dy]);
-    const tap = async (p, neg) => { const n0 = await page.evaluate(() => MP.S.reqDoneCount = (MP.S.sam.reqId)); await page.evaluate(([p, neg]) => { document.getElementById('neg-point').checked = !!neg; MP.setTool('select'); MP.onTap(p[0], p[1]); }, [p, neg]); await page.waitForFunction((n0) => MP.S.sam.reqId > n0 && !MP.S.decoding && !MP.S.tapQueue.length, n0, { timeout: 30000 }); };
-    const cnt = () => page.evaluate(() => MP.S.selCount || 0);
-    const has = (p) => page.evaluate((p) => !!(MP.S.sel && MP.S.sel[p[1] * MP.S.orig.width + p[0]]), p);
-    await page.evaluate(() => MP.clearSel());
-    const p1 = await at(0, 0);
-    await tap(p1); const c1 = await cnt();
-    await page.click('#sel-smaller'); const c2 = await cnt();
-    ok(c2 < c1 && c2 > 0, `Smaller shrinks the piece (${c1} -> ${c2})`);
-    // erase around the tap point via the brush code path
-    await page.evaluate((p) => { MP.setTool('erase'); document.getElementById('brush-size').value = 80; MP.startStroke(); MP.brushAt(p[0], p[1], true); MP.rebuildSel(); }, p1);
-    ok(!(await has(p1)), 'erase removes pixels at the tap point');
-    await tap(p1);
-    ok(await has(p1), 'tapping inside an erased area adds it back');
-    ok((await cnt()) <= c2 + 50, `the new tap keeps the Smaller size (${await cnt()} vs ${c2})`);
-    const c3 = await cnt();
-    const p2 = await at(0.03, 0.02); await tap(p2); const c4 = await cnt();
-    ok(c4 >= c3 && await has(p2), `second tap adds its piece (${c3} -> ${c4})`);
-    await page.evaluate(() => MP.undoSel()); ok((await cnt()) === c3, 'undo removes the second piece');
-    // Exclude: crest tap (takes crest + face), then exclude-tap the face: crest stays, face goes.
-    if (process.env.EXCLUDE) {
-      const [ix, iy, ex, ey] = JSON.parse(process.env.EXCLUDE);
-      await page.evaluate(() => MP.clearSel());
-      const pi = await at(ix - fx, iy - fy), pe = await at(ex - fx, ey - fy);
-      await tap(pi); const ca = await cnt();
-      ok(await has(pe), `include tap covers the spot to exclude (${ca} px)`);
-      await tap(pe, true); const cb = await cnt();
-      ok(await has(pi) && !(await has(pe)) && cb < ca && cb > ca * 0.2, `exclude tap removes that bit and keeps the rest (${ca} -> ${cb})`);
-      await page.screenshot({ path: path.join(__dirname, 'out', 'exclude.png') });
-      const btn = await page.textContent('#sel-larger');
-      ok(/Cut more/.test(btn), 'buttons read Cut less / Cut more for an exclude');
-      await page.evaluate(() => MP.undoSel()); ok((await cnt()) === ca, 'undo brings the excluded bit back');
-      await page.evaluate(() => { const S = MP.S; MP.updateOverlay(); MP.draw(); });
+  await page.screenshot({ path: path.join(out, 'phone-filled.png') });
+
+  if (FILLS.length) {
+    const [fx, fy, role] = FILLS[0], v = (await roleIdx(role)) + 1;
+    // 2. Smaller / Larger change the latest fill; the bar shows; undo removes it
+    const c0 = await count(v);
+    await pick(role); await tapAt(fx, fy);
+    ok(await page.isVisible('#last-bar') && /Painted/.test(await page.textContent('#last-info')), 'the bar shows "Just painted" after a tap');
+    const n1 = await count(v);
+    if (await page.isEnabled('#last-smaller')) {
+      await page.click('#last-smaller'); const n2 = await count(v);
+      ok(n2 <= n1, `Smaller paints less or the same (${n1} -> ${n2})`);
+      await page.click('#last-larger'); ok(await count(v) === n1, 'Larger goes back');
     }
-    await page.evaluate(() => { document.getElementById('neg-point').checked = false; MP.clearSel(); });
-  }
-  if (TAPS.length) {
-    // paint editor: choose a swatch for the first role
-    const role = TAPS[0][2];
-    await page.evaluate((r) => MP.openPaintEditor(r), role);
-    await page.click('.swatch[title="Emerald"]');
-    ok(await page.evaluate((r) => MP.S.mini.paint[r].name === 'Emerald', role), 'paint editor sets a colour');
-    await page.click('#sheet-close');
-    // save a scheme (prompt asks for the name)
-    page.once('dialog', d => d.accept('Test scheme'));
-    await page.click('#btn-schemes');
-    await page.click('#sc-new');
-    await page.waitForFunction(() => MP.S.schemes.length === 1);
-    ok(true, 'scheme saved');
-    await page.click('#sheet-close');
-    // pick a part and remove it, then undo
-    const before = await page.evaluate(() => MP.S.mini.labels.reduce((a, v) => a + (v ? 1 : 0), 0));
-    await page.evaluate(([fx, fy]) => { const S = MP.S; MP.setTool('pick'); MP.onTap(Math.floor(fx * S.orig.width), Math.floor(fy * S.orig.height)); }, TAPS[TAPS.length - 1]);
-    ok(await page.evaluate(() => MP.S.pickedArea > 0), 'pick selects a part');
-    await page.click('text=Remove part');
-    const after = await page.evaluate(() => MP.S.mini.labels.reduce((a, v) => a + (v ? 1 : 0), 0));
+    await page.click('#last-undo');
+    ok(await count(v) === c0, `↶ Undo in the bar removes the tap (${await count(v)} vs ${c0})`);
+
+    // 3. Keep other colours: a big fill of another colour doesn't spread over this one
+    if (FILLS.length > 1) {
+      const [gx, gy, r2] = FILLS[1], v2 = (await roleIdx(r2)) + 1;
+      const before = await count(v);
+      await pick(r2); await tapAt(gx, gy);
+      while (await page.isEnabled('#last-larger')) await page.click('#last-larger');
+      ok(await count(v) === before, `with "Keep other colours", the largest ${r2} piece leaves ${role} alone`);
+      await page.click('#last-undo');
+      // tapping on a painted part with another colour repaints it
+      await tapAt(fx, fy);
+      ok(await labelAt(fx, fy) === v2, `tapping ${role} with ${r2} chosen repaints it`);
+      await page.click('#last-undo');
+      ok(await labelAt(fx, fy) === v, 'undo brings it back');
+    }
+
+    // 4. Tap erase removes the piece under the finger
+    await page.click('[data-tool="erase"]');
+    await tapAt(fx, fy);
+    ok(await labelAt(fx, fy) === 0 && /Removed/.test(await page.textContent('#last-info')), 'Eraser tap removes the painted piece');
+    await page.click('#last-undo');
+    ok(await labelAt(fx, fy) === v, 'undo puts it back');
+
+    // 5. Eraser drag rubs out; Brush drag paints
+    const [sx, sy] = await scr(fx, fy);
+    const e0 = await count(v);
+    await page.evaluate(() => { document.getElementById('brush-size').value = 16; });
+    await stroke([sx - 8, sy], [sx + 8, sy]);
+    ok(await count(v) < e0, `Eraser drag rubs out (${e0} -> ${await count(v)})`);
     await page.click('#btn-undo');
-    const undone = await page.evaluate(() => MP.S.mini.labels.reduce((a, v) => a + (v ? 1 : 0), 0));
-    ok(after < before && undone === before, `remove part + undo (${before} -> ${after} -> ${undone})`);
-    // brush: add a stroke to the selection
-    await page.evaluate(() => MP.setTool('add'));
-    const box = await page.locator('#view').boundingBox();
-    await page.mouse.move(box.x + box.width / 2, box.y + 40); await page.mouse.down();
-    await page.mouse.move(box.x + box.width / 2 + 60, box.y + 60, { steps: 5 }); await page.mouse.up();
-    ok(await page.evaluate(() => MP.S.selCount > 50), 'brush adds to the selection');
-    await page.evaluate(() => MP.setTool('select'));
-    await page.click('#sel-clear');
-    // second miniature gets the scheme
-    await page.setInputFiles('#file-photo', photo);
-    await page.waitForFunction(() => MP.S.sam.embedded && MP.S.mini && !MP.S.mini.areas[1], null, { timeout: 60000 });
-    await page.evaluate((r) => { MP.S.mini.paint[r] = { name: 'x', hex: '#000000', wash: 0, highlight: 0, shade: 1 }; }, role);
-    await page.click('#btn-schemes');
-    await page.click('.item >> text=Apply');
-    ok(await page.evaluate((r) => MP.S.mini.paint[r].name === 'Emerald' && MP.S.mini.schemeName === 'Test scheme', role), 'scheme applies to another miniature');
-    // share link round trip
-    const link = await page.evaluate(() => { const sc = MP.S.schemes[0]; return location.pathname + '#scheme=' + btoa(unescape(encodeURIComponent(JSON.stringify({ name: 'Linked', roles: sc.roles })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); });
-    await page.goto('http://localhost:8765' + link);
-    await page.waitForFunction(() => window.MP && MP.S.schemes.some(s => s.name === 'Linked'), null, { timeout: 30000 });
-    ok(true, 'share link imports the scheme');
-    ok(await page.evaluate(() => MP.S.mini && MP.S.mini.paint), 'last miniature reopens after reload');
+    ok(await count(v) === e0, 'undo the rub-out');
+    await page.click('[data-tool="brush"]');
+    await pick(role);
+    const b0 = await count(v);
+    const [bx, by] = await scr(0.5, 0.95);
+    await page.uncheck('#snap');
+    await stroke([bx - 20, by], [bx + 20, by]);
+    ok(await count(v) > b0, 'Brush drag paints');
+    await page.check('#snap');
+    await page.click('#btn-undo');
   }
+
+  // 6. Cut a bit out of an earlier fill (crest + face, then erase-tap the face)
+  if (process.env.CUT) {
+    const [ix, iy, ex, ey] = JSON.parse(process.env.CUT);
+    await page.click('[data-tool="fill"]');
+    await pick('Hair');
+    await page.evaluate(() => { MP.S.prefIdx = null; });
+    await tapAt(ix, iy);
+    const hv = (await roleIdx('Hair')) + 1;
+    ok(await labelAt(ex, ey) === hv, 'fill covers the spot to cut out');
+    const a = await count(hv);
+    await page.click('[data-tool="erase"]');
+    await tapAt(ex, ey);
+    const b = await count(hv);
+    ok(await labelAt(ix, iy) === hv && await labelAt(ex, ey) === 0 && b > a * 0.2, `erase tap cuts that bit out and keeps the rest (${a} -> ${b})`);
+    ok(/Less/.test(await page.textContent('#last-smaller')), 'buttons read − Less / + More for a removal');
+    await page.screenshot({ path: path.join(out, 'phone-cut.png') });
+    await page.click('#last-ok');
+  }
+
+  // 7. Snapping brush stops at a crevice (compare the same stroke with snapping on and off)
+  if (process.env.EDGE) {
+    const [x, y, dx, dy] = JSON.parse(process.env.EDGE);
+    await page.click('[data-tool="brush"]'); await pick('Eyes & gems');
+    const gv = (await roleIdx('Eyes & gems')) + 1;
+    await page.uncheck('#protect');
+    await page.evaluate(() => { document.getElementById('brush-size').value = 16; });
+    const a = await scr(x, y), b = await scr(x + dx, y + dy);
+    await stroke(a, b); const snapped = await count(gv); await page.click('#btn-undo');
+    await page.uncheck('#snap'); await stroke(a, b); const free = await count(gv); await page.click('#btn-undo');
+    await page.check('#snap'); await page.check('#protect');
+    ok(snapped > 0 && snapped < free * 0.9, `snapping keeps the brush inside the lines (${snapped} vs ${free} px unsnapped)`);
+  }
+
+  // 8. Paint editor via the chosen chip, schemes, share link
+  await page.click('[data-tool="fill"]');
+  const role = FILLS.length ? FILLS[0][2] : 'Armour';
+  await pick(role); await page.click(`#chips .chip:has-text("${role}")`); // tapping the chosen colour again opens its paint
+  ok(await page.isVisible('#sheet') && (await page.textContent('#sheet-title')) === role, 'tapping the chosen colour opens its paint');
+  await page.click('.swatch[title="Emerald"]');
+  ok(await page.evaluate((r) => MP.S.mini.paint[r].name === 'Emerald', role), 'paint editor sets a colour');
+  await page.click('#sheet-close');
+  page.once('dialog', d => d.accept('Test scheme'));
+  await page.click('#btn-schemes');
+  await page.click('#sc-new');
+  await page.waitForFunction(() => MP.S.schemes.length === 1);
+  ok(true, 'scheme saved');
+  await page.click('#sheet-close');
+  await page.screenshot({ path: path.join(out, 'phone.png') });
   const png = await page.evaluate(() => MP.S.outCv.toDataURL('image/png'));
-  require('fs').writeFileSync(path.join(__dirname, 'out', 'painted.png'), Buffer.from(png.split(',')[1], 'base64'));
-  // phone layout
-  await page.setViewportSize({ width: 400, height: 860 });
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: path.join(__dirname, 'out', 'phone.png') });
+  fs.writeFileSync(path.join(out, 'painted.png'), Buffer.from(png.split(',')[1], 'base64'));
+
+  // 9. A mini saved by v0.7 (part ids + areas) opens with its colours in place
+  const mig = await page.evaluate(async () => {
+    const m = { ...MP.S.mini, id: 'old-' + Date.now(), name: 'Old', roles: ['Armour', 'Hair'], labels: MP.S.mini.labels.slice(), areas: [null, { role: 'Hair' }, { role: 'Armour' }, { role: 'Gone' }] };
+    for (let i = 0; i < m.labels.length; i++) m.labels[i] = i % 4;
+    const db = await new Promise(r => { const q = indexedDB.open('mini-painter'); q.onsuccess = () => r(q.result); });
+    await new Promise(r => { const tx = db.transaction('minis', 'readwrite'); tx.objectStore('minis').put(m); tx.oncomplete = r; });
+    return m.id;
+  });
+  await page.click('#btn-library');
+  await page.click(`.item:has-text("Old") >> text=Open`);
+  await page.waitForFunction((id) => MP.S.mini && MP.S.mini.id === id, mig);
+  ok(await page.evaluate(() => { const m = MP.S.mini, L = m.labels; return !m.areas && m.roles[L[1] - 1] === 'Hair' && m.roles[L[2] - 1] === 'Armour' && m.roles[L[3] - 1] === 'Gone' && L[0] === 0; }), 'a v0.7 mini is converted (part ids -> colours)');
+
+  // 10. share link round trip and reopen
+  const link = await page.evaluate(() => { const sc = MP.S.schemes[0]; return location.pathname + '#scheme=' + btoa(unescape(encodeURIComponent(JSON.stringify({ name: 'Linked', roles: sc.roles })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); });
+  await page.goto(new URL(link, url).href);
+  await page.waitForFunction(() => window.MP && MP.S.schemes.some(s => s.name === 'Linked'), null, { timeout: 30000 });
+  ok(true, 'share link imports the scheme');
+  ok(await page.evaluate(() => !!(MP.S.mini && MP.S.mini.paint)), 'last miniature reopens after reload');
+  // landscape
+  await page.setViewportSize({ width: 860, height: 400 });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(out, 'phone-landscape.png') });
   console.log(errors.length ? 'FAIL errors:\n' + errors.join('\n') : 'PASS no page errors');
   await browser.close();
 })().catch(e => { console.error('FAIL', e); process.exit(1); });

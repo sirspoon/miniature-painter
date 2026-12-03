@@ -21,7 +21,8 @@ shading. Every area with the same colour takes the same paint.
    A tap paints only the piece you tapped (separate bits of the AI's outline elsewhere are dropped), and warns if
    any of it is off-screen. Tapping something that already has a colour repaints it.
    **🧩 Parts / 🎨 Paint** at the top of the panel switch between two modes. **Parts** (optional) is for marking out
-   the parts first: **✨ Find parts** lets the AI find them all (and paints the base), **✨ Tidy edges** pulls the parts' outlines
+   the parts first: **✨ Find parts** lets the AI find them all (it outlines the whole model first, so the background is left out and
+   areas it missed get a second look; it paints the base), **✨ Tidy edges** pulls the parts' outlines
    onto the photo's edges (it also runs after Find parts), **✦ Pick** makes what you tap a part (− Smaller / + Larger),
    or scribble roughly along something and the AI outlines it as a part, **✂ Split** asks the AI to break a part into smaller ones, **🔗 Join** joins the parts
    you tap to the first one, **🖌 Brush** and **⌫ Eraser** edit the

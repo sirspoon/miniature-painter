@@ -128,6 +128,19 @@
   - Not built: level 2 (AI checks/flags doubtful parts).
   - Gotcha: `$('btn-tidy').onclick = tidyEdgesNow` passed the click event as its `found` argument; wrap in an arrow.
 
+- v2.2 (2026-12-03): the owner's painted mini (on a blurry mat) got background pieces among its parts and some parts
+  missed. Find parts now also asks SAM for the **whole figure** (`findFigure`: one decode with positive points at the
+  middles of the 10 biggest pieces clear of the photo's edges; the biggest of SAM's 3 masks with score ≥ 0.75, not
+  touching 3 sides, holding ≥ 60% of the points). Pieces < 50% inside it are dropped, except base pieces (clear of the
+  edges, touching the figure, top in its lowest quarter). The whole base: a decode with points on the base pieces plus
+  one just under the biggest (gets the rim), at most 3x their size; with no base piece (tight crop), a point just under
+  the lowest foot, mask ≤ the figure and starting in its lowest quarter. **Pass 2**: figure areas no piece covers get a
+  finer grid (steps 8 then 4 low-res px), score/stability ≥ 0.6, pieces ≥ 60% inside the figure, max 40 decodes.
+  App: `addMissed` makes what's still uncovered into parts (≥ 0.1% of the photo) and spreads smaller leftovers from
+  neighbours; the figure mask (`S.figMask`, this photo only via `S.figTok`) goes to Tidy edges, which then leaves no
+  gaps inside it. Owner's photo: 12 background pieces dropped, base rim found, 46 → 47 parts, ~12 → ~21 s on desktop.
+  Greyscale was considered and rejected: colour is SAM's strongest cue on a painted mini.
+
 ## Ideas / to do (owner's wishes)
 - **AI checks the parts** (level 2 of the v2.1 discussion, not built yet): flag parts that look wrong
   (low SAM agreement, ragged edges) for a quick look.

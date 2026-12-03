@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab, autoColours } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '2.1';
+export const VERSION = '2.2';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -73,7 +73,7 @@ function samWorker() {
       status(`Ready: tap a part to paint it (analysed in ${(m.ms / 1000).toFixed(1)}s, ${m.engine === 'gpu' ? 'graphics chip' : 'CPU'})`, 4000);
       runQueue();
     } else if (m.type === 'partsProgress') {
-      if (m.token === S.sam.token && S.tapQueue[0]?.id === m.id) status(`Finding parts… ${Math.round(100 * m.done / m.total)}%`);
+      if (m.token === S.sam.token && S.tapQueue[0]?.id === m.id) status(m.pass === 2 ? 'Finding parts… now looking for any it missed' : `Finding parts… ${Math.round(100 * m.done / m.total)}%`);
     } else if (m.type === 'parts') {
       if (m.token !== S.sam.token) return;
       S.decoding = false;
@@ -124,7 +124,7 @@ function runQueue() {
   const t = S.tapQueue[0];
   if (t.kind === 'parts') {
     t.started = true; S.decoding = true;
-    const opts = t.split ? { minScore: 0.6, minStab: 0.6, coverFrac: 0.01 } : {};
+    const opts = t.split ? { minScore: 0.6, minStab: 0.6, coverFrac: 0.01 } : { figure: true };
     samWorker().postMessage({ type: 'parts', id: t.id, token: S.sam.token, points: partPoints(t.split), opts, snap: false });
     status(t.split ? 'Looking for smaller parts in that part…' : 'Finding parts… (you can carry on; taps wait until it is done)');
     return;
@@ -883,6 +883,28 @@ export function cleanParts(L16, w, h, minPx = Math.max(40, Math.round(L16.length
   }
   return { parts: out, n: k };
 }
+// Areas of the figure (the AI's outline of the whole model) that no part covers become parts of their own, if at
+// least ~0.1% of the photo; smaller ones join the part next to them.
+export function addMissed(parts, n, fig, w, h) {
+  const L = new Uint16Array(parts.length);
+  for (let i = 0; i < L.length; i++) L[i] = parts[i] ? parts[i] : fig[i] ? 65535 : 0;
+  const minPx = Math.max(40, Math.round(L.length * 0.001)), seen = new Uint8Array(L.length), stack = [];
+  for (let s0 = 0; s0 < L.length; s0++) {
+    if (L[s0] !== 65535 || seen[s0]) continue;
+    const comp = [s0]; seen[s0] = 1; stack.push(s0);
+    while (stack.length) { const i = stack.pop(), x = i % w;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w])
+        if (j >= 0 && j < L.length && !seen[j] && L[j] === 65535) { seen[j] = 1; stack.push(j); comp.push(j); } }
+    if (comp.length >= minPx && n < 254) { n++; for (const i of comp) parts[i] = n; }
+  }
+  // small leftovers of the figure join the part they touch (spreading in from the parts, breadth first)
+  const q = new Int32Array(parts.length); let qh = 0, qt = 0;
+  for (let i = 0; i < parts.length; i++) if (parts[i]) q[qt++] = i;
+  while (qh < qt) { const i = q[qh++], x = i % w, v = parts[i];
+    for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w])
+      if (j >= 0 && j < parts.length && !parts[j] && fig[j]) { parts[j] = v; q[qt++] = j; } }
+  return n;
+}
 // The base: parts that sit entirely in the lowest 30% of the figure and are wide (the base top and its rim).
 function findBase(P, n, w, h) {
   const bx = Array.from({ length: n + 1 }, () => [1e9, 1e9, -1, -1]);
@@ -898,8 +920,11 @@ function findBase(P, n, w, h) {
 function onParts(m) {
   const w = S.orig.width, h = S.orig.height;
   if (m.labels.length !== w * h) return;
-  const { parts, n } = cleanParts(m.labels, w, h);
+  let { parts, n } = cleanParts(m.labels, w, h);
+  S.figMask = m.fig || null; S.figTok = S.sam.token; // the AI's outline of the whole model (not saved; for this photo only)
+  if (m.fig) n = addMissed(parts, n, m.fig, w, h);
   if (!n) { status('No parts found. Tap parts one by one instead.', 3000); return; }
+  if (m.figInfo) console.log('figure', JSON.stringify(m.figInfo));
   pushUndo();
   S.mini.parts = parts; S.joinSel = 0;
   console.log(`parts: ${n} (${m.n} pieces, ${m.decodes} decodes, ${(m.ms / 1000).toFixed(1)}s)`);
@@ -1023,7 +1048,8 @@ function tidyEdgesNow(found) { // found: called by ✨ Find parts with the numbe
   finishLast();
   S.tidyId = (S.tidyId || 0) + 1; S.tidyVer = S.partsVer; S.tidyFound = found || 0;
   const parts = S.mini.parts.slice().buffer;
-  samWorker().postMessage({ type: 'tidy', id: S.tidyId, token: S.sam.token, parts }, [parts]);
+  const fig = S.figMask && S.figTok === S.sam.token && S.figMask.length === S.mini.parts.length ? S.figMask : null;
+  samWorker().postMessage({ type: 'tidy', id: S.tidyId, token: S.sam.token, parts, fig }, [parts]);
   S.tidying = true; $('btn-tidy').disabled = true; status('Tidying edges…');
 }
 $('btn-tidy').onclick = () => tidyEdgesNow();

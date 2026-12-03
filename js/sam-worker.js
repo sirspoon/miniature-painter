@@ -121,7 +121,9 @@ function tidyEdges(m) {
       if (q > bestP[i]) { bestP[i] = q; best[i] = id; } }
   }
   let moved = 0;
-  for (let i = 0; i < n; i++) { const v = bestP[i] >= 0.5 ? best[i] : 0; if (v !== P[i]) { P[i] = v; moved++; } }
+  // inside the AI's outline of the whole model (if sent), no gaps: each pixel goes to its likeliest part
+  const F = m.fig && m.fig.length === n ? m.fig : null;
+  for (let i = 0; i < n; i++) { const v = bestP[i] >= 0.5 || (F && F[i] && bestP[i] > 0.02) ? best[i] : 0; if (v !== P[i]) { P[i] = v; moved++; } }
   postMessage({ type: 'tidied', token: m.token, id: m.id, parts: P, moved, ms: performance.now() - t0 }, [P.buffer]);
 }
 
@@ -137,6 +139,36 @@ async function decodeBatch(batch, rs) {
   const input_labels = new Tensor('int64', batch.map(() => 1n), [1, P, 1]);
   return model({ ...embed, input_points, input_labels });
 }
+// The whole figure: positive points on the (up to) 10 biggest pieces that don't touch the photo's edges, each at the
+// piece's pixel nearest its middle. Of SAM's 3 masks, the biggest that is sure (score ≥ 0.75), doesn't touch 3 sides
+// of the photo and holds at least 60% of the points (and, if given, is at most maxA). null if none is.
+function midPoint(c, w4, n4) {
+  let sx = 0, sy = 0; for (let k = 0; k < n4; k++) if (c.bin[k]) { sx += k % w4; sy += (k / w4) | 0; }
+  const cx = sx / c.a, cy = sy / c.a; let best = 0, bd = 1e18;
+  for (let k = 0; k < n4; k++) if (c.bin[k]) { const d = (k % w4 - cx) ** 2 + (((k / w4) | 0) - cy) ** 2; if (d < bd) { bd = d; best = k; } }
+  return best;
+}
+async function decodeWhole(pts, w4, h4, n4, S4, maxA = Infinity) {
+  const input_points = new Tensor('float32', pts.flatMap(k => [(k % w4 + 0.5) * 4, (((k / w4) | 0) + 0.5) * 4]), [1, 1, pts.length, 2]);
+  const input_labels = new Tensor('int64', pts.map(() => 1n), [1, 1, pts.length]);
+  const out = await model({ ...embed, input_points, input_labels });
+  const Lg = out.pred_masks.data, sc = out.iou_scores.data;
+  let pick = null;
+  for (let j = 0; j < 3; j++) {
+    const off = j * S4 * S4, bin = new Uint8Array(n4), L = new Float32Array(n4);
+    let a = 0, x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+    for (let y = 0; y < h4; y++) for (let x = 0; x < w4; x++) { const v = Lg[off + y * S4 + x], k = y * w4 + x; L[k] = v;
+      if (v > 0) { bin[k] = 1; a++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+    const sides = (x0 <= 2) + (y0 <= 2) + (x1 >= w4 - 3) + (y1 >= h4 - 3), hit = pts.filter(k => bin[k]).length;
+    if (sc[j] >= 0.75 && sides < 3 && a <= maxA && hit >= 0.6 * pts.length && (!pick || a > pick.a)) pick = { bin, L, a, score: sc[j], np: pts.length };
+  }
+  return pick;
+}
+async function findFigure(kept, rs, w4, h4, n4, S4) {
+  const src = kept.filter(c => c.sides === 0).sort((u, v) => v.a - u.a).slice(0, 10);
+  if (src.length < 2) return null;
+  return decodeWhole(src.map(c => midPoint(c, w4, n4)), w4, h4, n4, S4);
+}
 let partsCancel = 0;
 async function guessParts(m) {
   const t0 = performance.now(), E0 = embed, G0 = G;
@@ -146,9 +178,12 @@ async function guessParts(m) {
   const minScore = o.minScore ?? 0.7, minStab = o.minStab ?? 0.7, maxFrac = o.maxFrac ?? 0.3, nmsIoU = o.nmsIoU ?? 0.75;
   const coverMax = n4 * (o.coverFrac ?? 0.04), bgFrac = n4 * (o.bgFrac ?? 0.08), keepVis = o.keepVis ?? 0;
   const minA = Math.max(6, n4 * (o.minFrac ?? 0.0003)), maxA = n4 * maxFrac;
-  const cover = new Uint8Array(n4), kept = [];
-  const pts = m.points; let tDec = 0, i = 0, decodes = 0, B = o.batch || 1, lastPost = 0;
-  while (i < pts.length) {
+  let cover = new Uint8Array(n4); const kept = [];
+  let tDec = 0, decodes = 0, B = o.batch || 1, lastPost = 0;
+  // ask SAM about each point not yet covered; th: thresholds, and (pass 2) the figure, which a piece must be mostly in
+  const scan = async (pts, th, maxDec = Infinity) => {
+  let i = 0, dec0 = decodes;
+  while (i < pts.length && decodes - dec0 < maxDec) {
     const batch = [];
     while (i < pts.length && batch.length < B) {
       const p = pts[i++], lx = Math.min(w4 - 1, (p.x * rs[1] / 4) | 0), ly = Math.min(h4 - 1, (p.y * rs[0] / 4) | 0);
@@ -157,7 +192,7 @@ async function guessParts(m) {
     if (!batch.length) continue;
     const td = performance.now();
     const out = await decodeBatch(batch, rs); decodes++; tDec += performance.now() - td;
-    if (embed !== E0 || partsCancel === m.id) return; // a new photo, or cancelled: stop quietly
+    if (embed !== E0 || partsCancel === m.id) return false; // a new photo, or cancelled: stop quietly
     const L = out.pred_masks.data, sc = out.iou_scores.data;
     for (let j = 0; j < batch.length; j++) {
       const cands = [];
@@ -174,10 +209,12 @@ async function guessParts(m) {
         }
         const sides = (x0 <= 2) + (y0 <= 2) + (x1 >= w4 - 3) + (y1 >= h4 - 3);
         const score = sc[j * 3 + k], stab = am1 ? a1 / am1 : 0;
-        cands.push({ q, bin, a, score, stab, sides, box: [x0, y0, x1, y1], ok: score >= minScore && stab >= minStab && a >= minA && a <= maxA && sides < 3 && !(sides >= 2 && a > bgFrac) });
+        let ok = score >= th.minScore && stab >= th.minStab && a >= minA && a <= maxA && sides < 3 && !(sides >= 2 && a > bgFrac);
+        if (ok && th.inside) { let inF = 0; for (let k2 = 0; k2 < n4; k2++) if (bin[k2] && th.inside[k2]) inF++; ok = inF >= 0.6 * a; }
+        cands.push({ q, bin, a, score, stab, sides, box: [x0, y0, x1, y1], ok });
       }
       // background (big and touching two or more sides of the photo, like the floor): no more points there
-      for (const c of cands) if (c.sides >= 2 && c.a > bgFrac && c.score >= minScore) for (let k = 0; k < n4; k++) if (c.bin[k]) cover[k] = 1;
+      for (const c of cands) if (c.sides >= 2 && c.a > bgFrac && c.score >= th.minScore) for (let k = 0; k < n4; k++) if (c.bin[k]) cover[k] = 1;
       cands.sort((u, v) => u.a - v.a);
       cands.forEach((c, lv) => { c.level = lv; });
       const good = cands.filter(c => c.ok);
@@ -198,7 +235,69 @@ async function guessParts(m) {
         else if (c.score * c.stab > kept[dup].score * kept[dup].stab) kept[dup] = c;
       }
     }
-    if (performance.now() - lastPost > 300) { lastPost = performance.now(); postMessage({ type: 'partsProgress', token: m.token, id: m.id, done: i, total: pts.length }); }
+    if (performance.now() - lastPost > 300) { lastPost = performance.now(); postMessage({ type: 'partsProgress', token: m.token, id: m.id, done: i, total: pts.length, pass: th.inside ? 2 : 1 }); }
+  }
+  return true;
+  };
+  if (!await scan(m.points, { minScore, minStab })) return;
+  // the whole figure: one more decode with points on the biggest pieces clear of the photo's edges. Pieces mostly
+  // outside it are background, except the base (under the figure, touching it, clear of the edges).
+  let fig = null, figInfo = null;
+  if (o.figure && kept.length) {
+    const r = await findFigure(kept, rs, w4, h4, n4, S4);
+    if (embed !== E0 || partsCancel === m.id) return;
+    if (r) {
+      fig = r; let fa = 0, fy0 = 1e9, fy1 = -1;
+      for (let k = 0; k < n4; k++) if (fig.bin[k]) { const y = (k / w4) | 0; fa++; if (y < fy0) fy0 = y; if (y > fy1) fy1 = y; }
+      const baseTop = fy1 - 0.25 * (fy1 - fy0);
+      const near = new Uint8Array(n4); // the figure grown by 2 low-res pixels
+      for (let k = 0; k < n4; k++) if (fig.bin[k]) { const x = k % w4, y = (k / w4) | 0;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < w4 && Y < h4) near[Y * w4 + X] = 1; } }
+      const before = kept.length, bases = [];
+      for (let r2 = kept.length - 1; r2 >= 0; r2--) {
+        const c = kept[r2]; let inF = 0, touch = 0;
+        for (let k = 0; k < n4; k++) if (c.bin[k]) { if (fig.bin[k]) inF++; if (near[k]) touch = 1; }
+        if (inF >= 0.5 * c.a) continue;
+        if (c.sides === 0 && touch && c.box[1] >= baseTop) { bases.push(c); continue; }
+        kept.splice(r2, 1);
+      }
+      // the whole base too (its rim is often missed): SAM asked with points on the base pieces, at most 3x their size
+      let baseA = 0;
+      if (bases.length) {
+        const ba = bases.reduce((t, c) => t + c.a, 0);
+        bases.sort((u, v) => v.a - u.a);
+        const t = bases[0].box, rimY = Math.round(t[3] + 0.3 * (t[3] - t[1]) + 1), rimX = (t[0] + t[2]) >> 1;
+        const pts = bases.slice(0, 3).map(c => midPoint(c, w4, n4));
+        if (rimY < h4 - 1) pts.push(rimY * w4 + rimX);
+        const b = await decodeWhole(pts, w4, h4, n4, S4, 3 * ba);
+        if (embed !== E0 || partsCancel === m.id) return;
+        if (b) { baseA = b.a; for (let k = 0; k < n4; k++) { if (b.bin[k]) fig.bin[k] = 1; if (b.L[k] > fig.L[k]) fig.L[k] = b.L[k]; } }
+      } else if (fy1 + 4 < h4) {
+        // no base piece (in a tight crop the base runs off the sides): ask about the spot just under the lowest foot,
+        // keeping a mask no bigger than the figure that sits low (not the floor: that touches 3 sides)
+        let fx = 0, cnt = 0; for (let x = 0; x < w4; x++) if (fig.bin[fy1 * w4 + x]) { fx += x; cnt++; }
+        const b = await decodeWhole([(fy1 + 3) * w4 + Math.round(fx / cnt)], w4, h4, n4, S4, fa);
+        if (embed !== E0 || partsCancel === m.id) return;
+        if (b) { let by0 = 1e9; for (let k = 0; k < n4; k++) if (b.bin[k]) { by0 = Math.min(by0, (k / w4) | 0); }
+          if (by0 >= baseTop) { baseA = b.a; for (let k = 0; k < n4; k++) { if (b.bin[k]) fig.bin[k] = 1; if (b.L[k] > fig.L[k]) fig.L[k] = b.L[k]; } } }
+      }
+      // pass 2: parts of the figure no piece covers get a finer grid of points and less strict pieces (mostly inside
+      // the figure), coarse points first; at most 40 decodes. What's still left the app makes into parts.
+      const free = new Uint8Array(n4); let nFree = 0;
+      for (let k = 0; k < n4; k++) free[k] = fig.bin[k];
+      for (const c of kept) for (let k = 0; k < n4; k++) if (c.bin[k]) free[k] = 0;
+      cover = new Uint8Array(n4);
+      for (let k = 0; k < n4; k++) { if (!free[k]) cover[k] = 1; else nFree++; }
+      const d0 = decodes, k0 = kept.length, dropped = before - kept.length;
+      if (nFree > n4 * 0.002) {
+        const pts2 = [], seen = new Uint8Array(n4);
+        for (const st of [8, 4]) for (let y = st >> 1; y < h4; y += st) for (let x = st >> 1; x < w4; x += st) {
+          const k = y * w4 + x; if (free[k] && !seen[k]) { seen[k] = 1; pts2.push({ x: (x + 0.5) * 4 / rs[1], y: (y + 0.5) * 4 / rs[0], label: 1 }); } }
+        if (!await scan(pts2, { minScore: 0.6, minStab: 0.6, inside: fig.bin }, 40)) return;
+      }
+      figInfo = { area: +(fa / n4).toFixed(3), score: +fig.score.toFixed(2), points: fig.np, dropped, base: bases.length, baseArea: +(baseA / n4).toFixed(3),
+        free: +(nFree / n4).toFixed(3), pass2: { decodes: decodes - d0, pieces: kept.length - k0 } };
+    }
   }
   // paint the pieces at full size, biggest first (bilinear from the low-res logits, optionally snapped to edges)
   kept.sort((u, v) => v.a - u.a);
@@ -227,8 +326,22 @@ async function guessParts(m) {
   for (let k = 0; k < lab.length; k++) vis[lab[k]]++;
   for (let k = 0; k < lab.length; k++) if (lab[k] && vis[lab[k]] < keepVis * tot[lab[k]]) lab[k] = 0;
   }
-  postMessage({ type: 'parts', token: m.token, id: m.id, labels: lab, n: kept.length, decodes, ms: performance.now() - t0, tDec, tPaint: performance.now() - tPaint,
-    info: kept.map(c => ({ score: +c.score.toFixed(2), stab: +c.stab.toFixed(2), level: c.level, a: +(c.a / n4).toFixed(3), sides: c.sides, box: c.box })) }, [lab.buffer]);
+  // the figure at full size (snapped to edges): the app makes parts of any of it that no piece covers
+  let figFull = null;
+  if (fig) {
+    figFull = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) {
+      const fy = Math.max(0, Math.min(h4 - 1, (y + 0.5) * sy - 0.5)), yA = Math.floor(fy), yB = Math.min(h4 - 1, yA + 1), ty = fy - yA;
+      for (let x = 0; x < W; x++) {
+        const fx = Math.max(0, Math.min(w4 - 1, (x + 0.5) * sx - 0.5)), xA = Math.floor(fx), xB = Math.min(w4 - 1, xA + 1), tx = fx - xA;
+        buf[y * W + x] = (fig.L[yA * w4 + xA] * (1 - tx) + fig.L[yA * w4 + xB] * tx) * (1 - ty) + (fig.L[yB * w4 + xA] * (1 - tx) + fig.L[yB * w4 + xB] * tx) * ty;
+      }
+    }
+    const pr = G === G0 ? snapProb(buf, 0) : null;
+    for (let k = 0; k < W * H; k++) if (pr ? pr[k] > 0.5 : buf[k] > 0) figFull[k] = 1;
+  }
+  postMessage({ type: 'parts', token: m.token, id: m.id, labels: lab, fig: figFull, figInfo, n: kept.length, decodes, ms: performance.now() - t0, tDec, tPaint: performance.now() - tPaint,
+    info: kept.map(c => ({ score: +c.score.toFixed(2), stab: +c.stab.toFixed(2), level: c.level, a: +(c.a / n4).toFixed(3), sides: c.sides, box: c.box })) }, figFull ? [lab.buffer, figFull.buffer] : [lab.buffer]);
 }
 
 self.onmessage = async (ev) => {

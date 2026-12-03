@@ -46,6 +46,8 @@
   (strands are real lines; use Tap fill). Tuning script: tools/out (not committed); the measure is in the smoke test.
   Also found: with Keep other colours on, an Eraser drag removed only the colour it started on, so a stroke begun on a
   speck of another colour did nothing visible. Eraser drags now ignore both tick boxes (rub out whatever is under them).
+- v1.0 (2026-12-03): tapping the chosen tool again chooses nothing (tool 'none'): one finger pans, taps just say so.
+  The owner asked for it as an alternative to two-finger moving.
 
 ## Ideas / to do (owner's wishes)
 - **Select similar** (tap one boot → other suggested) and auto-grouping by material.

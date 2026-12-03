@@ -44,12 +44,14 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
   const pick = async (r) => { if (await page.evaluate((r) => MP.S.mini.roles[MP.S.active] !== r, r)) await page.click(`#chips .chip:has-text("${r}")`); };
   const idle = () => page.waitForFunction(() => !MP.S.decoding && !MP.S.tapQueue.length, null, { timeout: 30000 });
   const tapAt = async (fx, fy) => { const [x, y] = await scr(fx, fy); await page.touchscreen.tap(x, y); await page.waitForTimeout(50); await idle(); };
+  // choose a tool (tapping the chosen one again would choose nothing)
+  const tool = async (t) => { if (await page.evaluate((t) => MP.S.tool !== t, t)) await page.click(`[data-tool="${t}"]`); };
   const cdp = await ctx.newCDPSession(page);
   const tp = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
   const stroke = async (a, b) => { await tp('touchStart', a[0], a[1]); for (let k = 1; k <= 10; k++) await tp('touchMove', a[0] + (b[0] - a[0]) * k / 10, a[1] + (b[1] - a[1]) * k / 10); await tp('touchEnd'); await page.waitForTimeout(150); };
 
   // 1. Tap fill each part with its colour
-  await page.click('[data-tool="fill"]');
+  await tool('fill');
   for (const [fx, fy, role] of FILLS) {
     await pick(role);
     await tapAt(fx, fy);
@@ -90,7 +92,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     }
 
     // 4. Tap erase removes the piece under the finger
-    await page.click('[data-tool="erase"]');
+    await tool('erase');
     await tapAt(fx, fy);
     ok(await labelAt(fx, fy) === 0 && /Removed/.test(await page.textContent('#last-info')), 'Eraser tap removes the painted piece');
     await page.click('#last-undo');
@@ -110,7 +112,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     const rs = await rub(true), rf = await rub(false);
     await page.check('#snap');
     ok(rs > 0 && rs >= rf * 0.95, `Eraser drag removes the same with Snap on (${rs} vs ${rf} px)`);
-    await page.click('[data-tool="brush"]');
+    await tool('brush');
     await pick(role);
     const b0 = await count(v);
     const [bx, by] = await scr(0.5, 0.95);
@@ -124,14 +126,14 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
   // 6. Cut a bit out of an earlier fill (crest + face, then erase-tap the face)
   if (process.env.CUT) {
     const [ix, iy, ex, ey] = JSON.parse(process.env.CUT);
-    await page.click('[data-tool="fill"]');
+    await tool('fill');
     await pick('Hair');
     await page.evaluate(() => { MP.S.prefIdx = null; });
     await tapAt(ix, iy);
     const hv = (await roleIdx('Hair')) + 1;
     ok(await labelAt(ex, ey) === hv, 'fill covers the spot to cut out');
     const a = await count(hv);
-    await page.click('[data-tool="erase"]');
+    await tool('erase');
     await tapAt(ex, ey);
     const b = await count(hv);
     ok(await labelAt(ix, iy) === hv && await labelAt(ex, ey) === 0 && b > a * 0.2, `erase tap cuts that bit out and keeps the rest (${a} -> ${b})`);
@@ -143,7 +145,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
   // 7. Snapping brush stops at a crevice (compare the same stroke with snapping on and off)
   if (process.env.EDGE) {
     const [x, y, dx, dy] = JSON.parse(process.env.EDGE);
-    await page.click('[data-tool="brush"]'); await pick('Eyes & gems');
+    await tool('brush'); await pick('Eyes & gems');
     const gv = (await roleIdx('Eyes & gems')) + 1;
     await page.uncheck('#protect');
     await page.evaluate(() => { document.getElementById('brush-size').value = 16; });
@@ -164,8 +166,22 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     }
   }
 
-  // 8. Paint editor via the chosen chip, schemes, share link
+  // 8. Tapping the chosen tool again chooses nothing: one finger then moves the picture, taps paint nothing
+  await tool('fill');
   await page.click('[data-tool="fill"]');
+  ok(await page.evaluate(() => MP.S.tool === 'none' && !document.querySelector('.tool.on')), 'tapping the chosen tool again chooses nothing');
+  {
+    const v0 = await page.evaluate(() => MP.S.view.x), p0 = await page.evaluate(() => MP.S.mini.labels.slice().join(''));
+    const [cx, cy] = await scr(0.5, 0.5);
+    await stroke([cx, cy], [cx + 60, cy + 20]);
+    ok(Math.abs(await page.evaluate(() => MP.S.view.x) - v0 - 60) < 2, 'with nothing chosen, one finger moves the picture');
+    await page.touchscreen.tap(cx, cy); await page.waitForTimeout(100);
+    ok(await page.evaluate((p0) => MP.S.mini.labels.join('') === p0 && !MP.S.tapQueue.length, p0), '...and a tap paints nothing');
+  }
+  await page.click('[data-tool="fill"]');
+  ok(await page.evaluate(() => MP.S.tool === 'fill'), 'tapping a tool chooses it again');
+
+  // 9. Paint editor via the chosen chip, schemes, share link
   const role = FILLS.length ? FILLS[0][2] : 'Armour';
   await pick(role); await page.click(`#chips .chip:has-text("${role}")`); // tapping the chosen colour again opens its paint
   ok(await page.isVisible('#sheet') && (await page.textContent('#sheet-title')) === role, 'tapping the chosen colour opens its paint');
@@ -182,7 +198,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
   const png = await page.evaluate(() => MP.S.outCv.toDataURL('image/png'));
   fs.writeFileSync(path.join(out, 'painted.png'), Buffer.from(png.split(',')[1], 'base64'));
 
-  // 9. A mini saved by v0.7 (part ids + areas) opens with its colours in place
+  // 10. A mini saved by v0.7 (part ids + areas) opens with its colours in place
   const mig = await page.evaluate(async () => {
     const m = { ...MP.S.mini, id: 'old-' + Date.now(), name: 'Old', roles: ['Armour', 'Hair'], labels: MP.S.mini.labels.slice(), areas: [null, { role: 'Hair' }, { role: 'Armour' }, { role: 'Gone' }] };
     for (let i = 0; i < m.labels.length; i++) m.labels[i] = i % 4;
@@ -195,7 +211,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
   await page.waitForFunction((id) => MP.S.mini && MP.S.mini.id === id, mig);
   ok(await page.evaluate(() => { const m = MP.S.mini, L = m.labels; return !m.areas && m.roles[L[1] - 1] === 'Hair' && m.roles[L[2] - 1] === 'Armour' && m.roles[L[3] - 1] === 'Gone' && L[0] === 0; }), 'a v0.7 mini is converted (part ids -> colours)');
 
-  // 10. share link round trip and reopen
+  // 11. share link round trip and reopen
   const link = await page.evaluate(() => { const sc = MP.S.schemes[0]; return location.pathname + '#scheme=' + btoa(unescape(encodeURIComponent(JSON.stringify({ name: 'Linked', roles: sc.roles })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); });
   await page.goto(new URL(link, url).href);
   await page.waitForFunction(() => window.MP && MP.S.schemes.some(s => s.name === 'Linked'), null, { timeout: 30000 });

@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '0.9';
+export const VERSION = '1.0';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -603,17 +603,20 @@ function onTap(ix, iy) {
   } else if (S.tool === 'fill') {
     if (!S.mini.roles.length) { status('Add a colour first', 2000); return; }
     S.tapQueue.push({ kind: 'fill', x, y, value: S.active + 1 });
-  } else return;
+  } else if (S.tool === 'none') status('Nothing chosen: drag to move. Choose a tool to paint.', 2000);
+  else return;
   runQueue();
 }
 
 // ---------- tools & panel UI ----------
-document.querySelectorAll('.tool').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
+// Tapping the chosen tool again chooses nothing: then one finger moves the picture (instead of two).
+document.querySelectorAll('.tool').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool === S.tool ? 'none' : b.dataset.tool)));
 const HINTS = {
   fill: () => `Tap a part to paint it <b>${esc(activeName())}</b>. Tapping a colour replaces it. Drag to move, pinch to zoom.`,
   brush: () => `Drag to paint <b>${esc(activeName())}</b>. Two fingers move and zoom.`,
   erase: () => 'Tap a painted bit to remove it, or drag to rub out. Two fingers move and zoom.',
   crop: () => '',
+  none: () => 'Nothing chosen: drag to move the picture, pinch to zoom. Tap a tool to paint again.',
 };
 const activeName = () => S.mini && S.mini.roles[S.active] || '';
 function setTool(t) {
@@ -625,6 +628,7 @@ function setTool(t) {
   $('crop-bar').classList.toggle('hidden', t !== 'crop');
   if (t !== 'crop' && S.crop) { S.crop = null; draw(); }
   if (!(t === 'brush' || t === 'erase')) S.cursor = null;
+  cv.style.cursor = t === 'none' ? 'grab' : '';
   updateHint();
 }
 function updateHint() { $('hint').innerHTML = (HINTS[S.tool] || (() => ''))(); }
@@ -916,6 +920,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Tap the chosen colour again to change its paint: colour, shading, wash, edge highlight, metallic.</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger. Tapping a part that already has a colour repaints it.</p>
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
+    <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>
     <p><b>Snap to edges</b> keeps taps and Brush strokes inside the sculpt's lines (crevices, rims). <b>Keep other colours</b> stops taps and Brush strokes spreading over colours already there (only the colour you start on is replaced). Untick either for free painting. The Eraser always rubs out exactly what's under it.</p>
     <p><b>Outlines</b> draws a line where colours meet. Hold ◐ Original to compare with the photo. ↶ undoes.</p>
     <p><b>Schemes</b> save the colours so you can apply them to other miniatures, or all of them at once, and share them as a link or file.</p>

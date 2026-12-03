@@ -15,7 +15,8 @@ shading. Every area with the same colour takes the same paint.
 3. **✦ Tap fill**: tap a part and it's painted. **− Smaller / + Larger** change that tap (SAM offers roughly
    sub-part / part / whole figure); later taps keep that size. Tapping something that already has a colour repaints it.
 4. **🖌 Brush** paints with the chosen colour; **⌫ Eraser**: tap a painted bit to remove that piece (− Less / + More),
-   or drag to rub out. Pinch to zoom for detail; **↶** undoes.
+   or drag to rub out. Pinch to zoom for detail; **↶** undoes. Tap the chosen tool again to choose nothing: then
+   one finger moves the picture.
 5. **Snap to edges** (on by default) keeps taps and strokes inside the sculpt's lines: tap outlines are pulled onto
    nearby light/dark edges, and a Brush stroke stays on the patch it started on, stopping at strong crevices.
    **Keep other colours** (on) stops taps and strokes spreading over other colours: only unpainted areas and the

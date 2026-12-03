@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab, autoColours } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '2.4';
+export const VERSION = '2.5';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1064,9 +1064,11 @@ function setMode(mode) {
   document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
   for (const id of ['tools', 'palette']) $(id).classList.toggle('hidden', S.mode !== 'paint');
   for (const id of ['ptools', 'parts-opts']) $(id).classList.toggle('hidden', S.mode !== 'parts');
-  updateSelRow();
+  updateSelRow(); if (S.mode === 'paint') renderPalette();
   setPtool(S.mode === 'parts' ? S.ptool : S.ptool, true);
   updateOverlay(); draw();
+  // the two panels differ in height: a picture that hasn't been moved or zoomed is fitted to the new space
+  requestAnimationFrame(() => { if (S.orig && S.view.fit) fitView(); });
 }
 function setPtool(t, keep) {
   if (!keep && t !== S.ptool) finishLast();
@@ -1134,7 +1136,7 @@ function setPartName(pid, n) {
   const N = S.mini.partNames || (S.mini.partNames = {});
   if ((N[pid] || '') === n) return;
   pushUndo();
-  if (n) { N[pid] = n; rememberName(n); } else delete N[pid];
+  if (n) { N[pid] = n; rememberName(n); ensureRole(n); } else delete N[pid];
   partsChanged(); status(n ? `Named “${n}”. Tap the next part.` : 'Name removed.', 1800);
 }
 function openNameSheet(pid) {
@@ -1156,6 +1158,14 @@ function openNameSheet(pid) {
     if (cur) { const rm = h('<p><button class="danger">Remove the name</button></p>'); rm.querySelector('button').onclick = () => done(''); body.appendChild(rm); }
   });
 }
+// a colour for a part name (case aside, an existing one), with the default paint for that name if there is one
+function ensureRole(n) {
+  const m = S.mini; let i = m.roles.findIndex(r => r.toLowerCase() === n.toLowerCase());
+  if (i >= 0 || m.roles.length >= 250) return i;
+  m.roles.push(n); i = m.roles.length - 1;
+  if (!m.paint[n]) m.paint[n] = specFromPaint(paintByName(DEFAULT_PAINT[n]) || S.paints[(i * 7 + 3) % S.paints.length]);
+  return i;
+}
 // 🏷 Paint parts by their names: each named part gets the colour of the same name (added if missing)
 $('btn-byname').onclick = () => {
   const m = S.mini, P = m.parts, N = m.partNames || {}; if (!P) return;
@@ -1163,9 +1173,8 @@ $('btn-byname').onclick = () => {
   finishLast(); pushUndo();
   const roleOf = new Uint8Array(256), added = [];
   for (const id of ids) {
-    const n = N[id]; let i = m.roles.findIndex(r => r.toLowerCase() === n.toLowerCase());
-    if (i < 0) { if (m.roles.length >= 250) continue; m.roles.push(n); i = m.roles.length - 1; added.push(n);
-      if (!m.paint[n]) m.paint[n] = specFromPaint(paintByName(DEFAULT_PAINT[n]) || S.paints[(i * 7 + 3) % S.paints.length]); }
+    const n = N[id], had = m.roles.some(r => r.toLowerCase() === n.toLowerCase()), i = ensureRole(n);
+    if (i < 0) continue; if (!had) added.push(n);
     roleOf[id] = i + 1;
   }
   const L = m.labels; for (let k = 0; k < L.length; k++) if (roleOf[P[k]]) L[k] = roleOf[P[k]];
@@ -1198,7 +1207,7 @@ function fitView() {
   if (!S.orig) return;
   const W = cv.clientWidth, H = cv.clientHeight, w = S.orig.width, h = S.orig.height;
   const s = Math.min(W / w, H / h) * 0.96;
-  S.view = { s, x: (W - w * s) / 2, y: (H - h * s) / 2 };
+  S.view = { s, x: (W - w * s) / 2, y: (H - h * s) / 2, fit: true };
   draw();
 }
 function draw() {
@@ -1248,7 +1257,7 @@ const brushTool = () => { const t = S.mode === 'parts' ? S.ptool : S.tool; retur
 const toImg = (cx, cy) => [(cx - S.view.x) / S.view.s, (cy - S.view.y) / S.view.s];
 function zoomAt(cx, cy, k) {
   const v = S.view, s = Math.min(40, Math.max(0.05, v.s * k)); k = s / v.s;
-  v.x = cx - (cx - v.x) * k; v.y = cy - (cy - v.y) * k; v.s = s; draw();
+  v.x = cx - (cx - v.x) * k; v.y = cy - (cy - v.y) * k; v.s = s; v.fit = false; draw();
 }
 
 // ---------- pointer input ----------
@@ -1298,7 +1307,7 @@ cv.addEventListener('pointermove', (e) => {
     const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
     const k = d / gest.d, v0 = gest.v;
     const s = Math.min(40, Math.max(0.05, v0.s * k)), kk = s / v0.s;
-    S.view = { s, x: mx - (gest.mx - v0.x) * kk, y: my - (gest.my - v0.y) * kk };
+    S.view = { s, x: mx - (gest.mx - v0.x) * kk, y: my - (gest.my - v0.y) * kk, fit: false };
     draw(); return;
   }
   if (gest.mode === 'swait' && !gest.moved) {
@@ -1320,7 +1329,7 @@ cv.addEventListener('pointermove', (e) => {
   if (gest.mode === 'crop') { const [ix, iy] = toImg(x, y); S.crop.x1 = ix; S.crop.y1 = iy; draw(); return; }
   if (gest.mode === 'tap') {
     if (!gest.moved && Math.hypot(x - gest.x0, y - gest.y0) > 8) gest.moved = true;
-    if (gest.moved) { S.view = { ...gest.v, x: gest.v.x + x - gest.x0, y: gest.v.y + y - gest.y0 }; draw(); }
+    if (gest.moved) { S.view = { ...gest.v, x: gest.v.x + x - gest.x0, y: gest.v.y + y - gest.y0, fit: false }; draw(); }
   }
 });
 function strokeShow() { if (S.stroke && S.stroke.layer === 'parts') { updateOverlay(); draw(); } else requestPaint(); }
@@ -1424,7 +1433,7 @@ function addRole() {
   const n = (prompt('Name of the new colour (e.g. Gems, Tabard, Trim):') || '').trim();
   if (!n) return null;
   if (!S.mini.roles.includes(n)) S.mini.roles.push(n);
-  const i = S.mini.roles.indexOf(n);
+  const i = S.mini.roles.indexOf(n); S.keepRole = n;
   if (!S.mini.paint[n]) S.mini.paint[n] = specFromPaint(paintByName(DEFAULT_PAINT[n]) || S.paints[(i * 7 + 3) % S.paints.length]);
   setActive(i); saveSoon();
   return n;
@@ -1434,15 +1443,28 @@ function setActive(i) {
   renderPalette(); updateHint();
 }
 
+// Which colours the palette shows: once parts have names, only the colours of those names and colours in use (the
+// others, like defaults or a scheme's extra colours, stay in the model but out of the way); before that, all of them.
+// 1 = shown (a part name, or every colour while no part has a name), 2 = shown after them as "Also painted", 0 = hidden
+function shownRoles(m, used) {
+  const names = new Set(Object.values(m.parts && m.partNames || {}).map(n => n.toLowerCase()));
+  return m.roles.map((r, i) => !names.size || names.has(r.toLowerCase()) ? 1 : used[i + 1] || r === S.keepRole ? 2 : 0); // keepRole: just added with + Colour
+}
 // The colour palette: tap a colour to paint with it; tap the chosen one again to change its paint.
 function renderPalette() {
   const m = S.mini, box = $('chips');
   box.innerHTML = '';
   if (!m) return;
   if (S.active >= m.roles.length) S.active = Math.max(0, m.roles.length - 1);
+  if (m.parts && m.partNames) for (const n of new Set(Object.values(m.partNames))) ensureRole(n); // (names given before v2.5)
   const used = new Uint8Array(256);
   for (const v of m.labels) used[v] = 1;
-  m.roles.forEach((r, i) => {
+  const shown = shownRoles(m, used);
+  if (!shown[S.active]) { const i = shown.findIndex(v => v === 1); if (i >= 0) S.active = i; else { const j = shown.findIndex(v => v); if (j >= 0) S.active = j; } }
+  const order = [...m.roles.keys()].filter(i => shown[i] === 1).concat([...m.roles.keys()].filter(i => shown[i] === 2));
+  let also = false;
+  order.forEach((i) => { const r = m.roles[i];
+    if (shown[i] === 2 && !also) { also = true; box.appendChild(h('<span class="small also" title="Colours on the model (or just added) that no part is named after">Other colours:</span>')); }
     const p = m.paint[r];
     const b = document.createElement('button');
     b.className = 'chip pal' + (i === S.active ? ' on' : '') + (used[i + 1] ? ' used' : '');
@@ -1819,7 +1841,7 @@ export async function importPhoto(blob, name) {
   mini.thumb = thumbOf(c);
   await DB.put('minis', mini);
   await openMini(mini.id);
-  if (S.orig) status('Tip: ⋮ → Crop photo to trim it. 🧩 Parts → ✨ Find parts lets the AI find the parts. Or just pick a colour and tap a part.', 5000);
+  if (S.orig) status('Tip: ⋮ → Crop photo to trim it. ✨ Find parts lets the AI find the parts; 🏷 Name them, then 🎨 Paint.', 5000);
 }
 function thumbOf(c) {
   const t = document.createElement('canvas'), k = 112 / Math.max(c.width, c.height);
@@ -1846,7 +1868,7 @@ async function openMini(id) {
   const bmp = await createImageBitmap(m.photo);
   setImage(bmp);
   showEmpty(false);
-  setTool('fill');
+  setTool('fill'); setMode('parts'); // models open in 🧩 Parts (v2.5)
   partsChanged(); fitView();
   embedCurrent();
 }
@@ -1864,7 +1886,8 @@ function setImage(src) {
 function showEmpty(on) { $('empty').classList.toggle('hidden', !on); if (on) { $('mini-name').textContent = 'Mini Painter'; renderPalette(); draw(); } }
 
 // crop
-$('crop-cancel').onclick = () => setTool('fill');
+const endCrop = () => setTool(S.mode === 'parts' ? 'none' : 'fill'); // back to the mode the crop started in
+$('crop-cancel').onclick = endCrop;
 $('crop-apply').onclick = async () => {
   const c = S.crop; if (!c) return;
   S.sam.embedded = false; S.sam.token++;
@@ -1882,7 +1905,7 @@ $('crop-apply').onclick = async () => {
   m.photo = await new Promise(r => cc.toBlob(r, 'image/jpeg', 0.92));
   m.thumb = thumbOf(cc);
   S.crop = null; S.undo = []; S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; $('btn-undo').disabled = true;
-  setImage(cc); setTool('fill'); fitView(); partsChanged(); embedCurrent();
+  setImage(cc); endCrop(); fitView(); partsChanged(); embedCurrent();
 };
 
 // ---------- saving ----------

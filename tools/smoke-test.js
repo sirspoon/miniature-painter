@@ -35,6 +35,8 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     await page.waitForFunction((h0) => MP.S.orig.height !== h0 && MP.S.sam.embedded, h0, { timeout: 60000 });
     ok(true, 'cropped to ' + (await page.evaluate(() => MP.S.orig.width + 'x' + MP.S.orig.height)));
   }
+  ok(await page.evaluate(() => MP.S.mode === 'parts'), 'a model opens in 🧩 Parts');
+  await page.click('[data-mode="paint"]');
   // helpers
   const px = (fx, fy) => page.evaluate(([fx, fy]) => { const S = MP.S; return [Math.floor(fx * S.orig.width), Math.floor(fy * S.orig.height)]; }, [fx, fy]);
   const scr = (fx, fy) => page.evaluate(([fx, fy]) => { const S = MP.S, r = document.getElementById('view').getBoundingClientRect(); return [r.left + S.view.x + fx * S.orig.width * S.view.s, r.top + S.view.y + fy * S.orig.height * S.view.s]; }, [fx, fy]);

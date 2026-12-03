@@ -164,6 +164,15 @@
   of the chest emblem: AI pieces 8,174 px and up, default now a 564 px strip on the rim. Sash test unchanged (6,028 px).
   Gotcha: queue items share fields: the Eraser already used `t.plain`, so the scribble's first answer is `t.scribPlain`.
 
+- v2.5 (2026-12-03): the owner asked for Parts as the starting mode and for the Paint palette to stop listing colours
+  the model doesn't use (their palette had all the defaults plus their part names). Models open in 🧩 Parts (openMini;
+  a crop returns to the mode it started in, `endCrop`). Palette (`shownRoles`): once parts have names, only the colours
+  named after parts, then "Other colours:" (painted but no part of that name, or just added with + Colour,
+  `S.keepRole`); unused unnamed colours are hidden, not deleted (labels index roles). Naming a part adds a colour of that
+  name (`ensureRole`, also run for names given before v2.5). Without names, all colours as before. Switching mode now
+  re-fits a picture that hasn't been moved/zoomed (`S.view.fit`), as the two panels differ in height (a ResizeObserver
+  was tried: the picture then jumped whenever the "Just painted" bar appeared).
+
 ## Ideas / to do (owner's wishes)
 - **AI checks the parts** (level 2 of the v2.1 discussion, not built yet): flag parts that look wrong
   (low SAM agreement, ragged edges) for a quick look.

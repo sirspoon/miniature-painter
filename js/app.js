@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab, autoColours } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '1.4';
+export const VERSION = '1.5';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -22,7 +22,9 @@ const S = {
   last: null,          // the latest tap fill / tap erase, for Smaller / Larger: {kind, before, masks|cands, idx, ...}
   taps: [],            // earlier tap fills (their AI piece), used to cut bits out of them with the Eraser
   tapQueue: [], decoding: false, stroke: null, prefShift: 0,
-  partsSeq: 0, showParts: false, partMode: null, joinSel: 0, toolBefore: null, // Guess parts: mini.parts holds a part id per pixel (0 = none)
+  // Two modes: 'paint' (tools: fill, brush, erase) and 'parts' (ptools: pick, split, join, remove; S.tool is 'none'
+  // there, so one finger moves the picture). mini.parts holds a part id per pixel (0 = none).
+  mode: 'paint', ptool: 'pick', paintTool: 'fill', partsSeq: 0, joinSel: 0,
   crop: null, undo: [], paints: [], schemes: [],
   sam: { worker: null, ready: false, failed: false, embedded: false, token: 0, reqId: 0 },
 };
@@ -171,11 +173,13 @@ function onMasks(data, scores, n, info) {
   if (partIdx >= 0) best = partIdx;
   else while (best > 0 && offFrac(masks[best].m) > 0.33) { best--; shrunk = true; }
   finishLast();
-  const before = pushUndo();
+  let before = pushUndo();
+  if (t.layer === 'parts') { if (!S.mini.parts) S.mini.parts = new Uint8Array(before.length); before = S.mini.parts.slice(); }
   const under = before[pIdx], value = t.value;
-  S.last = { kind: 'fill', before, masks, idx: best, defIdx: partIdx >= 0 ? partIdx : defIdx, part: partIdx >= 0, value, under, protect: protectOn(), x: t.x, y: t.y };
+  S.last = { kind: 'fill', layer: t.layer, before, masks, idx: best, defIdx: partIdx >= 0 ? partIdx : defIdx, part: partIdx >= 0, value, under, protect: t.layer === 'parts' ? false : protectOn(), x: t.x, y: t.y };
   applyLast();
   queueMoreSizes(S.last, origs);
+  if (t.layer === 'parts') { status('New part. − Smaller / + Larger to adjust.' + (S.last.offscreen ? OFFSCREEN : ''), 2200); runQueue(); return; }
   const what = roleName(value);
   status((under && under !== value ? `${what}: painted over ${roleName(under)}.` : `Painted ${what}. − Smaller / + Larger to adjust.`)
     + (shrunk ? ' Zoomed in, so it took the piece on screen (+ Larger for more).' : '') + (S.last.offscreen ? OFFSCREEN : ''), S.last.offscreen || shrunk ? 4000 : 2200);
@@ -313,7 +317,7 @@ function finishErase(t, pIdx) {
 // Re-apply the latest tap (after Smaller / Larger) on top of the picture as it was before the tap.
 function applyLast() {
   const t = S.last; if (!t) return;
-  const L = S.mini.labels, B = t.before, sz = L.length, w = S.orig.width, h = S.orig.height;
+  const L = t.layer === 'parts' ? S.mini.parts : S.mini.labels, B = t.before, sz = L.length, w = S.orig.width, h = S.orig.height;
   L.set(B);
   const changed = new Uint8Array(sz);
   if (t.kind === 'fill') {
@@ -400,7 +404,7 @@ function localise(M, w, h, p) {
 // The latest tap is final once something else happens: keep only its chosen piece for later tap erases.
 function finishLast() {
   const t = S.last; if (!t) return;
-  if (t.kind === 'fill') {
+  if (t.kind === 'fill' && t.layer !== 'parts') {
     t.masks = [t.masks[t.idx]]; t.idx = 0; t.before = null; t.changed = null; t.undoLen = S.undo.length;
     S.taps.push(t); if (S.taps.length > 24) S.taps.shift();
   }
@@ -623,7 +627,7 @@ function doUndo() {
   S.last = null;
   S.taps = S.taps.filter(q => q.undoLen <= S.undo.length);
   S.mini.labels = u.labels; S.mini.roles = u.roles; S.mini.paint = u.paint;
-  if ('parts' in u) { S.mini.parts = u.parts; S.joinSel = 0; if (!u.parts) setPartMode(null); updatePartsBar(); }
+  if ('parts' in u) { S.mini.parts = u.parts; S.joinSel = 0; }
   S.active = Math.min(S.active, S.mini.roles.length - 1);
   partsChanged(); updateUndo();
 }
@@ -660,19 +664,19 @@ function updateOverlay() {
   const { width: w, height: h } = S.orig, ctx = S.ovCv.getContext('2d');
   const img = ctx.createImageData(w, h), d = img.data, L = S.mini.labels;
   S.ovOn = false;
-  $('show-parts').parentElement.classList.toggle('hidden', !S.mini.parts); updatePartsBar();
-  const P = S.showParts && S.mini.parts && S.mini.parts.length === L.length ? S.mini.parts : null;
+  updatePartsCount();
+  const P = S.mini.parts && S.mini.parts.length === L.length ? S.mini.parts : null, inParts = S.mode === 'parts';
   if (P) { // guessed parts: a tint each on what's still unpainted, and a light line between parts
     S.ovOn = true;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x, id = P[i]; if (L[i] && !S.partMode) continue;
+      const i = y * w + x, id = P[i]; if (L[i] && !inParts) continue; // painting: tints only where unpainted
       const p = i * 4;
       if ((x < w - 1 && P[i + 1] !== id) || (y < h - 1 && P[i + w] !== id) || (x > 0 && P[i - 1] !== id) || (y > 0 && P[i - w] !== id)) {
         d[p] = d[p + 1] = d[p + 2] = 255; d[p + 3] = 150; continue;
       }
       if (!id) continue;
       if (id === S.joinSel) { const s = ((x + y) >> 2) & 1; d[p] = 255; d[p + 1] = 190; d[p + 2] = 40; d[p + 3] = s ? 190 : 110; continue; }
-      const c = PART_COLS[id % PART_COLS.length]; d[p] = c[0]; d[p + 1] = c[1]; d[p + 2] = c[2]; d[p + 3] = 75;
+      const c = PART_COLS[id % PART_COLS.length]; d[p] = c[0]; d[p + 1] = c[1]; d[p + 2] = c[2]; d[p + 3] = inParts ? 110 : 60;
     }
   }
   if (S.outlines) {
@@ -775,20 +779,20 @@ function onParts(m) {
   const { parts, n } = cleanParts(m.labels, w, h);
   if (!n) { status('No parts found. Tap parts one by one instead.', 3000); return; }
   pushUndo();
-  S.mini.parts = parts; S.showParts = true; $('show-parts').checked = true; S.joinSel = 0;
-  let msg = `Found ${n} parts. Tap a part to paint all of it with the chosen colour.`;
+  S.mini.parts = parts; S.joinSel = 0;
+  let msg = `Found ${n} parts. Split, join or pick parts to tidy them, then 🎨 Paint: a tap paints a whole part.`;
   const bi = S.mini.roles.indexOf('Base'), base = findBase(parts, n, w, h);
   if (bi >= 0 && base.length) {
     const L = S.mini.labels, set = new Uint8Array(n + 1); for (const id of base) set[id] = 1;
     for (let i = 0; i < L.length; i++) if (set[parts[i]] && !L[i]) L[i] = bi + 1;
-    msg = `Found ${n} parts and painted the base. Tap a part to paint all of it with the chosen colour.`;
+    msg = `Found ${n} parts and painted the base. Split, join or pick parts to tidy them, then 🎨 Paint: a tap paints a whole part.`;
   }
   console.log(`parts: ${n} (${m.n} pieces, ${m.decodes} decodes, ${(m.ms / 1000).toFixed(1)}s)`);
   partsChanged(); status(msg, 5000);
 }
 // Tap fill on a guessed part: put the part among the sizes (in place of a SAM size within 15% of it) and return its index.
 function addGuessedPart(masks, pIdx) {
-  const P = S.showParts && S.mini.parts && S.mini.parts.length === S.mini.labels.length ? S.mini.parts : null;
+  const P = S.mode === 'paint' && S.mini.parts && S.mini.parts.length === S.mini.labels.length ? S.mini.parts : null;
   const id = P ? P[pIdx] : 0; if (!id) return -1;
   const m = new Uint8Array(P.length); let c = 0;
   for (let i = 0; i < P.length; i++) if (P[i] === id) { m[i] = 1; c++; }
@@ -810,40 +814,67 @@ function onSplit(m, pid) {
   if (max + n - 1 > 255) { status('Too many parts to split further.', 2500); return; }
   pushUndo();
   for (let i = 0; i < P.length; i++) if (P[i] === pid && sub[i] > 1) P[i] = max + sub[i] - 1;
-  partsChanged(); status(`Split into ${n} parts. Tap another part to split it, or ✂ again to stop.`, 3500);
+  partsChanged(); status(`Split into ${n} parts.`, 2500);
 }
-// Split / Join modes: taps act on the parts instead of painting (one finger still moves the picture).
-function setPartMode(mode) {
-  if (mode && !S.partMode) S.toolBefore = S.tool;
-  S.partMode = mode; S.joinSel = 0;
-  if (mode) { if (S.tool !== 'none') setTool('none'); }
-  else if (S.toolBefore) { const t = S.toolBefore; S.toolBefore = null; setTool(t); }
-  updatePartsBar(); updateHint(); updateOverlay(); draw();
+// The two modes. Parts mode: taps act on the parts (one finger moves the picture); Paint mode: the usual tools.
+function setMode(mode) {
+  if (mode === S.mode) return;
+  finishLast();
+  if (mode === 'parts') { S.paintTool = S.tool === 'none' ? S.paintTool : S.tool; S.mode = 'parts'; setTool('none'); }
+  else { S.mode = 'paint'; S.joinSel = 0; setTool(S.paintTool || 'fill'); }
+  document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
+  for (const id of ['tools', 'tool-opts', 'palette']) $(id).classList.toggle('hidden', S.mode !== 'paint');
+  for (const id of ['ptools', 'parts-opts']) $(id).classList.toggle('hidden', S.mode !== 'parts');
+  setPtool(S.mode === 'parts' ? S.ptool : S.ptool, true);
+  updateOverlay(); draw();
 }
-function updatePartsBar() {
-  const on = !!(S.mini && S.mini.parts && S.showParts);
-  $('parts-bar').classList.toggle('hidden', !on);
-  if (!on && S.partMode) { S.partMode = null; S.joinSel = 0; }
-  $('pm-split').classList.toggle('on', S.partMode === 'split');
-  $('pm-join').classList.toggle('on', S.partMode === 'join');
+function setPtool(t, keep) {
+  if (!keep && t !== S.ptool) finishLast();
+  S.ptool = t; S.joinSel = 0;
+  document.querySelectorAll('[data-ptool]').forEach(b => b.classList.toggle('on', b.dataset.ptool === t));
+  updateHint(); updateOverlay(); draw();
 }
-function partTap(i) {
-  const P = S.mini.parts, pid = P ? P[i] : 0;
-  if (!pid) { status('Tap a tinted part.', 1500); return; }
-  if (S.partMode === 'split') {
+function updatePartsCount() {
+  const P = S.mini && S.mini.parts; let n = 0;
+  if (P) { const seen = new Uint8Array(256); for (let i = 0; i < P.length; i++) seen[P[i]] = 1; for (let k = 1; k < 256; k++) n += seen[k]; }
+  $('parts-count').textContent = P ? `${n} part${n === 1 ? '' : 's'}` : 'no parts yet';
+  $('btn-parts-clear').disabled = !P;
+}
+function newPartId() { // the lowest id not in use (ids go up to 255)
+  const P = S.mini.parts, used = new Uint8Array(256); if (P) for (let i = 0; i < P.length; i++) used[P[i]] = 1;
+  for (let k = 1; k < 256; k++) if (!used[k]) return k;
+  return 0;
+}
+function partTap(ix, iy) {
+  const w = S.orig.width, i = iy * w + ix, P = S.mini.parts, pid = P ? P[i] : 0;
+  if (S.ptool === 'none') { status('Nothing chosen: drag to move. Choose a tool to edit parts.', 2000); return; }
+  if (S.ptool === 'pick') { // the AI outlines what's tapped; it becomes a new part (− Smaller / + Larger as usual)
+    const id = newPartId(); if (!id) { status('Too many parts: join or remove some first.', 2500); return; }
+    S.tapQueue = S.tapQueue.filter(q => q.kind !== 'more' || q.started);
+    S.tapQueue.push({ kind: 'fill', layer: 'parts', x: (ix + 0.5) / w, y: (iy + 0.5) / S.orig.height, value: id }); runQueue(); return;
+  }
+  if (!pid) { status(P ? 'Tap a tinted part.' : 'No parts yet: ✨ Find parts, or ✦ Pick them one by one.', 2500); return; }
+  if (S.ptool === 'split') {
     if (S.tapQueue.some(q => q.kind === 'parts')) { status('Still looking…', 1200); return; }
     S.tapQueue.push({ kind: 'parts', id: ++S.partsSeq, split: pid }); runQueue(); return;
+  }
+  if (S.ptool === 'remove') {
+    pushUndo(); for (let k = 0; k < P.length; k++) if (P[k] === pid) P[k] = 0;
+    partsChanged(); status('Part removed.', 1500); return;
   }
   // join: the first part tapped is kept; each part tapped after it joins it
   if (!S.joinSel || S.joinSel === pid) { S.joinSel = S.joinSel === pid ? 0 : pid; status(S.joinSel ? 'Now tap the parts to join to it.' : 'Nothing chosen.', 2000); updateOverlay(); draw(); return; }
   pushUndo();
   for (let k = 0; k < P.length; k++) if (P[k] === pid) P[k] = S.joinSel;
-  partsChanged(); status('Joined. Tap more parts to add them, or 🔗 again to stop.', 2500);
+  partsChanged(); status('Joined. Tap more parts to add them.', 2000);
 }
-$('btn-parts').onclick = () => { setPartMode(null); guessParts(); };
-$('show-parts').onchange = (e) => { S.showParts = e.target.checked; updatePartsBar(); updateHint(); updateOverlay(); draw(); };
-$('pm-split').onclick = () => setPartMode(S.partMode === 'split' ? null : 'split');
-$('pm-join').onclick = () => setPartMode(S.partMode === 'join' ? null : 'join');
+document.querySelectorAll('#modes button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+document.querySelectorAll('[data-ptool]').forEach(b => b.addEventListener('click', () => setPtool(b.dataset.ptool === S.ptool ? 'none' : b.dataset.ptool)));
+$('btn-parts').onclick = guessParts;
+$('btn-parts-clear').onclick = () => {
+  if (!S.mini.parts || !confirm('Remove all the parts? The paint stays.')) return;
+  finishLast(); pushUndo(); S.mini.parts = null; S.joinSel = 0; partsChanged(); status('Parts cleared.', 1500);
+};
 
 // ---------- view / drawing ----------
 const cv = $('view');
@@ -969,7 +1000,7 @@ cv.addEventListener('wheel', (e) => { e.preventDefault(); const [x, y] = localXY
 
 function onTap(ix, iy) {
   const w = S.orig.width, h = S.orig.height, x = (ix + 0.5) / w, y = (iy + 0.5) / h;
-  if (S.partMode) { partTap(iy * w + ix); return; }
+  if (S.mode === 'parts') { partTap(ix, iy); return; }
   if (S.tool === 'erase') {
     if (!S.mini.labels[iy * w + ix] && !S.tapQueue.length) { status('Nothing painted there. Drag to rub out, or tap a painted bit.', 2200); return; }
     S.tapQueue = S.tapQueue.filter(q => q.kind !== 'more' || q.started);
@@ -985,7 +1016,7 @@ function onTap(ix, iy) {
 
 // ---------- tools & panel UI ----------
 // Tapping the chosen tool again chooses nothing: then one finger moves the picture (instead of two).
-document.querySelectorAll('.tool').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool === S.tool ? 'none' : b.dataset.tool)));
+document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool === S.tool ? 'none' : b.dataset.tool)));
 const HINTS = {
   fill: () => `Tap a part to paint it <b>${esc(activeName())}</b>. Tapping a colour replaces it. Drag to move, pinch to zoom.`,
   brush: () => `Drag to paint <b>${esc(activeName())}</b>. Two fingers move and zoom.`,
@@ -993,14 +1024,21 @@ const HINTS = {
   crop: () => '',
   none: () => 'Nothing chosen: drag to move the picture, pinch to zoom. Tap a tool to paint again.',
 };
+const PHINTS = {
+  pick: 'Tap something to make it a part (− Smaller / + Larger to adjust), or ✨ Find parts to let the AI find them all.',
+  split: 'Tap a part to break it into smaller parts (the AI takes a few seconds).',
+  join: 'Tap a part, then the parts to join to it.',
+  remove: 'Tap a part to remove it (the paint stays).',
+  none: 'Nothing chosen: drag to move the picture, pinch to zoom.',
+};
 const activeName = () => S.mini && S.mini.roles[S.active] || '';
 function setTool(t) {
-  if (S.partMode && t !== 'none') { S.partMode = null; S.joinSel = 0; S.toolBefore = null; updatePartsBar(); updateOverlay(); draw(); }
+  if (S.mode === 'parts' && t !== 'none' && t !== 'crop') setMode('paint'); // a paint tool (e.g. after cropping)
   if (t !== S.tool) finishLast();
   S.tool = t;
-  document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+  document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
   $('brush-opt').classList.toggle('hidden', !(t === 'brush' || t === 'erase'));
-  $('tool-opts').classList.toggle('hidden', t === 'crop');
+  $('tool-opts').classList.toggle('hidden', t === 'crop' || S.mode === 'parts');
   $('crop-bar').classList.toggle('hidden', t !== 'crop');
   if (t !== 'crop' && S.crop) { S.crop = null; draw(); }
   if (!(t === 'brush' || t === 'erase')) S.cursor = null;
@@ -1008,16 +1046,14 @@ function setTool(t) {
   updateHint();
 }
 function updateHint() {
-  $('hint').innerHTML = S.partMode === 'split' ? 'Tap a part to break it into smaller parts (the AI takes a few seconds). Tap ✂ Split again to stop.'
-    : S.partMode === 'join' ? 'Tap a part, then the parts to join to it. Tap 🔗 Join again to stop.'
-    : (HINTS[S.tool] || (() => ''))();
+  $('hint').innerHTML = S.mode === 'parts' ? (PHINTS[S.ptool] || '') : (HINTS[S.tool] || (() => ''))();
 }
 function updateLastBar() {
   const t = S.last;
   $('last-bar').classList.toggle('hidden', !t);
   if (!t) return;
   const n = t.kind === 'fill' ? t.masks.length : t.cands.length;
-  $('last-info').innerHTML = t.kind === 'fill'
+  $('last-info').innerHTML = t.layer === 'parts' ? 'New part' : t.kind === 'fill'
     ? `<span class="sw" style="background:${S.mini.paint[roleName(t.value)]?.hex || 'transparent'}"></span> Painted <b>${esc(roleName(t.value))}</b>`
     : `Removed <b>${esc(roleName(t.under))}</b>`;
   if (n > 1) $('last-info').innerHTML += ` <span class="small">size ${t.idx + 1}/${n}${t.pending ? ' · finding more…' : ''}</span>`;
@@ -1332,7 +1368,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p><b>1. Import</b> a photo. Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
     <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Tap the chosen colour again to change its paint: colour, shading, wash, edge highlight, metallic. Its shade, wash and highlight colours start on auto (worked out from the base colour); tap Shade, Wash or Highlight there to choose your own.</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
-    <p><b>✨ Parts</b> (optional): the AI looks over the whole miniature for a few seconds and tints each part it finds; the base is painted straight away. Then a tap on a tinted part paints all of it. <b>✂ Split</b>: tap a part to break it into smaller parts. <b>🔗 Join</b>: tap a part, then the parts to add to it. <b>Show parts</b> hides or shows the tints.</p>
+    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between two modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap a part, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>⌫ Remove</b> removes one. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
     <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>
     <p><b>Snap to edges</b> keeps taps and Brush strokes inside the sculpt's lines (crevices, rims). <b>Keep other colours</b> stops taps and Brush strokes spreading over colours already there (only the colour you start on is replaced). Untick either for free painting. The Eraser always rubs out exactly what's under it.</p>
@@ -1435,7 +1471,7 @@ export async function importPhoto(blob, name) {
   mini.thumb = thumbOf(c);
   await DB.put('minis', mini);
   await openMini(mini.id);
-  if (S.orig) status('Tip: ⋮ → Crop photo to trim it. ✨ Parts guesses the parts. Then pick a colour and tap a part.', 5000);
+  if (S.orig) status('Tip: ⋮ → Crop photo to trim it. 🧩 Parts → ✨ Find parts lets the AI find the parts. Or just pick a colour and tap a part.', 5000);
 }
 function thumbOf(c) {
   const t = document.createElement('canvas'), k = 112 / Math.max(c.width, c.height);
@@ -1456,7 +1492,7 @@ async function openMini(id) {
   migrate(m);
   S.mini = m; S.undo = []; $('btn-undo').disabled = true;
   S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; S.prefShift = 0; S.active = 0;
-  S.showParts = !!m.parts; $('show-parts').checked = S.showParts; S.partMode = null; S.joinSel = 0; S.toolBefore = null;
+  S.joinSel = 0;
   localStorage.setItem('mp-last', id);
   $('mini-name').textContent = m.name;
   const bmp = await createImageBitmap(m.photo);

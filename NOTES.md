@@ -82,6 +82,15 @@
   of 3% of the part; pixels in no piece form their own areas; "no smaller parts" if only one area. Join: the first
   part tapped (striped orange) absorbs the others. Undo snapshots now include `parts`. On the test mini: chest -> 6,
   trousers -> 4, greave -> 5 in 2-6 s each.
+- v1.5 (2026-12-03): the owner asked for two modes to switch between, one for parts and one for painting, to
+  simplify the UI. A 🧩 Parts / 🎨 Paint switch tops the panel (`setMode`; S.mode). Parts mode: tools ✦ Pick (a SAM
+  tap whose result goes into `mini.parts` as a new part: `layer: 'parts'` on the queue item and S.last, applyLast
+  writes to the parts map, no Keep other colours), ✂ Split, 🔗 Join, ⌫ Remove (`S.ptool`, tapping it again = none),
+  plus ✨ Find parts / Clear all and a part count; S.tool is 'none' there (one finger pans); tints show on painted
+  areas too. Paint mode: as before, with the palette; tints only on unpainted parts and taps use parts whenever
+  there are any (the Show parts tick box and the Split/Join row of v1.4 are gone). Choosing a paint tool from Parts
+  mode (e.g. after cropping) switches to Paint. Gotcha: parts buttons share the `.tool` class, so paint-tool code
+  selects `[data-tool]`.
 
 ## Ideas / to do (owner's wishes)
 - **Name the guessed parts** (level 2 of ✨ Parts): try an in-browser recognition model (CLIP-like, ~100-150 MB) on

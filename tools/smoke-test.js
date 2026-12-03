@@ -207,7 +207,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
   // 8. Tapping the chosen tool again chooses nothing: one finger then moves the picture, taps paint nothing
   await tool('fill');
   await page.click('[data-tool="fill"]');
-  ok(await page.evaluate(() => MP.S.tool === 'none' && !document.querySelector('.tool.on')), 'tapping the chosen tool again chooses nothing');
+  ok(await page.evaluate(() => MP.S.tool === 'none' && !document.querySelector('[data-tool].on')), 'tapping the chosen tool again chooses nothing');
   {
     const v0 = await page.evaluate(() => MP.S.view.x), p0 = await page.evaluate(() => MP.S.mini.labels.slice().join(''));
     const [cx, cy] = await scr(0.5, 0.5);
@@ -253,12 +253,15 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
 
   // 9b. ✨ Parts: the AI guesses the parts and paints the base; tapping a part paints exactly that part
   {
+    await page.click('[data-mode="parts"]');
+    ok(await page.evaluate(() => MP.S.mode === 'parts' && MP.S.tool === 'none' && !document.getElementById('ptools').classList.contains('hidden') && document.getElementById('palette').classList.contains('hidden')), '🧩 Parts mode shows the parts tools instead of the paint tools');
     await page.click('#btn-parts');
     await page.waitForFunction(() => MP.S.mini.parts && !MP.S.tapQueue.length && !MP.S.decoding, null, { timeout: 180000 });
-    const g = await page.evaluate(() => { const S = MP.S, b = S.mini.roles.indexOf('Base') + 1; return { n: S.mini.parts.reduce((a, b) => Math.max(a, b), 0), shown: S.showParts, base: b ? S.mini.labels.filter(v => v === b).length : -1 }; });
+    const g = await page.evaluate(() => { const S = MP.S, b = S.mini.roles.indexOf('Base') + 1; return { n: S.mini.parts.reduce((a, b) => Math.max(a, b), 0), shown: true, base: b ? S.mini.labels.filter(v => v === b).length : -1 }; });
     ok(g.n >= 4 && g.shown, `✨ Parts finds parts and shows them (${g.n})`);
     ok(g.base > 0, `...and the base is painted (${g.base} px)`);
-    await tool('fill');
+    await page.click('[data-mode="paint"]');
+    ok(await page.evaluate(() => MP.S.mode === 'paint' && MP.S.tool === 'fill'), '🎨 Paint mode brings the paint tools back');
     const r = await page.evaluate(async () => {
       const S = MP.S, w = S.orig.width, P = S.mini.parts, L = S.mini.labels, cnt = new Map();
       for (let i = 0; i < P.length; i++) if (P[i] && !L[i]) cnt.set(P[i], (cnt.get(P[i]) || 0) + 1);
@@ -282,22 +285,35 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
       const inside = (id) => { for (let i = w; i < P.length - w; i++) if (P[i] === id && P[i - 1] === id && P[i + 1] === id && P[i - w] === id && P[i + w] === id) return [i % w, Math.floor(i / w)]; };
       return [inside(ids[0]), inside(ids[1])]; });
     const ptap = (p) => page.evaluate(async (p) => { const S = MP.S; MP.onTap(p[0], p[1]); await new Promise(r => setTimeout(r, 50)); while (S.decoding || S.tapQueue.length) await new Promise(r => setTimeout(r, 30)); }, p);
-    await page.click('#pm-split');
-    ok(await page.evaluate(() => MP.S.partMode === 'split' && MP.S.tool === 'none'), '✂ Split mode: taps act on parts');
+    await page.click('[data-mode="parts"]');
+    await page.click('[data-ptool="split"]');
+    ok(await page.evaluate(() => MP.S.ptool === 'split' && MP.S.tool === 'none'), '✂ Split chosen: taps act on parts');
     const n0 = await nParts(), [p1] = await big();
     await ptap(p1);
     const n1 = await nParts();
     ok(n1 > n0 || /no smaller parts/.test(await page.textContent('#status')), `splitting a part gives more parts, or says it can't (${n0} -> ${n1})`);
-    await page.click('#pm-join');
+    await page.click('[data-ptool="join"]');
     const [q1, q2] = await big();
     await ptap(q1); await ptap(q2);
     const n2 = await nParts();
     ok(n2 === n1 - 1, `🔗 Join puts two parts together (${n1} -> ${n2})`);
     await page.click('#btn-undo');
     ok(await nParts() === n1, 'undo splits them again');
-    await page.click('#pm-join');
-    ok(await page.evaluate(() => !MP.S.partMode && MP.S.tool === 'fill'), 'leaving Join goes back to Tap fill');
-    await page.uncheck('#show-parts');
+    // ✦ Pick makes a new part from a tap; ⌫ Remove removes a part
+    await page.click('[data-ptool="pick"]');
+    const pk = await page.evaluate(async () => { const S = MP.S, w = S.orig.width, h = S.orig.height, ix = Math.floor(0.5 * w), iy = Math.floor(0.3 * h);
+      const n0 = new Set(S.mini.parts).size; MP.onTap(ix, iy); await new Promise(r => setTimeout(r, 50)); while (S.decoding || S.tapQueue.length) await new Promise(r => setTimeout(r, 30));
+      return { id: S.mini.parts[iy * w + ix], last: S.last && S.last.layer, info: document.getElementById('last-info').textContent, n0, n1: new Set(S.mini.parts).size, ix, iy }; });
+    ok(pk.id > 0 && pk.last === 'parts' && /New part/.test(pk.info), `✦ Pick makes the tapped piece a part (${pk.n0 - 1} -> ${pk.n1 - 1} parts)`);
+    await page.click('#last-ok');
+    await page.click('[data-ptool="remove"]');
+    await ptap([pk.ix, pk.iy]);
+    ok(await page.evaluate((p) => MP.S.mini.parts[p.iy * MP.S.orig.width + p.ix] === 0, pk), '⌫ Remove takes a part away');
+    await page.click('[data-mode="paint"]');
+    ok(await page.evaluate(() => MP.S.mode === 'paint' && MP.S.tool === 'fill' && !MP.S.last), 'back in 🎨 Paint, the tool is as before');
+    page.once('dialog', d => d.accept());
+    await page.click('[data-mode="parts"]'); await page.click('#btn-parts-clear'); await page.click('[data-mode="paint"]');
+    ok(await page.evaluate(() => !MP.S.mini.parts), 'Clear all removes the parts');
   }
 
   // 10. A mini saved by v0.7 (part ids + areas) opens with its colours in place

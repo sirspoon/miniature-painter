@@ -34,19 +34,33 @@
   </div>
 
   <aside id="panel">
-    <div id="tools" class="tools">
-      <button data-tool="fill" class="tool on" title="Tap a part: the AI paints it">✦ Tap fill</button>
-      <button data-tool="brush" class="tool" title="Drag to paint">🖌 Brush</button>
-      <button data-tool="erase" class="tool" title="Tap a painted bit to remove it, or drag to rub out">⌫ Eraser</button>
+    <div class="toolhead">
+      <div id="modes" class="modes">
+        <button data-mode="parts" title="Find and edit the parts of the miniature">🧩 Parts</button>
+        <button data-mode="paint" class="on" title="Paint the miniature">🎨 Paint</button>
+      </div>
+      <div id="tools" class="tools">
+        <button data-tool="fill" class="tool on" title="Tap a part: the AI paints it">✦ Tap fill</button>
+        <button data-tool="brush" class="tool" title="Drag to paint">🖌 Brush</button>
+        <button data-tool="erase" class="tool" title="Tap a painted bit to remove it, or drag to rub out">⌫ Eraser</button>
+      </div>
+      <div id="ptools" class="tools hidden">
+        <button data-ptool="pick" class="tool" title="Tap something: the AI outlines it as a new part">✦ Pick</button>
+        <button data-ptool="split" class="tool" title="Tap a part to break it into smaller parts">✂ Split</button>
+        <button data-ptool="join" class="tool" title="Tap a part, then the parts to join to it">🔗 Join</button>
+        <button data-ptool="remove" class="tool" title="Tap a part to remove it">⌫ Remove</button>
+      </div>
+    </div>
+    <div id="parts-opts" class="row opts hidden">
+      <button id="btn-parts" class="primary" title="Let the AI find all the parts (takes a little while)">✨ Find parts</button>
+      <button id="btn-parts-clear" title="Remove all the parts (the paint stays)">Clear all</button>
+      <span class="grow"></span><span id="parts-count" class="small"></span>
     </div>
     <div id="tool-opts" class="row opts">
       <label id="brush-opt" class="chk hidden">Size <input id="brush-size" type="range" min="2" max="80" value="18"></label>
       <label class="chk" title="Keep taps and Brush strokes inside the sculpt's lines"><input id="snap" type="checkbox" checked> Snap to edges</label>
       <label class="chk" title="Taps and Brush strokes don't paint over colours already there (only the colour you start on is replaced)"><input id="protect" type="checkbox" checked> Keep other colours</label>
     </div>
-    <div id="parts-bar" class="row opts hidden"><span class="small">Parts:</span>
-      <button id="pm-split" class="pm" title="Tap a part to break it into smaller parts">✂ Split</button>
-      <button id="pm-join" class="pm" title="Tap a part, then the parts to join to it">🔗 Join</button></div>
     <div id="hint" class="hint"></div>
 
     <div id="last-bar" class="selbar hidden">
@@ -61,10 +75,9 @@
     </div>
 
     <div id="palette">
-      <div class="row head"><span class="grow small" id="active-info"></span><button id="btn-parts" title="Let the AI guess the parts of the miniature (takes a little while)">✨ Parts</button><button id="btn-paint">🎨 Paint…</button></div>
+      <div class="row head"><span class="grow small" id="active-info"></span><button id="btn-paint">🎨 Paint…</button></div>
       <div id="chips" class="chips"></div>
       <div class="row"><label class="chk" title="Draw a line where colours meet"><input id="outlines" type="checkbox"> Outlines</label>
-        <label class="chk" title="Tint the parts found by ✨ Parts"><input id="show-parts" type="checkbox"> Show parts</label>
         <span class="grow"></span><span id="scheme-name" class="small"></span></div>
     </div>
   </aside>

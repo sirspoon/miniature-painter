@@ -320,6 +320,9 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
       reset(); S.selPart = 1;
       line(false, cx - 20, cy, cx - 20, cy - 45); line(false, cx - 20, cy - 10, cx + 30, cy - 10);
       r.brushOut = at(cx - 20, cy - 40); r.brushOther = at(cx + 20, cy - 10); r.speck = at(cx - 49, cy + 21);
+      reset(); S.selPart = 3; // a new part, drawn starting on part 2 and crossing into part 1
+      line(false, cx + 30, cy + 5, cx - 30, cy + 5);
+      r.carve = at(cx + 20, cy + 5); r.carveOther = at(cx - 20, cy + 5);
       for (const on of [true, false]) {
         reset(); S.selPart = 1; document.getElementById('give').checked = on;
         line(true, cx + 15, cy, cx - 50, cy); // crosses into part 2, then rubs out a strip of part 1 next to it
@@ -329,6 +332,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
       return r;
     });
     ok(ed.brushOut === 1 && ed.brushOther === 2, `Parts 🖌 Brush adds to the chosen part where there's no part, and leaves other parts alone (${ed.brushOut}, ${ed.brushOther})`);
+    ok(ed.carve === 3 && ed.carveOther === 1, `a Brush stroke takes over the part it starts on (carving a new part: ${ed.carve}), but not a third part (${ed.carveOther})`);
     ok(ed.speck === 1, `a stray speck of another part inside it is tidied away (${ed.speck})`);
     ok(ed.on.other === 2 && ed.off.other === 2, `Parts ⌫ Eraser only rubs out the chosen part (${ed.on.other}, ${ed.off.other})`);
     ok(ed.on.near === 2 && ed.on.far === 2 && ed.off.near === 0 && ed.off.far === 0, `"Give to the part next to it": the neighbour takes over what's rubbed out (${ed.on.near}, ${ed.on.far}); off, no part (${ed.off.near}, ${ed.off.far})`);

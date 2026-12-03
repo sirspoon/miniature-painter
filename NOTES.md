@@ -104,10 +104,13 @@
 - v1.8 (2026-12-03): the owner found the parts Eraser easily made a lacy mess (a stroke cut into both parts and the
   give-away handed bits back and forth) and asked for a clear "part being edited". Parts Brush / Eraser now act on
   `S.selPart` (tap a part to choose it; highlighted with a dashed orange edge, other parts dimmed; a row shows it with
-  ＋ New part and 🗑). Brush: only fills pixels in no part (Keep other parts option removed). Eraser: only rubs out
+  ＋ New part and 🗑). Brush: only fills pixels in no part (Keep other parts option removed; changed in v1.9). Eraser: only rubs out
   the chosen part (`st.only`); drag-taps no longer remove whole parts. If nothing is chosen, a stroke picks the part
   under the finger (Brush off any part: a new one). After every parts stroke `tidyParts` merges secondary pieces of a
   part under ~0.02% of the photo into their surroundings and fills small holes enclosed by one part.
+- v1.9 (2026-12-03): the owner couldn't brush a new part (the sash) over an existing part (the leg). The parts Brush
+  now works like Keep other colours: a stroke takes over areas in no part and the part it starts on, never a third
+  part (`start` = the part under the finger at the stroke's start, not the chosen part).
 
 ## Ideas / to do (owner's wishes)
 - **Name the guessed parts** (level 2 of ✨ Parts): try an in-browser recognition model (CLIP-like, ~100-150 MB) on

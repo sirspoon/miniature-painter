@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab, autoColours } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '1.8';
+export const VERSION = '1.9';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -525,11 +525,12 @@ function startStroke(ix, iy, erase) {
   const L = strokeLayer(layer), w = S.orig.width;
   let start = L[Math.floor(iy) * w + Math.floor(ix)] || 0, value = erase ? 0 : S.active + 1, protect = protectOn(), only = 0;
   if (layer === 'parts') {
-    // the chosen part (if none: the part under the finger, or for the Brush a new part); the Brush only fills areas in
-    // no part, the Eraser only rubs out the chosen part
+    // the chosen part (if none: the part under the finger, or for the Brush a new part). The Brush fills areas in no
+    // part and takes over the part the stroke starts on (so a new part can be carved out of an old one), but no other
+    // part; the Eraser only rubs out the chosen part
     if (!S.selPart || (erase && !partSize(S.selPart))) S.selPart = start || (erase ? 0 : newPartId());
     if (!S.selPart) { S.undo.pop(); updateUndo(); status(erase ? 'Tap a part to choose it first.' : 'Too many parts: join or remove some first.', 2500); return; }
-    if (erase) only = S.selPart; else { value = S.selPart; protect = true; start = value; }
+    if (erase) only = S.selPart; else { value = S.selPart; protect = true; }
     updateSelRow();
   }
   // The Eraser rubs out exactly what's under it: snapped, it barely removed anything in detailed areas.
@@ -1125,7 +1126,7 @@ const PHINTS = {
   pick: 'Tap something to make it a part (− Smaller / + Larger to adjust), or ✨ Find parts to let the AI find them all.',
   split: 'Tap a part to break it into smaller parts (the AI takes a few seconds).',
   join: 'Tap a part, then the parts to join to it.',
-  brush: 'Tap a part to choose it, then drag to add to it (only areas in no part are filled). ＋ New part to draw a new one.',
+  brush: 'Tap a part to choose it, then drag to add to it. A stroke takes over the part it starts on (and areas in no part), never other parts. ＋ New part to draw a new one.',
   erase: 'Tap a part to choose it, then drag to rub out of it (other parts are left alone; with "Give to the part next to it", the part next door takes it over).',
   none: 'Nothing chosen: drag to move the picture, pinch to zoom.',
 };
@@ -1466,7 +1467,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p><b>1. Import</b> a photo. Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
     <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Tap the chosen colour again to change its paint: colour, shading, wash, edge highlight, metallic. Its shade, wash and highlight colours start on auto (worked out from the base colour); tap Shade, Wash or Highlight there to choose your own.</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
-    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between two modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap a part, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it where there's no part yet, the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
+    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between two modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap a part, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it (a stroke takes over the part it starts on and areas in no part, never other parts, so you can carve a new part out of an old one), the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
     <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>
     <p><b>Snap to edges</b> keeps taps and Brush strokes inside the sculpt's lines (crevices, rims). <b>Keep other colours</b> stops taps and Brush strokes spreading over colours already there (only the colour you start on is replaced). Untick either for free painting. The Eraser always rubs out exactly what's under it.</p>

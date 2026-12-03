@@ -91,6 +91,12 @@
   there are any (the Show parts tick box and the Split/Join row of v1.4 are gone). Choosing a paint tool from Parts
   mode (e.g. after cropping) switches to Paint. Gotcha: parts buttons share the `.tool` class, so paint-tool code
   selects `[data-tool]`.
+- v1.6 (2026-12-03): the owner missed a brush to add a region to a part or erase from one. Parts mode tools are now
+  ✦ Pick, 🖌 Brush, ⌫ Eraser, ✂ Split, 🔗 Join (⌫ Remove became the Eraser's tap). Strokes take a `layer`
+  ('labels' or 'parts', from S.mode); a parts Brush stroke extends the part it starts on, or makes a new part
+  (`newPartId`) when it starts on none; "Keep other colours" reads "Keep other parts" there (only unassigned pixels
+  and the stroke's own part change). `brushTool()` gives the brush-like tool in either mode (gestures, cursor);
+  `updateToolOpts` shows size / Snap / Keep per tool. During a parts stroke only the overlay is redrawn (`strokeShow`).
 
 ## Ideas / to do (owner's wishes)
 - **Name the guessed parts** (level 2 of ✨ Parts): try an in-browser recognition model (CLIP-like, ~100-150 MB) on

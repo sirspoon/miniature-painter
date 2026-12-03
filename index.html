@@ -46,9 +46,10 @@
       </div>
       <div id="ptools" class="tools hidden">
         <button data-ptool="pick" class="tool" title="Tap something: the AI outlines it as a new part">✦ Pick</button>
+        <button data-ptool="brush" class="tool" title="Drag to add to a part (start on it), or off any part for a new one">🖌 Brush</button>
+        <button data-ptool="erase" class="tool" title="Drag to rub out of parts, or tap a part to remove it">⌫ Eraser</button>
         <button data-ptool="split" class="tool" title="Tap a part to break it into smaller parts">✂ Split</button>
         <button data-ptool="join" class="tool" title="Tap a part, then the parts to join to it">🔗 Join</button>
-        <button data-ptool="remove" class="tool" title="Tap a part to remove it">⌫ Remove</button>
       </div>
     </div>
     <div id="parts-opts" class="row opts hidden">
@@ -59,7 +60,7 @@
     <div id="tool-opts" class="row opts">
       <label id="brush-opt" class="chk hidden">Size <input id="brush-size" type="range" min="2" max="80" value="18"></label>
       <label class="chk" title="Keep taps and Brush strokes inside the sculpt's lines"><input id="snap" type="checkbox" checked> Snap to edges</label>
-      <label class="chk" title="Taps and Brush strokes don't paint over colours already there (only the colour you start on is replaced)"><input id="protect" type="checkbox" checked> Keep other colours</label>
+      <label id="protect-opt" class="chk" title="Taps and Brush strokes don't paint over colours (or parts) already there (only the one you start on is replaced)"><input id="protect" type="checkbox" checked> <span id="protect-txt">Keep other colours</span></label>
     </div>
     <div id="hint" class="hint"></div>
 

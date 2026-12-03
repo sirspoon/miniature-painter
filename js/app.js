@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab, autoColours } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '1.5';
+export const VERSION = '1.6';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -514,16 +514,24 @@ function components(M, w, h) {
 }
 
 // ---------- brush / eraser ----------
+// In Parts mode strokes work on the parts map: the Brush extends the part the stroke starts on (or makes a new part
+// when it starts on no part); the Eraser rubs parts out.
 function startStroke(ix, iy, erase) {
   finishLast();
-  const L = S.mini.labels, w = S.orig.width;
+  const layer = S.mode === 'parts' ? 'parts' : 'labels';
+  let before = pushUndo();
+  if (layer === 'parts') { if (!S.mini.parts) S.mini.parts = new Uint8Array(before.length); before = S.mini.parts.slice(); }
+  const L = strokeLayer(layer), w = S.orig.width;
   const start = L[Math.floor(iy) * w + Math.floor(ix)] || 0;
+  const value = erase ? 0 : layer === 'parts' ? (start || newPartId()) : S.active + 1;
+  if (!erase && !value) { S.undo.pop(); updateUndo(); status('Too many parts: join or remove some first.', 2500); return; }
   // The Eraser rubs out exactly what's under it: snapped, it barely removed anything in detailed areas.
   // (Neither tick box applies to it; ↶ undoes a slip.)
-  S.stroke = { erase, value: erase ? 0 : S.active + 1, start, protect: protectOn(), snap: !erase && snapOn() && !!S.edges,
-    T: new Uint8Array(L.length), before: pushUndo(), first: true, n: 0 };
+  S.stroke = { erase, layer, value, start, protect: protectOn(), snap: !erase && snapOn() && !!S.edges,
+    T: new Uint8Array(L.length), before, first: true, n: 0 };
   dab(ix, iy);
 }
+const strokeLayer = (layer) => layer === 'parts' ? S.mini.parts : S.mini.labels;
 // Can the stroke change this pixel? With "Keep other colours" the brush paints unpainted pixels, its own colour and
 // the colour it started on. The eraser removes everything under it: limited to the colour it started on, a stroke
 // begun on a speck of another colour seemed to do nothing (v0.9).
@@ -533,7 +541,7 @@ function strokeMay(st, v) {
 }
 function dab(ix, iy) {
   const st = S.stroke; if (!st) return;
-  const L = S.mini.labels, { width: w, height: h } = S.orig, T = st.T, E = S.edges;
+  const L = strokeLayer(st.layer), { width: w, height: h } = S.orig, T = st.T, E = S.edges;
   const r = Math.max(1, +$('brush-size').value / S.view.s / 2), r2 = r * r;
   const x0 = Math.max(0, Math.floor(ix - r)), x1 = Math.min(w - 1, Math.ceil(ix + r));
   const y0 = Math.max(0, Math.floor(iy - r)), y1 = Math.min(h - 1, Math.ceil(iy + r));
@@ -823,7 +831,7 @@ function setMode(mode) {
   if (mode === 'parts') { S.paintTool = S.tool === 'none' ? S.paintTool : S.tool; S.mode = 'parts'; setTool('none'); }
   else { S.mode = 'paint'; S.joinSel = 0; setTool(S.paintTool || 'fill'); }
   document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
-  for (const id of ['tools', 'tool-opts', 'palette']) $(id).classList.toggle('hidden', S.mode !== 'paint');
+  for (const id of ['tools', 'palette']) $(id).classList.toggle('hidden', S.mode !== 'paint');
   for (const id of ['ptools', 'parts-opts']) $(id).classList.toggle('hidden', S.mode !== 'parts');
   setPtool(S.mode === 'parts' ? S.ptool : S.ptool, true);
   updateOverlay(); draw();
@@ -832,7 +840,16 @@ function setPtool(t, keep) {
   if (!keep && t !== S.ptool) finishLast();
   S.ptool = t; S.joinSel = 0;
   document.querySelectorAll('[data-ptool]').forEach(b => b.classList.toggle('on', b.dataset.ptool === t));
-  updateHint(); updateOverlay(); draw();
+  if (!brushTool()) S.cursor = null;
+  updateToolOpts(); updateHint(); updateOverlay(); draw();
+}
+// The options row: brush size for brush-like tools; Snap / Keep other colours (or parts) for taps and brushes.
+function updateToolOpts() {
+  const parts = S.mode === 'parts', t = parts ? S.ptool : S.tool;
+  $('brush-opt').classList.toggle('hidden', !brushTool());
+  $('tool-opts').classList.toggle('hidden', S.tool === 'crop' || (parts && !(t === 'brush' || t === 'erase' || t === 'pick')));
+  $('protect-opt').classList.toggle('hidden', parts && t !== 'brush');
+  $('protect-txt').textContent = parts ? 'Keep other parts' : 'Keep other colours';
 }
 function updatePartsCount() {
   const P = S.mini && S.mini.parts; let n = 0;
@@ -858,10 +875,11 @@ function partTap(ix, iy) {
     if (S.tapQueue.some(q => q.kind === 'parts')) { status('Still looking…', 1200); return; }
     S.tapQueue.push({ kind: 'parts', id: ++S.partsSeq, split: pid }); runQueue(); return;
   }
-  if (S.ptool === 'remove') {
+  if (S.ptool === 'erase') { // a tap removes the whole part (a drag rubs out)
     pushUndo(); for (let k = 0; k < P.length; k++) if (P[k] === pid) P[k] = 0;
-    partsChanged(); status('Part removed.', 1500); return;
+    partsChanged(); status('Part removed. (Drag to rub out just a bit.)', 2000); return;
   }
+  if (S.ptool === 'brush') { status('Drag to paint onto a part: start on the part to extend it, or off any part for a new one.', 3000); return; }
   // join: the first part tapped is kept; each part tapped after it joins it
   if (!S.joinSel || S.joinSel === pid) { S.joinSel = S.joinSel === pid ? 0 : pid; status(S.joinSel ? 'Now tap the parts to join to it.' : 'Nothing chosen.', 2000); updateOverlay(); draw(); return; }
   pushUndo();
@@ -906,12 +924,14 @@ function draw() {
     ctx.strokeStyle = '#e0a63a'; ctx.lineWidth = 2 / v.s; ctx.strokeRect(x, y, cw, ch);
   }
   // brush outline while painting
-  if (S.cursor && (S.tool === 'brush' || S.tool === 'erase')) {
+  if (S.cursor && brushTool()) {
     const [cx, cy] = S.cursor, r = +$('brush-size').value / v.s / 2;
     ctx.lineWidth = 1.5 / v.s; ctx.strokeStyle = 'rgba(255,255,255,.85)';
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
   }
 }
+// the brush-like tool in use, if any: 'brush' or 'erase' (in either mode)
+const brushTool = () => { const t = S.mode === 'parts' ? S.ptool : S.tool; return t === 'brush' || t === 'erase' ? t : null; };
 const toImg = (cx, cy) => [(cx - S.view.x) / S.view.s, (cy - S.view.y) / S.view.s];
 function zoomAt(cx, cy, k) {
   const v = S.view, s = Math.min(40, Math.max(0.05, v.s * k)); k = s / v.s;
@@ -934,24 +954,24 @@ cv.addEventListener('pointerdown', (e) => {
     const [a, b] = [...ptrs.values()];
     gest = { mode: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, v: { ...S.view } };
     // a second finger means zoom, not paint: undo the stroke the first finger just started
-    if (S.stroke) { const st = S.stroke; S.stroke = null; S.mini.labels.set(st.before); S.undo.pop(); updateUndo(); partsChanged(); }
+    if (S.stroke) { const st = S.stroke; S.stroke = null; strokeLayer(st.layer).set(st.before); S.undo.pop(); updateUndo(); partsChanged(); }
     S.cursor = null;
     return;
   }
   if (ptrs.size > 2) return;
   const [ix, iy] = toImg(x, y);
-  const mode = S.tool === 'brush' ? 'brush' : S.tool === 'erase' ? 'erase' : S.tool === 'crop' ? 'crop' : 'tap';
+  const mode = brushTool() || (S.tool === 'crop' ? 'crop' : 'tap');
   gest = { mode, x0: x, y0: y, moved: false, v: { ...S.view }, last: [ix, iy] };
   if (mode === 'brush') {
-    if (!S.mini.roles.length) { status('Add a colour first', 2000); gest.mode = 'none'; return; }
-    S.cursor = [ix, iy]; startStroke(ix, iy, false); requestPaint();
+    if (S.mode === 'paint' && !S.mini.roles.length) { status('Add a colour first', 2000); gest.mode = 'none'; return; }
+    S.cursor = [ix, iy]; startStroke(ix, iy, false); strokeShow();
   }
   if (mode === 'crop') { S.crop = { x0: ix, y0: iy, x1: ix, y1: iy }; draw(); }
 });
 cv.addEventListener('pointermove', (e) => {
   const [x, y] = localXY(e);
   if (!ptrs.has(e.pointerId) || !gest) {
-    if (e.pointerType === 'mouse' && S.orig && (S.tool === 'brush' || S.tool === 'erase')) { S.cursor = toImg(x, y); draw(); }
+    if (e.pointerType === 'mouse' && S.orig && brushTool()) { S.cursor = toImg(x, y); draw(); }
     return;
   }
   ptrs.set(e.pointerId, { x, y });
@@ -973,7 +993,7 @@ cv.addEventListener('pointermove', (e) => {
     const [ix, iy] = toImg(x, y), [lx, ly] = gest.last;
     const steps = Math.max(1, Math.ceil(Math.hypot(ix - lx, iy - ly) / Math.max(1, +$('brush-size').value / S.view.s / 4)));
     for (let k = 1; k <= steps; k++) dab(lx + (ix - lx) * k / steps, ly + (iy - ly) * k / steps);
-    gest.last = [ix, iy]; S.cursor = [ix, iy]; requestPaint(); return;
+    gest.last = [ix, iy]; S.cursor = [ix, iy]; strokeShow(); return;
   }
   if (gest.mode === 'crop') { const [ix, iy] = toImg(x, y); S.crop.x1 = ix; S.crop.y1 = iy; draw(); return; }
   if (gest.mode === 'tap') {
@@ -981,6 +1001,7 @@ cv.addEventListener('pointermove', (e) => {
     if (gest.moved) { S.view = { ...gest.v, x: gest.v.x + x - gest.x0, y: gest.v.y + y - gest.y0 }; draw(); }
   }
 });
+function strokeShow() { if (S.stroke && S.stroke.layer === 'parts') { updateOverlay(); draw(); } else requestPaint(); }
 function endPtr(e) {
   if (!ptrs.has(e.pointerId)) return;
   ptrs.delete(e.pointerId);
@@ -1028,7 +1049,8 @@ const PHINTS = {
   pick: 'Tap something to make it a part (− Smaller / + Larger to adjust), or ✨ Find parts to let the AI find them all.',
   split: 'Tap a part to break it into smaller parts (the AI takes a few seconds).',
   join: 'Tap a part, then the parts to join to it.',
-  remove: 'Tap a part to remove it (the paint stays).',
+  brush: 'Drag to add to a part: start on the part to extend it, or off any part to make a new one.',
+  erase: 'Drag to rub out of parts, or tap a part to remove it (the paint stays).',
   none: 'Nothing chosen: drag to move the picture, pinch to zoom.',
 };
 const activeName = () => S.mini && S.mini.roles[S.active] || '';
@@ -1037,11 +1059,11 @@ function setTool(t) {
   if (t !== S.tool) finishLast();
   S.tool = t;
   document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
-  $('brush-opt').classList.toggle('hidden', !(t === 'brush' || t === 'erase'));
-  $('tool-opts').classList.toggle('hidden', t === 'crop' || S.mode === 'parts');
+  updateToolOpts();
+
   $('crop-bar').classList.toggle('hidden', t !== 'crop');
   if (t !== 'crop' && S.crop) { S.crop = null; draw(); }
-  if (!(t === 'brush' || t === 'erase')) S.cursor = null;
+  if (!brushTool()) S.cursor = null;
   cv.style.cursor = t === 'none' ? 'grab' : '';
   updateHint();
 }
@@ -1368,7 +1390,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p><b>1. Import</b> a photo. Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
     <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Tap the chosen colour again to change its paint: colour, shading, wash, edge highlight, metallic. Its shade, wash and highlight colours start on auto (worked out from the base colour); tap Shade, Wash or Highlight there to choose your own.</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
-    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between two modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap a part, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>⌫ Remove</b> removes one. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
+    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between two modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap a part, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> adds to a part (start the stroke on it; off any part makes a new one), <b>⌫ Eraser</b> rubs out of parts (a tap removes a whole part). Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
     <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>
     <p><b>Snap to edges</b> keeps taps and Brush strokes inside the sculpt's lines (crevices, rims). <b>Keep other colours</b> stops taps and Brush strokes spreading over colours already there (only the colour you start on is replaced). Untick either for free painting. The Eraser always rubs out exactly what's under it.</p>

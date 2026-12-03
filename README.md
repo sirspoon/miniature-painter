@@ -13,7 +13,9 @@ shading. Every area with the same colour takes the same paint.
    colour (starter paints, your own paints, or any colour), shading depth, wash (darkens recesses), edge highlight,
    metallic finish. **+ Colour** adds one. Hold **◐ Original** to compare.
 3. **✦ Tap fill**: tap a part and it's painted. **− Smaller / + Larger** change that tap (SAM offers roughly
-   sub-part / part / whole figure); later taps keep that size. Tapping something that already has a colour repaints it.
+   sub-part / part / whole figure); later taps keep that size, except that zoomed in a tap takes the piece on screen.
+   A tap paints only the piece you tapped (separate bits of the AI's outline elsewhere are dropped), and warns if
+   any of it is off-screen. Tapping something that already has a colour repaints it.
 4. **🖌 Brush** paints with the chosen colour; **⌫ Eraser**: tap a painted bit to remove that piece (− Less / + More),
    or drag to rub out. Pinch to zoom for detail; **↶** undoes. Tap the chosen tool again to choose nothing: then
    one finger moves the picture.
@@ -59,7 +61,7 @@ erase (and cutting a bit out of an earlier fill), brush and eraser strokes, edge
 schemes, share links, and converting a mini saved by v0.7 or earlier. Example (the owner's test photo):
 ```
 CROP='[0,0.27,1,0.84]' FILLS='[[0.60,0.30,"Armour"],[0.473,0.80,"Base"],[0.517,0.263,"Metal trim"]]' \
-CUT='[0.54,0.088,0.574,0.188]' EDGE='[0.60,0.25,-0.13,0.0]' INPART='[0.42,0.40,0.08,0.05]' node tools/smoke-test.js photo.jpg
+CUT='[0.54,0.088,0.574,0.188]' EDGE='[0.60,0.25,-0.13,0.0]' INPART='[0.42,0.40,0.08,0.05]' ZOOM='[0.574,0.188]' node tools/smoke-test.js photo.jpg
 ```
 Screenshots go to `tools/out/`.
 

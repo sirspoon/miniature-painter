@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '1.0';
+export const VERSION = '1.1';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -113,9 +113,9 @@ function onMasks(data, scores, n) {
   if (!t || data.length !== n * sz) { S.tapQueue.shift(); runQueue(); return; } // from a different image size
   let masks = [];
   for (let k = 0; k < n; k++) masks.push({ m: data.slice(k * sz, (k + 1) * sz), score: scores[k] });
-  for (const x of masks) x.c = despeckle(x.m, w, h);
-  masks = masks.filter(x => x.c > 0).sort((a, b) => a.c - b.c); // smallest first
   const pIdx = Math.floor(t.y * h) * w + Math.floor(t.x * w);
+  for (const x of masks) { despeckle(x.m, w, h); if (t.stage !== 'refined') localise(x.m, w, h, pIdx); x.c = count1(x.m); }
+  masks = masks.filter(x => x.c > 0).sort((a, b) => a.c - b.c); // smallest first
 
   if (t.kind === 'erase') {
     if (t.stage !== 'refined') {
@@ -141,13 +141,17 @@ function onMasks(data, scores, n) {
   let best = 0; masks.forEach((x, i) => { if (x.score > masks[best].score) best = i; });
   if (masks.length === 3) best = masks[1].score >= 0.5 ? 1 : (masks[0].score >= masks[2].score - 0.1 ? 0 : 2);
   if (S.prefIdx != null) best = Math.min(S.prefIdx, masks.length - 1); // after Smaller/Larger, later taps keep that size
+  // Zoomed in on a detail: you're aiming at what's on screen, so step down while the piece is mostly off-screen.
+  let shrunk = false;
+  while (best > 0 && offFrac(masks[best].m) > 0.33) { best--; shrunk = true; }
   finishLast();
   const before = pushUndo();
   const under = before[pIdx], value = t.value;
   S.last = { kind: 'fill', before, masks, idx: best, value, under, protect: protectOn(), x: t.x, y: t.y };
   applyLast();
   const what = roleName(value);
-  status(under && under !== value ? `${what}: painted over ${roleName(under)}` : `Painted ${what}. − Smaller / + Larger to adjust`, 2200);
+  status((under && under !== value ? `${what}: painted over ${roleName(under)}.` : `Painted ${what}. − Smaller / + Larger to adjust.`)
+    + (shrunk ? ' Zoomed in, so it took the piece on screen (+ Larger for more).' : '') + (S.last.offscreen ? OFFSCREEN : ''), S.last.offscreen || shrunk ? 4000 : 2200);
   runQueue();
 }
 // Tap erase: choices from "removes least" to "removes most"; each is a mask of pixels to unpaint.
@@ -159,7 +163,8 @@ function finishErase(t, pIdx) {
   const cands = [];
   const add = (cut, score, refined, plainIdx) => {
     const clear = new Uint8Array(sz); let c = 0;
-    for (let i = 0; i < sz; i++) if (L[i] === under && cut(i)) { clear[i] = 1; c++; }
+    for (let i = 0; i < sz; i++) if (L[i] === under && cut(i)) clear[i] = 1;
+    localise(clear, S.orig.width, S.orig.height, pIdx); c = count1(clear);
     if (c && !cands.some(x => Math.abs(x.c - c) < 20)) cands.push({ clear, c, score, refined, plainIdx });
   };
   for (const r of t.refined) if (!r.m[pIdx]) add(i => C[i] && !r.m[i], r.score, true, -1); // keep only what the AI now says
@@ -173,7 +178,7 @@ function finishErase(t, pIdx) {
   const before = pushUndo();
   S.last = { kind: 'erase', before, cands, idx, under };
   applyLast();
-  status(`Removed ${roleName(under)} there. − Less / + More to adjust`, 2200);
+  status(`Removed ${roleName(under)} there. − Less / + More to adjust.` + (S.last.offscreen ? OFFSCREEN : ''), S.last.offscreen ? 4000 : 2200);
 }
 // Re-apply the latest tap (after Smaller / Larger) on top of the picture as it was before the tap.
 function applyLast() {
@@ -187,12 +192,80 @@ function applyLast() {
     // your finger but doesn't spill over neighbouring colours).
     for (let i = 0; i < sz; i++) if (m[i] && B[i] !== v && (!t.protect || !B[i] || B[i] === u)) { L[i] = v; changed[i] = 1; }
     for (const comp of strayBits(changed, w, h)) for (const i of comp) { L[i] = B[i]; changed[i] = 0; }
+    // what's left after skipping other colours may have split: keep the bit at the tap and what's next to it
+    const keep = changed.slice();
+    localise(keep, w, h, Math.floor(t.y * h) * w + Math.floor(t.x * w));
+    for (let i = 0; i < sz; i++) if (changed[i] && !keep[i]) { L[i] = B[i]; changed[i] = 0; }
   } else {
     const c = t.cands[t.idx].clear;
     for (let i = 0; i < sz; i++) if (c[i]) { L[i] = 0; changed[i] = 1; }
   }
   t.changed = changed;
+  t.offscreen = offscreen(changed);
   partsChanged();
+}
+// The share of a mask's pixels outside the picture area on screen (0 when the whole picture is visible).
+function offFrac(M) {
+  const v = S.view, w = S.orig.width, h = S.orig.height;
+  const vx0 = -v.x / v.s, vy0 = -v.y / v.s, vx1 = (cv.clientWidth - v.x) / v.s, vy1 = (cv.clientHeight - v.y) / v.s;
+  if (vx0 <= 0 && vy0 <= 0 && vx1 >= w && vy1 >= h) return 0;
+  let n = 0, out = 0;
+  for (let y = 0; y < h; y++) {
+    const inY = y >= vy0 && y < vy1, row = y * w;
+    for (let x = 0; x < w; x++) if (M[row + x]) { n++; if (!inY || x < vx0 || x >= vx1) out++; }
+  }
+  return n ? out / n : 0;
+}
+// Does the mask reach outside the part of the picture on screen? (Then a zoomed-in tap may have painted out of sight.)
+function offscreen(M) {
+  const v = S.view, w = S.orig.width, h = S.orig.height;
+  const vx0 = Math.max(0, -v.x / v.s), vy0 = Math.max(0, -v.y / v.s);
+  const vx1 = Math.min(w, (cv.clientWidth - v.x) / v.s), vy1 = Math.min(h, (cv.clientHeight - v.y) / v.s);
+  if (vx0 <= 0 && vy0 <= 0 && vx1 >= w && vy1 >= h) return false;
+  for (let y = 0; y < h; y++) {
+    const inY = y >= vy0 && y < vy1, row = y * w;
+    for (let x = 0; x < w; x++) if (M[row + x] && (!inY || x < vx0 || x >= vx1)) return true;
+  }
+  return false;
+}
+const OFFSCREEN = ' Some of it is off-screen: zoom out to check.';
+const count1 = (M) => { let c = 0; for (let i = 0; i < M.length; i++) c += M[i]; return c; };
+// Keep only the piece at the tap (pixel p) and pieces within a small gap of it: the AI's outline sometimes includes a
+// separate region far away (an arm, a bit of sash). A part split by a strap or a crevice stays whole.
+function localise(M, w, h, p) {
+  if (S.noLocalise) return; // tests only
+  const comps = components(M, w, h);
+  if (comps.length < 2) return;
+  const px = p % w, py = (p / w) | 0, own = new Int32Array(M.length).fill(-1);
+  comps.forEach((c, k) => { for (const i of c) own[i] = k; });
+  let main = own[p];
+  if (main < 0) { // tap just outside the mask: the nearest piece
+    let bd = Infinity;
+    comps.forEach((c, k) => { for (const i of c) { const d = (i % w - px) ** 2 + ((i / w | 0) - py) ** 2; if (d < bd) { bd = d; main = k; } } });
+  }
+  const gap = Math.max(4, Math.round(0.012 * Math.max(w, h)));
+  const keep = new Uint8Array(comps.length); keep[main] = 1;
+  // grow the kept set: a piece within `gap` pixels (chamfer distance) of a kept piece is kept too
+  for (let round = 0; round < 4; round++) {
+    const D = new Float32Array(M.length).fill(1e9);
+    for (let i = 0; i < M.length; i++) if (own[i] >= 0 && keep[own[i]]) D[i] = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x; let d = D[i];
+      if (x > 0) d = Math.min(d, D[i - 1] + 1);
+      if (y > 0) { d = Math.min(d, D[i - w] + 1); if (x > 0) d = Math.min(d, D[i - w - 1] + 1.414); if (x < w - 1) d = Math.min(d, D[i - w + 1] + 1.414); }
+      D[i] = d;
+    }
+    for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) {
+      const i = y * w + x; let d = D[i];
+      if (x < w - 1) d = Math.min(d, D[i + 1] + 1);
+      if (y < h - 1) { d = Math.min(d, D[i + w] + 1); if (x < w - 1) d = Math.min(d, D[i + w + 1] + 1.414); if (x > 0) d = Math.min(d, D[i + w - 1] + 1.414); }
+      D[i] = d;
+    }
+    let grew = false;
+    comps.forEach((c, k) => { if (!keep[k] && c.some(i => D[i] <= gap)) { keep[k] = 1; grew = true; } });
+    if (!grew) break;
+  }
+  comps.forEach((c, k) => { if (!keep[k]) for (const i of c) M[i] = 0; });
 }
 // The latest tap is final once something else happens: keep only its chosen piece for later tap erases.
 function finishLast() {
@@ -210,6 +283,7 @@ function stepLast(d) {
   const i = t.idx + d; if (i < 0 || i >= n) return;
   t.idx = i; if (t.kind === 'fill') S.prefIdx = i;
   applyLast();
+  if (t.offscreen) status(OFFSCREEN.trim(), 3000);
 }
 
 // Remove small specks from a mask and fill small holes (SAM's masks can be speckled). Returns the new pixel count.
@@ -1135,4 +1209,4 @@ async function start() {
   }
 }
 start();
-window.MP = { S, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme };
+window.MP = { S, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme };

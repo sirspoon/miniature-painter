@@ -48,6 +48,12 @@
   speck of another colour did nothing visible. Eraser drags now ignore both tick boxes (rub out whatever is under them).
 - v1.0 (2026-12-03): tapping the chosen tool again chooses nothing (tool 'none'): one finger pans, taps just say so.
   The owner asked for it as an alternative to two-finger moving.
+- v1.1 (2026-12-03): the owner, zoomed in on the face mask, tapped a few times and later found an arm and some sash
+  painted. Taps now stay local: (1) `localise` keeps only the piece at the tap plus pieces within ~1.2% of the photo's
+  size of it (dropping far-off separate bits of SAM's mask, and of what's left after Keep other colours skips colours);
+  (2) zoomed in, a tap steps down to a smaller piece while the chosen one is over a third off-screen (a sticky
+  + Larger made zoomed taps take the whole figure, and with Keep other colours that painted the leftover unpainted
+  bits anywhere); (3) the message warns when anything painted is off-screen.
 
 ## Ideas / to do (owner's wishes)
 - **Select similar** (tap one boot → other suggested) and auto-grouping by material.
@@ -62,6 +68,7 @@
 ## Decisions
 - v0.8: paint directly, no selection step; what you see is what's saved. Keep it that way (the owner found the
   select-then-assign flow confusing).
+- Taps stay local (v1.1): never paint separate far-off pieces; zoomed in, prefer the piece on screen.
 - Snapping brush: crevices = darkest 3% of the figure in prep.D (no fixed floor above 1), fragments < ~6e-5 of the
   photo dropped, thickened 1 px. The Eraser drag ignores Snap and Keep other colours (the owner needs it to always work; ↶ undoes slips). A stroke grows only from its
   own pixels (no restart mid-stroke, that leaked across lines); the first dab takes the patch under the centre if

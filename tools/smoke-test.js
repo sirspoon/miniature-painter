@@ -5,7 +5,8 @@
 // Env: CROP='[x0,y0,x1,y1]' (fractions), FILLS='[[x,y,"Role"],...]' (fractions of the cropped photo),
 //      CUT='[x,y,x2,y2]': a fill tap at x,y whose piece covers x2,y2, which a tap erase should then remove,
 //      EDGE='[x,y,dx,dy]': a brush stroke from x,y moving by dx,dy (fractions) that should stop at a crevice,
-//      INPART='[x,y,dx,dy]': one inside a single part, which snapping should hardly limit.
+//      INPART='[x,y,dx,dy]': one inside a single part, which snapping should hardly limit,
+//      ZOOM='[x,y]': a small part to zoom in on and tap (should not take the whole figure).
 const { chromium, devices } = require('playwright');
 const path = require('path');
 const fs = require('fs');
@@ -164,6 +165,34 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
       await page.check('#snap'); await page.check('#protect');
       ok(sn >= fr * 0.8, `a snapped stroke inside one part isn't boxed in (${sn} vs ${fr} px unsnapped)`);
     }
+  }
+
+  // 7b. Taps stay local: a far-off separate piece of the AI's outline is dropped, and zoomed in (even after
+  //     + Larger) a tap takes the piece on screen rather than the whole figure. ZOOM='[x,y]': a small part to zoom on.
+  ok(await page.evaluate(() => {
+    const w = 200, h = 200, M = new Uint8Array(w * h), at = (x0, y0, x1, y1) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) M[y * w + x] = 1; };
+    at(10, 10, 50, 50); at(53, 10, 80, 50); at(150, 150, 190, 190); // tapped piece, a piece 3 px away (the gap here is 4), a far piece
+    MP.localise(M, w, h, 30 * w + 30);
+    return M[30 * w + 30] && M[30 * w + 60] && !M[170 * w + 170];
+  }), 'a tap keeps its own piece and pieces next to it, and drops a far-off separate piece');
+  if (process.env.ZOOM) {
+    const [zx, zy] = JSON.parse(process.env.ZOOM);
+    await tool('fill');
+    const n = await page.evaluate(async ([zx, zy]) => {
+      const S = MP.S, w = S.orig.width, h = S.orig.height, cv = document.getElementById('view');
+      const s = S.view.s * 6; S.view = { s, x: cv.clientWidth / 2 - zx * w * s, y: cv.clientHeight / 2 - zy * h * s }; MP.draw();
+      MP.finishLast(); S.prefIdx = 2; // as if + Larger had been pressed on an earlier tap
+      const before = S.mini.labels.slice();
+      MP.onTap(Math.floor(zx * w), Math.floor(zy * h));
+      while (S.decoding || S.tapQueue.length) await new Promise(r => setTimeout(r, 30));
+      let n = 0; S.mini.labels.forEach((v, i) => { if (v !== before[i]) n++; });
+      return [n, w * h];
+    }, [zx, zy]);
+    ok(n[0] > 0 && n[0] < n[1] * 0.05, `zoomed in, a tap after + Larger paints the piece on screen, not the figure (${n[0]} px)`);
+    await page.click('#last-undo');
+    await page.evaluate(() => { MP.S.prefIdx = null; });
+    await page.evaluate(() => document.querySelector('#btn-menu').click());
+    await page.click('text=Fit to screen');
   }
 
   // 8. Tapping the chosen tool again chooses nothing: one finger then moves the picture, taps paint nothing

@@ -275,6 +275,28 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     });
     ok(r.part && r.inPart >= 0.99 * r.partFree && r.outside === 0, `tapping a guessed part paints that part and nothing else (specks aside) (${r.inPart}/${r.partFree} px, ${r.outside} outside)`);
     await page.click('#last-undo');
+    // ✂ Split breaks the biggest part up (or says it can't); 🔗 Join puts two parts together; ↶ undoes
+    const nParts = () => page.evaluate(() => { const s = new Set(MP.S.mini.parts); s.delete(0); return s.size; });
+    const big = () => page.evaluate(() => { const S = MP.S, P = S.mini.parts, w = S.orig.width, cnt = new Map(); for (const v of P) if (v) cnt.set(v, (cnt.get(v) || 0) + 1);
+      const ids = [...cnt.entries()].sort((a, b) => b[1] - a[1]).map(e => e[0]);
+      const inside = (id) => { for (let i = w; i < P.length - w; i++) if (P[i] === id && P[i - 1] === id && P[i + 1] === id && P[i - w] === id && P[i + w] === id) return [i % w, Math.floor(i / w)]; };
+      return [inside(ids[0]), inside(ids[1])]; });
+    const ptap = (p) => page.evaluate(async (p) => { const S = MP.S; MP.onTap(p[0], p[1]); await new Promise(r => setTimeout(r, 50)); while (S.decoding || S.tapQueue.length) await new Promise(r => setTimeout(r, 30)); }, p);
+    await page.click('#pm-split');
+    ok(await page.evaluate(() => MP.S.partMode === 'split' && MP.S.tool === 'none'), '✂ Split mode: taps act on parts');
+    const n0 = await nParts(), [p1] = await big();
+    await ptap(p1);
+    const n1 = await nParts();
+    ok(n1 > n0 || /no smaller parts/.test(await page.textContent('#status')), `splitting a part gives more parts, or says it can't (${n0} -> ${n1})`);
+    await page.click('#pm-join');
+    const [q1, q2] = await big();
+    await ptap(q1); await ptap(q2);
+    const n2 = await nParts();
+    ok(n2 === n1 - 1, `🔗 Join puts two parts together (${n1} -> ${n2})`);
+    await page.click('#btn-undo');
+    ok(await nParts() === n1, 'undo splits them again');
+    await page.click('#pm-join');
+    ok(await page.evaluate(() => !MP.S.partMode && MP.S.tool === 'fill'), 'leaving Join goes back to Tap fill');
     await page.uncheck('#show-parts');
   }
 

@@ -22,7 +22,8 @@ shading. Every area with the same colour takes the same paint.
    any of it is off-screen. Tapping something that already has a colour repaints it.
    **✨ Parts** (optional) lets the AI guess all the parts at once: it tints each part it finds and paints the base
    (the wide parts at the bottom) with the Base colour. A tap on a tinted part then paints exactly that part (− Smaller
-   / + Larger still work). **Show parts** toggles the tints.
+   / + Larger still work). **✂ Split** then a tap on a part asks the AI to break it into smaller parts; **🔗 Join**
+   then a tap on a part and taps on others joins them to it (↶ undoes either). **Show parts** toggles the tints.
 4. **🖌 Brush** paints with the chosen colour; **⌫ Eraser**: tap a painted bit to remove that piece (− Less / + More),
    or drag to rub out. Pinch to zoom for detail; **↶** undoes. Tap the chosen tool again to choose nothing: then
    one finger moves the picture.

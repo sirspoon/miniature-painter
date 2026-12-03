@@ -75,6 +75,13 @@
   bottom → painted Base. Saved as `mini.parts` (cropped with the photo, in backups). A tap on a part puts the part
   among the sizes as the default (replacing a SAM size within 15%); part taps don't change `prefShift`. On the owner's
   test photo: 22 parts, 45 decodes, ~9 s. Scratch tools: tools/out/parts.js (renders the map), parts2.js.
+- v1.4 (2026-12-03): the owner asked to break a part down further and to join parts. A "Parts: ✂ Split / 🔗 Join"
+  row shows while parts are shown; a mode sets the tool to 'none' (one finger pans) and taps act on parts
+  (`partTap`), tapping the mode again returns to the earlier tool. Split = the worker's guess with ~40 points inside
+  the part and looser limits (score/stability ≥ 0.6, cover ≤ 1%), cut to the part, then `cleanParts` with a minimum
+  of 3% of the part; pixels in no piece form their own areas; "no smaller parts" if only one area. Join: the first
+  part tapped (striped orange) absorbs the others. Undo snapshots now include `parts`. On the test mini: chest -> 6,
+  trousers -> 4, greave -> 5 in 2-6 s each.
 
 ## Ideas / to do (owner's wishes)
 - **Name the guessed parts** (level 2 of ✨ Parts): try an in-browser recognition model (CLIP-like, ~100-150 MB) on

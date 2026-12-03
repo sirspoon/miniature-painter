@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab, autoColours } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '1.3';
+export const VERSION = '1.4';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -22,7 +22,7 @@ const S = {
   last: null,          // the latest tap fill / tap erase, for Smaller / Larger: {kind, before, masks|cands, idx, ...}
   taps: [],            // earlier tap fills (their AI piece), used to cut bits out of them with the Eraser
   tapQueue: [], decoding: false, stroke: null, prefShift: 0,
-  partsSeq: 0, showParts: false, // Guess parts: mini.parts holds a part id per pixel (0 = none)
+  partsSeq: 0, showParts: false, partMode: null, joinSel: 0, toolBefore: null, // Guess parts: mini.parts holds a part id per pixel (0 = none)
   crop: null, undo: [], paints: [], schemes: [],
   sam: { worker: null, ready: false, failed: false, embedded: false, token: 0, reqId: 0 },
 };
@@ -74,7 +74,7 @@ function samWorker() {
     } else if (m.type === 'parts') {
       if (m.token !== S.sam.token) return;
       S.decoding = false;
-      if (S.tapQueue[0]?.kind === 'parts' && S.tapQueue[0].id === m.id) { S.tapQueue.shift(); onParts(m); }
+      if (S.tapQueue[0]?.kind === 'parts' && S.tapQueue[0].id === m.id) { const q = S.tapQueue.shift(); if (q.split) onSplit(m, q.split); else onParts(m); }
       runQueue();
     } else if (m.type === 'note') {
       status(m.message, 3000);
@@ -112,8 +112,9 @@ function runQueue() {
   const t = S.tapQueue[0];
   if (t.kind === 'parts') {
     t.started = true; S.decoding = true;
-    samWorker().postMessage({ type: 'parts', id: t.id, token: S.sam.token, points: partPoints(), snap: false });
-    status('Finding parts… (you can carry on; taps wait until it is done)');
+    const opts = t.split ? { minScore: 0.6, minStab: 0.6, coverFrac: 0.01 } : {};
+    samWorker().postMessage({ type: 'parts', id: t.id, token: S.sam.token, points: partPoints(t.split), opts, snap: false });
+    status(t.split ? 'Looking for smaller parts in that part…' : 'Finding parts… (you can carry on; taps wait until it is done)');
     return;
   }
   if (t.kind === 'more' && S.last !== t.target) { S.tapQueue.shift(); updateLastBar(); runQueue(); return; } // outdated
@@ -608,7 +609,7 @@ function endStroke() {
 // ---------- undo ----------
 function pushUndo() {
   const m = S.mini, labels = m.labels.slice();
-  S.undo.push({ labels, roles: clone(m.roles), paint: clone(m.paint) });
+  S.undo.push({ labels, roles: clone(m.roles), paint: clone(m.paint), parts: m.parts ? m.parts.slice() : null });
   if (S.undo.length > 15) S.undo.shift();
   updateUndo();
   return labels;
@@ -622,6 +623,7 @@ function doUndo() {
   S.last = null;
   S.taps = S.taps.filter(q => q.undoLen <= S.undo.length);
   S.mini.labels = u.labels; S.mini.roles = u.roles; S.mini.paint = u.paint;
+  if ('parts' in u) { S.mini.parts = u.parts; S.joinSel = 0; if (!u.parts) setPartMode(null); updatePartsBar(); }
   S.active = Math.min(S.active, S.mini.roles.length - 1);
   partsChanged(); updateUndo();
 }
@@ -658,17 +660,18 @@ function updateOverlay() {
   const { width: w, height: h } = S.orig, ctx = S.ovCv.getContext('2d');
   const img = ctx.createImageData(w, h), d = img.data, L = S.mini.labels;
   S.ovOn = false;
-  $('show-parts').parentElement.classList.toggle('hidden', !S.mini.parts);
+  $('show-parts').parentElement.classList.toggle('hidden', !S.mini.parts); updatePartsBar();
   const P = S.showParts && S.mini.parts && S.mini.parts.length === L.length ? S.mini.parts : null;
   if (P) { // guessed parts: a tint each on what's still unpainted, and a light line between parts
     S.ovOn = true;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x, id = P[i]; if (L[i]) continue;
+      const i = y * w + x, id = P[i]; if (L[i] && !S.partMode) continue;
       const p = i * 4;
       if ((x < w - 1 && P[i + 1] !== id) || (y < h - 1 && P[i + w] !== id) || (x > 0 && P[i - 1] !== id) || (y > 0 && P[i - w] !== id)) {
         d[p] = d[p + 1] = d[p + 2] = 255; d[p + 3] = 150; continue;
       }
       if (!id) continue;
+      if (id === S.joinSel) { const s = ((x + y) >> 2) & 1; d[p] = 255; d[p + 1] = 190; d[p + 2] = 40; d[p + 3] = s ? 190 : 110; continue; }
       const c = PART_COLS[id % PART_COLS.length]; d[p] = c[0]; d[p + 1] = c[1]; d[p + 2] = c[2]; d[p + 3] = 75;
     }
   }
@@ -703,8 +706,17 @@ const PART_COLS = Array.from({ length: 24 }, (_, k) => { // well-spread hues
   const hh = (k * 137.508) % 360, f = (n) => { const q = (n + hh / 30) % 12; return Math.round(255 * (0.6 - 0.35 * Math.max(-1, Math.min(q - 3, 9 - q, 1)))); };
   return [f(0), f(8), f(4)];
 });
-function partPoints() { // a grid over the photo (24 across the longer side), skipping the dark background
-  const w = S.orig.width, h = S.orig.height, L = S.prep.L, step = Math.max(w, h) / 24, pts = [];
+function partPoints(pid) {
+  const w = S.orig.width, h = S.orig.height, L = S.prep.L, pts = [];
+  if (pid) { // splitting a part: about 40 points spread over it
+    const P = S.mini.parts; let c = 0, x0 = w, y0 = h, x1 = 0, y1 = 0;
+    for (let i = 0; i < P.length; i++) if (P[i] === pid) { c++; const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const step = Math.max(3, Math.sqrt(c / 40));
+    for (let y = y0 + step / 2; y <= y1; y += step) for (let x = x0 + step / 2; x <= x1; x += step)
+      if (P[Math.floor(y) * w + Math.floor(x)] === pid) pts.push({ x: x / w, y: y / h });
+    return pts;
+  }
+  const step = Math.max(w, h) / 24; // the whole photo: 24 across the longer side, skipping the dark background
   for (let y = step / 2; y < h; y += step) for (let x = step / 2; x < w; x += step)
     if (L[Math.floor(y) * w + Math.floor(x)] > 18) pts.push({ x: x / w, y: y / h });
   return pts;
@@ -720,8 +732,8 @@ function guessParts() {
 }
 // The worker's map (pieces painted biggest first) becomes parts: each connected area is a part, scraps under
 // ~0.1% of the photo join the part next to them (or stay unassigned).
-export function cleanParts(L16, w, h) {
-  const n = L16.length, minPx = Math.max(40, Math.round(n * 0.001)), seen = new Uint8Array(n), stack = [], comps = [];
+export function cleanParts(L16, w, h, minPx = Math.max(40, Math.round(L16.length * 0.001))) {
+  const n = L16.length, seen = new Uint8Array(n), stack = [], comps = [];
   for (let s0 = 0; s0 < n; s0++) {
     const id = L16[s0]; if (!id || seen[s0]) continue;
     const comp = [s0]; seen[s0] = 1; stack.push(s0);
@@ -762,11 +774,11 @@ function onParts(m) {
   if (m.labels.length !== w * h) return;
   const { parts, n } = cleanParts(m.labels, w, h);
   if (!n) { status('No parts found. Tap parts one by one instead.', 3000); return; }
-  S.mini.parts = parts; S.showParts = true; $('show-parts').checked = true;
+  pushUndo();
+  S.mini.parts = parts; S.showParts = true; $('show-parts').checked = true; S.joinSel = 0;
   let msg = `Found ${n} parts. Tap a part to paint all of it with the chosen colour.`;
   const bi = S.mini.roles.indexOf('Base'), base = findBase(parts, n, w, h);
   if (bi >= 0 && base.length) {
-    pushUndo();
     const L = S.mini.labels, set = new Uint8Array(n + 1); for (const id of base) set[id] = 1;
     for (let i = 0; i < L.length; i++) if (set[parts[i]] && !L[i]) L[i] = bi + 1;
     msg = `Found ${n} parts and painted the base. Tap a part to paint all of it with the chosen colour.`;
@@ -785,8 +797,53 @@ function addGuessedPart(masks, pIdx) {
   if (j >= 0) masks[j] = part; else { masks.push(part); masks.sort((a, b) => a.c - b.c); }
   return masks.indexOf(part);
 }
-$('btn-parts').onclick = guessParts;
-$('show-parts').onchange = (e) => { S.showParts = e.target.checked; updateOverlay(); draw(); };
+// Split: the guess again, inside one part only, with finer points and less strict pieces. The part's area is then
+// divided into the connected areas found (each at least 3% of the part); "can't" if only one comes out.
+function onSplit(m, pid) {
+  const w = S.orig.width, h = S.orig.height, P = S.mini.parts;
+  if (!P || m.labels.length !== w * h) return;
+  const L16 = new Uint16Array(P.length); let c = 0;
+  for (let i = 0; i < P.length; i++) if (P[i] === pid) { c++; L16[i] = m.labels[i] || 65535; } // 65535: in no piece
+  const { parts: sub, n } = cleanParts(L16, w, h, Math.max(20, Math.round(c * 0.03)));
+  if (n < 2) { status('The AI finds no smaller parts in that one. Use the Brush or Eraser to paint within it.', 3500); return; }
+  let max = 0; for (let i = 0; i < P.length; i++) if (P[i] > max) max = P[i];
+  if (max + n - 1 > 255) { status('Too many parts to split further.', 2500); return; }
+  pushUndo();
+  for (let i = 0; i < P.length; i++) if (P[i] === pid && sub[i] > 1) P[i] = max + sub[i] - 1;
+  partsChanged(); status(`Split into ${n} parts. Tap another part to split it, or ✂ again to stop.`, 3500);
+}
+// Split / Join modes: taps act on the parts instead of painting (one finger still moves the picture).
+function setPartMode(mode) {
+  if (mode && !S.partMode) S.toolBefore = S.tool;
+  S.partMode = mode; S.joinSel = 0;
+  if (mode) { if (S.tool !== 'none') setTool('none'); }
+  else if (S.toolBefore) { const t = S.toolBefore; S.toolBefore = null; setTool(t); }
+  updatePartsBar(); updateHint(); updateOverlay(); draw();
+}
+function updatePartsBar() {
+  const on = !!(S.mini && S.mini.parts && S.showParts);
+  $('parts-bar').classList.toggle('hidden', !on);
+  if (!on && S.partMode) { S.partMode = null; S.joinSel = 0; }
+  $('pm-split').classList.toggle('on', S.partMode === 'split');
+  $('pm-join').classList.toggle('on', S.partMode === 'join');
+}
+function partTap(i) {
+  const P = S.mini.parts, pid = P ? P[i] : 0;
+  if (!pid) { status('Tap a tinted part.', 1500); return; }
+  if (S.partMode === 'split') {
+    if (S.tapQueue.some(q => q.kind === 'parts')) { status('Still looking…', 1200); return; }
+    S.tapQueue.push({ kind: 'parts', id: ++S.partsSeq, split: pid }); runQueue(); return;
+  }
+  // join: the first part tapped is kept; each part tapped after it joins it
+  if (!S.joinSel || S.joinSel === pid) { S.joinSel = S.joinSel === pid ? 0 : pid; status(S.joinSel ? 'Now tap the parts to join to it.' : 'Nothing chosen.', 2000); updateOverlay(); draw(); return; }
+  pushUndo();
+  for (let k = 0; k < P.length; k++) if (P[k] === pid) P[k] = S.joinSel;
+  partsChanged(); status('Joined. Tap more parts to add them, or 🔗 again to stop.', 2500);
+}
+$('btn-parts').onclick = () => { setPartMode(null); guessParts(); };
+$('show-parts').onchange = (e) => { S.showParts = e.target.checked; updatePartsBar(); updateHint(); updateOverlay(); draw(); };
+$('pm-split').onclick = () => setPartMode(S.partMode === 'split' ? null : 'split');
+$('pm-join').onclick = () => setPartMode(S.partMode === 'join' ? null : 'join');
 
 // ---------- view / drawing ----------
 const cv = $('view');
@@ -912,6 +969,7 @@ cv.addEventListener('wheel', (e) => { e.preventDefault(); const [x, y] = localXY
 
 function onTap(ix, iy) {
   const w = S.orig.width, h = S.orig.height, x = (ix + 0.5) / w, y = (iy + 0.5) / h;
+  if (S.partMode) { partTap(iy * w + ix); return; }
   if (S.tool === 'erase') {
     if (!S.mini.labels[iy * w + ix] && !S.tapQueue.length) { status('Nothing painted there. Drag to rub out, or tap a painted bit.', 2200); return; }
     S.tapQueue = S.tapQueue.filter(q => q.kind !== 'more' || q.started);
@@ -937,6 +995,7 @@ const HINTS = {
 };
 const activeName = () => S.mini && S.mini.roles[S.active] || '';
 function setTool(t) {
+  if (S.partMode && t !== 'none') { S.partMode = null; S.joinSel = 0; S.toolBefore = null; updatePartsBar(); updateOverlay(); draw(); }
   if (t !== S.tool) finishLast();
   S.tool = t;
   document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
@@ -948,7 +1007,11 @@ function setTool(t) {
   cv.style.cursor = t === 'none' ? 'grab' : '';
   updateHint();
 }
-function updateHint() { $('hint').innerHTML = (HINTS[S.tool] || (() => ''))(); }
+function updateHint() {
+  $('hint').innerHTML = S.partMode === 'split' ? 'Tap a part to break it into smaller parts (the AI takes a few seconds). Tap ✂ Split again to stop.'
+    : S.partMode === 'join' ? 'Tap a part, then the parts to join to it. Tap 🔗 Join again to stop.'
+    : (HINTS[S.tool] || (() => ''))();
+}
 function updateLastBar() {
   const t = S.last;
   $('last-bar').classList.toggle('hidden', !t);
@@ -1269,7 +1332,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p><b>1. Import</b> a photo. Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
     <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Tap the chosen colour again to change its paint: colour, shading, wash, edge highlight, metallic. Its shade, wash and highlight colours start on auto (worked out from the base colour); tap Shade, Wash or Highlight there to choose your own.</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
-    <p><b>✨ Parts</b> (optional): the AI looks over the whole miniature for a few seconds and tints each part it finds; the base is painted straight away. Then a tap on a tinted part paints all of it. <b>Show parts</b> hides or shows the tints.</p>
+    <p><b>✨ Parts</b> (optional): the AI looks over the whole miniature for a few seconds and tints each part it finds; the base is painted straight away. Then a tap on a tinted part paints all of it. <b>✂ Split</b>: tap a part to break it into smaller parts. <b>🔗 Join</b>: tap a part, then the parts to add to it. <b>Show parts</b> hides or shows the tints.</p>
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
     <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>
     <p><b>Snap to edges</b> keeps taps and Brush strokes inside the sculpt's lines (crevices, rims). <b>Keep other colours</b> stops taps and Brush strokes spreading over colours already there (only the colour you start on is replaced). Untick either for free painting. The Eraser always rubs out exactly what's under it.</p>
@@ -1393,7 +1456,7 @@ async function openMini(id) {
   migrate(m);
   S.mini = m; S.undo = []; $('btn-undo').disabled = true;
   S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; S.prefShift = 0; S.active = 0;
-  S.showParts = !!m.parts; $('show-parts').checked = S.showParts;
+  S.showParts = !!m.parts; $('show-parts').checked = S.showParts; S.partMode = null; S.joinSel = 0; S.toolBefore = null;
   localStorage.setItem('mp-last', id);
   $('mini-name').textContent = m.name;
   const bmp = await createImageBitmap(m.photo);

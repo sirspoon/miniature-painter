@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab, autoColours } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '2.3';
+export const VERSION = '2.4';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -132,6 +132,7 @@ function runQueue() {
   if (t.kind === 'more' && S.last !== t.target) { S.tapQueue.shift(); updateLastBar(); runQueue(); return; } // outdated
   t.started = true;
   let points = t.pts ? t.pts.map(q => ({ x: q.x, y: q.y, label: 1 })) : [{ x: t.x, y: t.y, label: 1 }]; // a scribble: points along it
+  if (t.scribPlain) points = points.concat(t.fence); // a scribble's second question: fenced in
   if (t.stage === 'refined') points = [...t.rel.map(q => ({ x: q.x, y: q.y, label: 1 })), { x: t.x, y: t.y, label: 0 }];
   if (t.kind === 'more') for (let a = 0; a < 8; a++) // a ring of "not here" points fences the AI in: a smaller piece
     points.push({ x: t.x + t.r / S.orig.width * Math.cos(a * Math.PI / 4), y: t.y + t.r / S.orig.height * Math.sin(a * Math.PI / 4), label: 0 });
@@ -148,6 +149,8 @@ function onMasks(data, scores, n, info) {
   const pIdx = Math.floor(t.y * h) * w + Math.floor(t.x * w);
   for (const x of masks) { despeckle(x.m, w, h); if (t.samples) keepTouched(x.m, w, h, t.samples); else if (t.stage !== 'refined') localise(x.m, w, h, pIdx); x.c = count1(x.m); }
   if (t.kind === 'more') { S.tapQueue.shift(); addSizes(t.target, masks.filter(x => x.c >= 15 && x.m[pIdx])); runQueue(); return; }
+  if (t.samples && t.fence && t.fence.length && !t.scribPlain) { t.scribPlain = masks; runQueue(); return; } // now the fenced question
+  if (t.scribPlain) masks = scribbleSizes(t.scribPlain.concat(masks), t, w, h);
   masks = gradeSizes(masks.filter(x => x.c > 0), pIdx, t.stage !== 'refined' && !t.samples); // smallest first
 
   if (t.kind === 'erase') {
@@ -181,7 +184,7 @@ function onMasks(data, scores, n, info) {
   // Zoomed in on a detail: you're aiming at what's on screen, so step down while the piece is mostly off-screen.
   let shrunk = false;
   if (partIdx >= 0) best = partIdx;
-  else if (t.samples) best = scribbleSize(masks, t.samples);
+  else if (t.samples) best = scribbleSize(masks, t.samples, t.reachA);
   else while (best > 0 && offFrac(masks[best].m) > 0.33) { best--; shrunk = true; }
   finishLast();
   let before = pushUndo();
@@ -190,7 +193,7 @@ function onMasks(data, scores, n, info) {
   S.last = { kind: 'fill', layer: t.layer, before, masks, idx: best, defIdx: partIdx >= 0 || t.samples ? best : defIdx, part: partIdx >= 0 || !!t.samples, value, under, protect: t.layer === 'parts' ? false : protectOn(), x: t.x, y: t.y, scribble: !!t.samples, noSmaller: !!t.samples };
   applyLast();
   if (!t.samples) queueMoreSizes(S.last, origs);
-  if (t.layer === 'parts') { S.selPart = value; status((t.samples ? 'New part from your scribble.' : 'New part.') + ' − Smaller / + Larger to adjust.' + (S.last.offscreen ? OFFSCREEN : ''), 2200); runQueue(); return; }
+  if (t.layer === 'parts') { S.selPart = value; status((t.samples ? (masks[best].clip ? 'New part, kept to your scribble (+ Larger for the AI\'s whole piece).' : 'New part from your scribble.') : 'New part.') + ' − Smaller / + Larger to adjust.' + (S.last.offscreen ? OFFSCREEN : ''), 2200); runQueue(); return; }
   const what = roleName(value);
   status((under && under !== value ? `${what}: painted over ${roleName(under)}.` : `Painted ${what}. − Smaller / + Larger to adjust.`)
     + (shrunk ? ' Zoomed in, so it took the piece on screen (+ Larger for more).' : '') + (S.last.offscreen ? OFFSCREEN : ''), S.last.offscreen || shrunk ? 4000 : 2200);
@@ -268,8 +271,24 @@ function finishScribble(path) {
   const id = newPartId(); if (!id) { status('Too many parts: join or remove some first.', 2500); return; }
   const N = Math.min(10, samples.length), pts = [];
   for (let k = 0; k < N; k++) { const i = samples[Math.round(k * (samples.length - 1) / Math.max(1, N - 1))]; pts.push({ x: (i % w + 0.5) / w, y: (Math.floor(i / w) + 0.5) / h }); }
+  // How far the scribble reaches: about a fingertip (14 screen px) either side of the line, in photo pixels. A second
+  // question to the AI puts "not here" points just beyond that, all round the scribble, for pieces that stay inside it.
+  const R = Math.max(3, 14 / S.view.s), D = R + Math.max(3, 12 / S.view.s), negs = [];
+  const xy = samples.map(i => [i % w, Math.floor(i / w)]), step = Math.max(1, Math.round(R / 2));
+  const far = (x, y) => { for (let k = 0; k < xy.length; k += step) if (Math.hypot(xy[k][0] - x, xy[k][1] - y) < 0.9 * D) return false; return x >= 0 && y >= 0 && x < w && y < h; };
+  const sp = Math.max(1, Math.round(D / 2)); // a sample every ~D along the line: the points either side of it
+  for (let k = 0; k < xy.length; k += sp) {
+    const a = xy[Math.max(0, k - sp)], b = xy[Math.min(xy.length - 1, k + sp)], [x, y] = xy[k];
+    let dx = b[0] - a[0], dy = b[1] - a[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    for (const sg of [1, -1]) { const nx = x - dy * D * sg, ny = y + dx * D * sg; if (far(nx, ny)) negs.push([nx, ny]); }
+    if (k === 0 || k + sp >= xy.length) for (const [ex, ey] of k === 0 ? [[x - dx * D, y - dy * D]] : [[x + dx * D, y + dy * D]]) if (far(ex, ey)) negs.push([ex, ey]);
+  }
+  const ends = xy[xy.length - 1], [lx, ly] = ends, a2 = xy[Math.max(0, xy.length - 1 - sp)];
+  { let dx = lx - a2[0], dy = ly - a2[1]; const l = Math.hypot(dx, dy) || 1; if (far(lx + dx / l * D, ly + dy / l * D)) negs.push([lx + dx / l * D, ly + dy / l * D]); }
+  const NN = Math.min(16, negs.length), fence = [];
+  for (let k = 0; k < NN; k++) { const [x, y] = negs[Math.round(k * (negs.length - 1) / Math.max(1, NN - 1))]; fence.push({ x: (x + 0.5) / w, y: (y + 0.5) / h, label: 0 }); }
   S.tapQueue = S.tapQueue.filter(q => q.kind !== 'more' || q.started);
-  S.tapQueue.push({ kind: 'fill', layer: 'parts', x: pts[0].x, y: pts[0].y, pts, samples, value: id });
+  S.tapQueue.push({ kind: 'fill', layer: 'parts', x: pts[0].x, y: pts[0].y, pts, samples, R, fence, value: id });
   runQueue();
 }
 // keep only the pieces of a mask that the scribble touches
@@ -279,14 +298,56 @@ function keepTouched(M, w, h, samples) {
   const hit = new Uint8Array(comps.length); for (const i of samples) if (lab[i] >= 0) hit[lab[i]] = 1;
   comps.forEach((c, k) => { if (!hit[k]) for (const i of c) M[i] = 0; });
 }
-function scribbleSize(masks, samples) {
-  let bi = -1, bc = -1;
-  for (let k = 0; k < masks.length; k++) {
-    let c = 0; for (const i of samples) c += masks[k].m[i]; const f = c / samples.length;
-    if (f >= 0.85) return k; // smallest first: the first one covering most of the scribble
-    if (f > bc) { bc = f; bi = k; }
-  }
-  return Math.max(0, bi);
+// The size first shown for a scribble: the smallest of the AI's pieces that covers most of it (85%) and isn't much
+// bigger than what was scribbled over (3x the area within a fingertip of the line); if none is, the smallest piece
+// cut to the scribble's reach that covers most of it (zoomed in on a thin trim, the AI's pieces are often far too big).
+function scribbleSize(masks, samples, reachA) {
+  const cover = (k) => { let c = 0; for (const i of samples) c += masks[k].m[i]; return c / samples.length; };
+  let first = -1, bi = -1, bc = -1;
+  for (let k = 0; k < masks.length; k++) { if (masks[k].clip) continue;
+    const f = cover(k);
+    if (f >= 0.85) { if (first < 0) first = k; if (!reachA || masks[k].c <= 3 * reachA) return k; }
+    else if (f > bc) { bc = f; bi = k; } }
+  let cut = -1, cf = -1;
+  for (let k = 0; k < masks.length; k++) { if (!masks[k].clip) continue;
+    const f = cover(k); if (f >= 0.85) { cut = k; break; } if (f > cf) { cf = f; cut = k; } }
+  if (cut >= 0 && (first >= 0 || cf >= 0.5)) return cut;
+  return first >= 0 ? first : Math.max(0, bi);
+}
+// a scribble's sizes: the AI's pieces (asked plainly, and fenced in) and, smallest, those pieces cut to the scribble's
+// reach (a fingertip either side of the line), so even a big piece can be brought down to what was scribbled over
+function stamp(samples, w, h, r) {
+  const M = new Uint8Array(w * h), r2 = r * r, R = Math.ceil(r), step = Math.max(1, Math.round(r / 3));
+  for (let k = 0; k < samples.length; k += step) { const cx = samples[k] % w, cy = Math.floor(samples[k] / w);
+    for (let y = Math.max(0, cy - R); y <= Math.min(h - 1, cy + R); y++) for (let x = Math.max(0, cx - R); x <= Math.min(w - 1, cx + R); x++)
+      if ((x - cx) ** 2 + (y - cy) ** 2 <= r2) M[y * w + x] = 1; }
+  return M;
+}
+function scribbleSizes(masks, t, w, h) {
+  const reach = stamp(t.samples, w, h, t.R); t.reachA = count1(reach);
+  masks = masks.filter(x => x.c > 0);
+  const extra = [];
+  for (const x of masks) { const m = new Uint8Array(x.m.length); let c = 0; for (let i = 0; i < m.length; i++) if (x.m[i] && reach[i]) { m[i] = 1; c++; }
+    if (c >= 15 && c < 0.85 * x.c) extra.push({ m, c, score: x.score, level: 0.4, clip: true }); }
+  const wand = colourWand(t.samples, stamp(t.samples, w, h, 2 * t.R), w, h);
+  if (wand) extra.push(wand);
+  return masks.concat(extra);
+}
+// The colour under the scribble, spread out to 2 fingertips from the line through pixels of about the same colour
+// (a trim scribbled along stops where the chainmail next to it starts).
+function colourWand(samples, zone, w, h) {
+  const D = S.orig.data, n = samples.length;
+  let r = 0, g = 0, b = 0; for (const i of samples) { r += D[i * 4]; g += D[i * 4 + 1]; b += D[i * 4 + 2]; } r /= n; g /= n; b /= n;
+  const dist = (i) => Math.hypot(D[i * 4] - r, D[i * 4 + 1] - g, D[i * 4 + 2] - b);
+  const ds = samples.map(dist).sort((a, b) => a - b), thr = Math.max(20, Math.min(60, 1.8 * ds[Math.floor(n * 0.8)]));
+  const m = new Uint8Array(w * h), st = []; let c = 0;
+  for (const i of samples) if (!m[i] && dist(i) <= thr) { m[i] = 1; c++; st.push(i); }
+  while (st.length) { const i = st.pop(), x = i % w;
+    for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w])
+      if (j >= 0 && j < m.length && !m[j] && zone[j] && dist(j) <= thr) { m[j] = 1; c++; st.push(j); } }
+  if (c < 15) return null;
+  despeckle(m, w, h);
+  return { m, c: count1(m), score: 0.8, level: 0.4, clip: true, wand: true };
 }
 // The sizes offered for a tap, smallest first: SAM's three pieces, any extra pieces the worker sends and, smallest of
 // all, the patch between the sculpt's lines at the tap inside SAM's smallest piece (more sizes come from queueMoreSizes).

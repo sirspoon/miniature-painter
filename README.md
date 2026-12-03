@@ -24,7 +24,8 @@ shading. Every area with the same colour takes the same paint.
    the parts first: **✨ Find parts** lets the AI find them all (it outlines the whole model first, so the background is left out and
    areas it missed get a second look; it paints the base), **✨ Tidy edges** pulls the parts' outlines
    onto the photo's edges (it also runs after Find parts), **✦ Pick** makes what you tap a part (− Smaller / + Larger),
-   or scribble roughly along something and the AI outlines it as a part, **✂ Split** asks the AI to break a part into smaller ones, **🔗 Join** joins the parts
+   or scribble roughly along something and the AI outlines it as a part (zoomed in on something thin, like a trim,
+   the part is kept to what you scribbled over; + Larger gives the AI's whole piece), **✂ Split** asks the AI to break a part into smaller ones, **🔗 Join** joins the parts
    you tap to the first one, **🏷 Name** names the part you tap (type a name or tap a suggestion; the names show on
    the picture, and in Paint, **🏷 Paint parts by their names** paints each named part with the colour of that name), **🖌 Brush** and **⌫ Eraser** edit the
    *chosen* part (tap a part to choose it: it's highlighted and the others dim): the Brush adds to it (a stroke takes over

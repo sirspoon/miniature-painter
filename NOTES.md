@@ -154,6 +154,16 @@
   Discussed, not built: suggesting names on a new, similar model from a named one (per-part average of SAM's image
   embedding, matched by cosine similarity; colour too for models painted alike). Needs a second photo to test.
 
+- v2.4 (2026-12-03): the owner zoomed in and scribbled along the trim round some chainmail; even the smallest size
+  was far bigger than the scribble. Scribbles now (1) ask SAM twice: plainly, then with up to 16 "not here" points just
+  beyond the scribble's reach (`t.fence`, at R + 12 screen px from the line; R = 14 screen px in photo pixels); (2) add
+  smaller sizes: each piece cut to the reach (`clip`), and a colour wand (`colourWand`: pixels within 2R of the line
+  about the colour under it, threshold 1.8x the 80th-percentile spread, 20–60). Default (`scribbleSize`): the smallest
+  AI piece covering 85% of the line and at most 3x the reach area, else the smallest cut piece covering 85% (status
+  says "kept to your scribble, + Larger for the AI's whole piece"). On the owner's elf, zoomed 5x on the 5 px gold rim
+  of the chest emblem: AI pieces 8,174 px and up, default now a 564 px strip on the rim. Sash test unchanged (6,028 px).
+  Gotcha: queue items share fields: the Eraser already used `t.plain`, so the scribble's first answer is `t.scribPlain`.
+
 ## Ideas / to do (owner's wishes)
 - **AI checks the parts** (level 2 of the v2.1 discussion, not built yet): flag parts that look wrong
   (low SAM agreement, ragged edges) for a quick look.

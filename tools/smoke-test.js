@@ -384,6 +384,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     ok(sheetOpen, '🏷 Name: a tap on a part opens the name sheet (and stays open)');
     if (sheetOpen) await page.locator('#sheet-body .chip', { hasText: /^Spikes$/ }).first().click();
     ok(await page.evaluate((id) => MP.S.mini.partNames[id] === 'Spikes' && MP.S.nameSpots.some(t => t.id === id), nk.id), '...a suggestion names it, and the name shows on the picture');
+    ok(await page.evaluate(() => !MP.S.mini.photoPaint), '...and in a grey photo its colour keeps its default paint (no photo colour)');
     await page.click('[data-mode="paint"]');
     ok(await page.isVisible('#btn-byname'), '🏷 Paint parts by their names shows in Paint once parts have names');
     await page.click('#btn-byname');

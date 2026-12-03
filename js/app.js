@@ -1,8 +1,8 @@
 import * as DB from './store.js';
-import { prepare, roleRefs, render, hexToLab, autoColours } from './render.js';
+import { prepare, roleRefs, render, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '2.5';
+export const VERSION = '2.6';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1159,12 +1159,48 @@ function openNameSheet(pid) {
   });
 }
 // a colour for a part name (case aside, an existing one), with the default paint for that name if there is one
+// In a colour photo, a new colour starts as the colour of the parts with that name in the photo (photoPaint).
+// An existing default colour that nothing is painted with yet (and no scheme set) takes it too.
 function ensureRole(n) {
   const m = S.mini; let i = m.roles.findIndex(r => r.toLowerCase() === n.toLowerCase());
-  if (i >= 0 || m.roles.length >= 250) return i;
+  if (i >= 0) {
+    const r = m.roles[i], fresh = DEFAULT_ROLES.includes(r) && !m.schemeName && !m.labels.includes(i + 1) && !m.photoPaint?.[r];
+    if (fresh) { const pp = photoPaint(r); if (pp) { m.paint[r] = pp; (m.photoPaint ||= {})[r] = 1; } }
+    return i;
+  }
+  if (m.roles.length >= 250) return -1;
   m.roles.push(n); i = m.roles.length - 1;
-  if (!m.paint[n]) m.paint[n] = specFromPaint(paintByName(DEFAULT_PAINT[n]) || S.paints[(i * 7 + 3) % S.paints.length]);
+  const pp = photoPaint(n);
+  if (pp) { m.paint[n] = pp; (m.photoPaint ||= {})[n] = 1; }
+  else if (!m.paint[n]) m.paint[n] = specFromPaint(paintByName(DEFAULT_PAINT[n]) || S.paints[(i * 7 + 3) % S.paints.length]);
   return i;
+}
+// The photo's colour of the parts named n (or, with none, of what's painted with colour n): the median colour of
+// the pixels at the brightness the paint is drawn at (60% of the way up, as roleRefs), so painting it looks like the
+// photo. null for a grey photo (fewer than 1 in 10 of the parts' pixels clearly coloured) or nothing to measure.
+const METAL_WORDS = /metal|silver|gold|chain|mail|steel|iron|bronze|brass|copper|gilt|blade|sword|axe|rivet/i;
+function photoPaint(n) {
+  const m = S.mini, P = m.parts, D = S.orig && S.orig.data; if (!D) return null;
+  const ln = n.toLowerCase(), N = m.partNames || {}, ids = new Uint8Array(256);
+  let any = false; if (P) for (const [id, nm] of Object.entries(N)) if (nm.toLowerCase() === ln) { ids[id] = 1; any = true; }
+  const ri = m.roles.indexOf(n) + 1, L = m.labels, px = [];
+  for (let i = 0; i < L.length; i++) if (any ? ids[P[i]] : ri && L[i] === ri) px.push(i);
+  if (px.length < 20 || !colourPhoto()) return null;
+  const lab = px.map(i => rgbToLab(D[i * 4], D[i * 4 + 1], D[i * 4 + 2]));
+  const Ls = lab.map(c => c[0]).sort((a, b) => a - b), ref = Ls[Math.floor(Ls.length * 0.6)];
+  let near = lab.filter(c => Math.abs(c[0] - ref) <= 5); if (near.length < 10) near = lab;
+  const med = (k) => { const v = near.map(c => c[k]).sort((a, b) => a - b); return v[v.length >> 1]; };
+  const hex = labToHex(Math.max(15, ref), med(1), med(2)), [l, a, b] = hexToLab(hex);
+  let best = null, bd = 1e9; for (const p of S.paints) { const q = hexToLab(p.hex), d = Math.hypot(q[0] - l, q[1] - a, q[2] - b); if (d < bd) { bd = d; best = p; } }
+  return { name: best && bd < 8 ? '≈ ' + best.name : 'Photo colour', hex, metal: METAL_WORDS.test(n), wash: 0.5, highlight: 0.35, shade: 1 };
+}
+// Is this a colour photo? Judged on the parts (or the whole photo), once per photo.
+function colourPhoto() {
+  if (S.colourTok === S.sam.token && S.colourFor === S.orig) return S.colourIs;
+  const D = S.orig.data, P = S.mini.parts, n = D.length / 4; let c = 0, t = 0;
+  for (let i = 0; i < n; i += 7) { if (P && !P[i]) continue; const [, a, b] = rgbToLab(D[i * 4], D[i * 4 + 1], D[i * 4 + 2]); t++; if (Math.hypot(a, b) > 18) c++; }
+  S.colourTok = S.sam.token; S.colourFor = S.orig; S.colourIs = t > 0 && c >= 0.1 * t;
+  return S.colourIs;
 }
 // 🏷 Paint parts by their names: each named part gets the colour of the same name (added if missing)
 $('btn-byname').onclick = () => {
@@ -1514,6 +1550,7 @@ function openPaintEditor(role) {
     const top = h(`<div class="row"><span class="sw" id="pe-sw" style="width:44px;height:44px;border-radius:10px"></span>
       <div class="grow"><b id="pe-name"></b><div class="small" id="pe-hex"></div></div>
       <button id="pe-auto" class="hidden" title="Work this colour out from the base colour again">↺ Auto</button>
+      <button id="pe-photo" title="The colour of these parts in the photo">📷 Photo colour</button>
       <input type="color" id="pe-color" title="Any colour"></div>`);
     body.appendChild(top);
     const slots = h(`<div class="slots"></div>`);
@@ -1565,6 +1602,9 @@ function openPaintEditor(role) {
       sync(); requestPaint(); saveSoon();
     };
     $('pe-color').oninput = (e) => setPaint({ name: '', hex: e.target.value, metal: cur()?.metal });
+    $('pe-photo').onclick = () => { const pp = photoPaint(role);
+      if (!pp) { status(colourPhoto() ? 'Nothing to measure: name parts after this colour, or paint with it first.' : 'The photo looks grey, so there is no colour to take from it.', 3000); return; }
+      slot = 'base'; setPaint(pp); status(`Colour from the photo: ${pp.hex}`, 2000); };
     $('pe-auto').onclick = () => { const p = cur(); if (p && slot !== 'base') { delete p[slot + 'Hex']; delete p[slot + 'Name']; sync(); requestPaint(); saveSoon(); } };
 
     const ranges = {};

@@ -173,6 +173,14 @@
   re-fits a picture that hasn't been moved/zoomed (`S.view.fit`), as the two panels differ in height (a ResizeObserver
   was tried: the picture then jumped whenever the "Just painted" bar appeared).
 
+- v2.6 (2026-12-03): the owner asked for each part's starting colour to reflect the photo, in a colour photo. When a
+  part name creates a colour (`ensureRole`), `photoPaint` takes the median a/b of that name's parts' pixels within ±5
+  of their 60th-percentile lightness (where roleRefs anchors the paint), so a part painted with it renders close to
+  the photo; named "≈ <nearest starter paint>" if ΔE < 8, else "Photo colour"; metallic if the name sounds metal
+  (METAL_WORDS). A default colour nothing is painted with (no scheme set) takes it too. Grey photos (`colourPhoto`:
+  under 10% of the parts' pixels with chroma > 18) keep defaults. Paint sheet: **📷 Photo colour** re-takes it (parts of
+  that name, else what's painted with it). `mini.photoPaint` marks colours set this way.
+
 ## Ideas / to do (owner's wishes)
 - **AI checks the parts** (level 2 of the v2.1 discussion, not built yet): flag parts that look wrong
   (low SAM agreement, ragged edges) for a quick look.

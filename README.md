@@ -20,9 +20,11 @@ shading. Every area with the same colour takes the same paint.
    *size 3/9*; − Smaller at the smallest asks the AI for a smaller piece still. Later taps keep that size, except that zoomed in a tap takes the piece on screen.
    A tap paints only the piece you tapped (separate bits of the AI's outline elsewhere are dropped), and warns if
    any of it is off-screen. Tapping something that already has a colour repaints it.
+   Tapping the chosen colour again (or 🎨 Paint…) opens its paint editor in the panel under the picture, so the
+   picture changes as you tap paints; its top row switches to your other colours, and ✓ Done goes back.
    **🧩 Parts / 🎨 Paint** at the top of the panel switch between two modes (a model opens in Parts). Once parts
    have names, the Paint palette shows just their colours (in a colour photo each starts as the part's colour in the
-   photo; 📷 Photo colour in a colour's paint sheet takes it again) (and, under "Other colours", any others in use). **Parts** (optional) is for marking out
+   photo; 📷 Photo colour in a colour's paint editor takes it again) (and, under "Other colours", any others in use). **Parts** (optional) is for marking out
    the parts first: **✨ Find parts** lets the AI find them all (it outlines the whole model first, so the background is left out and
    areas it missed get a second look; it paints the base), **✨ Tidy edges** pulls the parts' outlines
    onto the photo's edges (it also runs after Find parts), **✦ Pick** makes what you tap a part (− Smaller / + Larger),

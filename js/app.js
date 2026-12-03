@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '2.6';
+export const VERSION = '2.7';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1058,7 +1058,7 @@ function onSplit(m, pid) {
 // The two modes. Parts mode: taps act on the parts (one finger moves the picture); Paint mode: the usual tools.
 function setMode(mode) {
   if (mode === S.mode) return;
-  finishLast();
+  finishLast(); closeDock();
   if (mode === 'parts') { S.paintTool = S.tool === 'none' ? S.paintTool : S.tool; S.mode = 'parts'; setTool('none'); }
   else { S.mode = 'paint'; S.joinSel = 0; setTool(S.paintTool || 'fill'); }
   document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
@@ -1068,7 +1068,7 @@ function setMode(mode) {
   setPtool(S.mode === 'parts' ? S.ptool : S.ptool, true);
   updateOverlay(); draw();
   // the two panels differ in height: a picture that hasn't been moved or zoomed is fitted to the new space
-  requestAnimationFrame(() => { if (S.orig && S.view.fit) fitView(); });
+  refitSoon();
 }
 function setPtool(t, keep) {
   if (!keep && t !== S.ptool) finishLast();
@@ -1533,9 +1533,37 @@ $('sheet-close').onclick = closeSheet;
 $('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet' && performance.now() - (S.sheetAt || 0) > 500) closeSheet(); });
 function h(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
 
+// The paint editor sits in the panel instead of the tool panel (the picture stays in view and repaints as paints are
+// tapped), with a row of the model's colours to switch between them. ✓ Done goes back.
+function openDock(title, build) {
+  $('dock-title').textContent = title;
+  const body = $('dock-body'); const sc = $('panel').scrollTop; body.innerHTML = '';
+  build(body);
+  const was = $('panel').classList.contains('docked');
+  $('panel').classList.add('docked'); S.docked = true;
+  if (!was) { $('panel').scrollTop = 0; refitSoon(); } else $('panel').scrollTop = sc;
+}
+function closeDock() {
+  if (!S.docked) return;
+  $('panel').classList.remove('docked'); S.docked = false; $('dock-body').innerHTML = '';
+  renderPalette(); refitSoon();
+}
+$('dock-done').onclick = closeDock;
+// a picture that hasn't been moved or zoomed is fitted again once the panel has its new height
+const refitSoon = () => requestAnimationFrame(() => { if (S.orig && S.view.fit) fitView(); });
 function openPaintEditor(role) {
   const m = S.mini;
-  openSheet(role, (body) => {
+  openDock(role, (body) => {
+    { // the model's colours (as in the palette): tap one to edit it instead
+      const used = new Uint8Array(256); for (const v of m.labels) used[v] = 1;
+      const shown = shownRoles(m, used), row = h('<div class="chips scroll"></div>');
+      [...m.roles.keys()].filter(i => shown[i]).sort((a, b) => shown[a] - shown[b]).forEach(i => { const r = m.roles[i], p = m.paint[r];
+        const b = h(`<button class="chip pal used${r === role ? ' on' : ''}"><span class="sw" style="background:${p ? p.hex : UNPAINTED_BG}"></span>${esc(r)}</button>`);
+        b.onclick = () => { if (r !== role) { setActive(i); openPaintEditor(r); } };
+        row.appendChild(b); });
+      body.appendChild(row);
+      requestAnimationFrame(() => row.querySelector('.on')?.scrollIntoView({ inline: 'center', block: 'nearest' }));
+    }
     const cur = () => m.paint[role];
     // Four colours per paint: the base, and the colours of its shadows, recesses (wash) and highlights. The last three
     // start as "auto" (worked out from the base, as before v1.2); tap one, then pick from the paints below to set it.
@@ -1560,7 +1588,7 @@ function openPaintEditor(role) {
       slots.appendChild(b);
     }
     body.appendChild(slots);
-    body.appendChild(h(`<div class="small">Tap Base, Shade, Wash or Highlight, then pick its colour below. Shade, wash and highlight start on auto (from the base colour).</div>`));
+    body.appendChild(h(`<div class="small">Tap a paint to try it. Shade, wash and highlight start on auto (from the base); tap one first to give it its own paint.</div>`));
     const sliders = h(`<div></div>`);
     const mk = (key, label, max) => {
       const row = h(`<div class="slider"><span>${label}</span><input type="range" min="0" max="${max}" step="0.05"><output></output></div>`);
@@ -1573,7 +1601,6 @@ function openPaintEditor(role) {
     const metal = h(`<label class="chk" style="margin:4px 0 8px"><input type="checkbox"> Metallic finish</label>`);
     metal.querySelector('input').onchange = (e) => { if (cur()) { cur().metal = e.target.checked; requestPaint(); saveSoon(); renderPalette(); } };
     sliders.appendChild(metal);
-    body.appendChild(sliders);
 
     const sync = () => {
       const p = cur();
@@ -1607,18 +1634,17 @@ function openPaintEditor(role) {
       slot = 'base'; setPaint(pp); status(`Colour from the photo: ${pp.hex}`, 2000); };
     $('pe-auto').onclick = () => { const p = cur(); if (p && slot !== 'base') { delete p[slot + 'Hex']; delete p[slot + 'Name']; sync(); requestPaint(); saveSoon(); } };
 
+    // all the paints in one strip, two rows high, scrolling sideways (by range: starter paints, then my paints)
     const ranges = {};
     S.paints.forEach(p => (ranges[p.range || 'My paints'] ||= []).push(p));
-    for (const [rg, list] of Object.entries(ranges)) {
-      body.appendChild(h(`<div class="sec">${esc(rg)}</div>`));
-      const grid = h(`<div class="swatches"></div>`);
-      list.forEach(p => {
-        const b = h(`<button class="swatch" title="${esc(p.name)}" data-hex="${p.hex}" style="background:${p.hex}${p.metal ? ';background-image:linear-gradient(135deg,rgba(255,255,255,.45),transparent 45%,rgba(0,0,0,.3))' : ''}"><span>${esc(p.name)}</span></button>`);
-        b.onclick = () => setPaint(p);
-        grid.appendChild(b);
-      });
-      body.appendChild(grid);
-    }
+    const grid = h(`<div class="swatches strip"></div>`);
+    for (const list of Object.values(ranges)) list.forEach(p => {
+      const b = h(`<button class="swatch" title="${esc(p.name)}" data-hex="${p.hex}" style="background:${p.hex}${p.metal ? ';background-image:linear-gradient(135deg,rgba(255,255,255,.45),transparent 45%,rgba(0,0,0,.3))' : ''}"><span>${esc(p.name)}</span></button>`);
+      b.onclick = () => setPaint(p);
+      grid.appendChild(b);
+    });
+    body.appendChild(grid);
+    body.appendChild(sliders);
     const acts = h(`<div class="row" style="margin-top:14px">
       <button id="pe-save">Save colour to my paints</button><button id="pe-none">Unpainted</button>
       <span class="grow"></span><button id="pe-ren">Rename</button><button id="pe-del" class="danger">Delete colour</button></div>`);
@@ -1645,7 +1671,7 @@ function openPaintEditor(role) {
       const L = m.labels;
       for (let i = 0; i < L.length; i++) { const v = L[i]; if (v === k) L[i] = 0; else if (v > k) L[i] = v - 1; }
       S.taps = [];
-      partsChanged(); closeSheet();
+      partsChanged(); closeDock();
     };
     sync();
   });
@@ -1902,7 +1928,7 @@ async function openMini(id) {
   migrate(m);
   S.mini = m; S.undo = []; $('btn-undo').disabled = true;
   S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; S.prefShift = 0; S.active = 0;
-  S.joinSel = 0; S.selPart = 0;
+  S.joinSel = 0; S.selPart = 0; closeDock();
   localStorage.setItem('mp-last', id);
   $('mini-name').textContent = m.name;
   const bmp = await createImageBitmap(m.photo);

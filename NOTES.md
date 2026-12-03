@@ -181,6 +181,14 @@
   under 10% of the parts' pixels with chroma > 18) keep defaults. Paint sheet: **📷 Photo colour** re-takes it (parts of
   that name, else what's painted with it). `mini.photoPaint` marks colours set this way.
 
+- v2.7 (2026-12-03): the owner asked to adjust colours with the model visible instead of a full-screen sheet. The
+  paint editor (`openPaintEditor`) now builds into `#dock` inside `#panel` (`openDock` / `closeDock`; `#panel.docked`
+  hides the panel's other children), so the picture stays in view and re-renders as paints are tapped; taps on the
+  picture still paint. It starts with a sideways-scrolling row of the palette's shown colours (tap one to edit it
+  instead, it also becomes the active colour); the paints are one strip two rows high scrolling sideways (no range
+  headings). ✓ Done closes it; switching mode or opening a model closes it too. Opening/closing refits a picture that
+  hasn't been moved (`refitSoon`). Other sheets (name, schemes, menu) are still the modal `#sheet`.
+
 ## Ideas / to do (owner's wishes)
 - **AI checks the parts** (level 2 of the v2.1 discussion, not built yet): flag parts that look wrong
   (low SAM agreement, ragged edges) for a quick look.

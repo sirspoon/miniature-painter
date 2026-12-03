@@ -224,7 +224,12 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
   // 9. Paint editor via the chosen chip, schemes, share link
   const role = FILLS.length ? FILLS[0][2] : 'Armour';
   await pick(role); await page.click(`#chips .chip:has-text("${role}")`); // tapping the chosen colour again opens its paint
-  ok(await page.isVisible('#sheet') && (await page.textContent('#sheet-title')) === role, 'tapping the chosen colour opens its paint');
+  ok(await page.isVisible('#dock') && (await page.textContent('#dock-title')) === role && !(await page.isVisible('#sheet')), 'tapping the chosen colour opens its paint, docked under the picture');
+  // v2.7: the picture stays in view and still takes taps while the paint editor is open
+  {
+    const cv = await page.evaluate(() => { const r = document.getElementById('view').getBoundingClientRect(), d = document.getElementById('dock').getBoundingClientRect(); return [r.width, d.top - r.top, r.top, innerHeight]; });
+    ok(cv[0] > 100 && cv[1] > 100 && cv[2] < cv[3], `the picture is visible with the paint editor open (${cv.map(Math.round).join(',')})`);
+  }
   await page.click('.swatch[title="Emerald"]');
   ok(await page.evaluate((r) => MP.S.mini.paint[r].name === 'Emerald', role), 'paint editor sets a colour');
   // v1.2: its shade colour can be chosen separately (changes the render) and set back to auto
@@ -242,7 +247,17 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     ok(!(await page.evaluate((r) => MP.S.mini.paint[r].shadeHex, role)) && await px() === a, 'Auto puts the shade back');
     await page.click('.slot[data-slot="base"]');
   }
-  await page.click('#sheet-close');
+  // the colour row in the editor switches to another colour without closing it
+  {
+    const other = await page.evaluate((r) => MP.S.mini.roles.find(x => x !== r && [...document.querySelectorAll('#dock-body .chips .chip')].some(b => b.textContent.trim() === x)), role);
+    if (other) {
+      await page.locator('#dock-body .chips .chip', { hasText: other }).first().click();
+      ok((await page.textContent('#dock-title')) === other && await page.evaluate((o) => MP.S.mini.roles[MP.S.active] === o, other), `the editor's colour row switches to ${other}`);
+      await page.locator('#dock-body .chips .chip', { hasText: role }).first().click();
+    }
+  }
+  await page.click('#dock-done');
+  ok(!(await page.isVisible('#dock')) && await page.isVisible('#chips'), '✓ Done goes back to the tools');
   page.once('dialog', d => d.accept('Test scheme'));
   await page.click('#btn-schemes');
   await page.click('#sc-new');

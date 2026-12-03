@@ -306,8 +306,27 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
       return { id: S.mini.parts[iy * w + ix], last: S.last && S.last.layer, info: document.getElementById('last-info').textContent, n0, n1: new Set(S.mini.parts).size, ix, iy }; });
     ok(pk.id > 0 && pk.last === 'parts' && /New part/.test(pk.info), `✦ Pick makes the tapped piece a part (${pk.n0 - 1} -> ${pk.n1 - 1} parts)`);
     await page.click('#last-ok');
-    // 🖌 Brush / ⌫ Eraser edit the chosen part only (made-up part map: part 1 left of cx, part 2 right, a speck of 2 in 1)
     const wh = await page.evaluate(() => [MP.S.orig.width, MP.S.orig.height]);
+    // ✦ Pick: a scribble along the sash makes it a part; ✨ Tidy edges runs and ↶ undoes it
+    {
+      const pts = [[195, 365], [230, 340], [265, 318], [295, 300]], sp = [];
+      for (const [x, y] of pts) sp.push(await scr(x / wh[0], y / wh[1]));
+      await tp('touchStart', ...sp[0]);
+      for (let k = 1; k < sp.length; k++) for (let j = 1; j <= 6; j++) await tp('touchMove', sp[k - 1][0] + (sp[k][0] - sp[k - 1][0]) * j / 6, sp[k - 1][1] + (sp[k][1] - sp[k - 1][1]) * j / 6);
+      await tp('touchEnd'); await page.waitForTimeout(100);
+      await page.waitForFunction(() => !MP.S.decoding && !MP.S.tapQueue.length);
+      const sc = await page.evaluate((pts) => { const S = MP.S, w = S.orig.width, t = S.last, id = S.selPart; let on = 0; for (const [x, y] of pts) on += S.mini.parts[y * w + x] === id;
+        return { scribble: !!(t && t.scribble), on, c: t ? t.masks[t.idx].c : 0, id }; }, pts);
+      ok(sc.scribble && sc.on >= 3 && sc.c > 1500 && sc.c < 25000, `✦ Pick: a scribble along the sash makes it a part (${sc.c} px, ${sc.on}/4 scribble points in it)`);
+      await page.click('#last-ok');
+      const p0 = await page.evaluate(() => MP.S.mini.parts.join(''));
+      await page.click('#btn-tidy');
+      await page.waitForFunction(() => !MP.S.tidying, null, { timeout: 30000 });
+      ok(/Edges tidied/.test(await page.textContent('#status')), `✨ Tidy edges runs ("${await page.textContent('#status')}")`);
+      await page.click('#btn-undo');
+      ok(await page.evaluate((p0) => MP.S.mini.parts.join('') === p0, p0), '↶ undoes Tidy edges');
+    }
+    // 🖌 Brush / ⌫ Eraser edit the chosen part only (made-up part map: part 1 left of cx, part 2 right, a speck of 2 in 1)
     await page.click('[data-ptool="brush"]');
     ok(await page.isVisible('#brush-size') && await page.isVisible('#sel-row') && !(await page.isVisible('#protect-opt')), 'Parts 🖌 Brush shows the size and the chosen part');
     const ed = await page.evaluate(() => {

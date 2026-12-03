@@ -114,8 +114,23 @@
 - v2.0 (2026-12-03): the owner couldn't choose a part with the Brush: a tap started a stroke at once. In Parts mode
   the Brush now waits like the Eraser (gesture mode 'wait': a drag past 6 px starts the stroke, a tap goes to
   `partTap` and chooses the part). In Paint mode the Brush still paints from the first touch.
+- v2.1 (2026-12-03): the owner wants part setup to be quick (painting should take the time) and asked for AI help
+  correcting parts. Two of the three ideas discussed were built:
+  - **✨ Tidy edges** (Parts mode, also runs automatically after ✨ Find parts in the same undo step): worker `tidyEdges`
+    runs a guided filter per part (guide = photo lightness, the same `makeGuide` as Snap, eps 1e-3, on each part's box
+    plus a margin) and gives each pixel to the part with the highest smoothed score (≥0.5, else none), then `tidyParts`.
+    On the test mini: outline edge strength 68 → 87.6, ~5,300 px moved, ~70 ms. Guarded by `S.partsVer` (parts edited
+    meanwhile → result dropped) and `S.tidyId`.
+  - **Scribble to pick** (✦ Pick): drag along something and up to 10 points of the path go to SAM as positive points;
+    `keepTouched` keeps the mask pieces the path hits, `scribbleSize` takes the smallest of SAM's 3 masks covering
+    ≥85% of the path. Tap still picks. In Pick mode one finger scribbles instead of panning (two fingers move/zoom).
+    A scribble along the sash on the test mini gave exactly the sash.
+  - Not built: level 2 (AI checks/flags doubtful parts).
+  - Gotcha: `$('btn-tidy').onclick = tidyEdgesNow` passed the click event as its `found` argument; wrap in an arrow.
 
 ## Ideas / to do (owner's wishes)
+- **AI checks the parts** (level 2 of the v2.1 discussion, not built yet): flag parts that look wrong
+  (low SAM agreement, ragged edges) for a quick look.
 - **Name the guessed parts** (level 2 of ✨ Parts): try an in-browser recognition model (CLIP-like, ~100-150 MB) on
   each part's crop (skin, hair, metal, cloth, leather…); cloud AI is better but costs per photo and sends photos away.
 - **Select similar** (tap one boot → other suggested) and auto-grouping by material.

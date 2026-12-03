@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab, autoColours } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '2.0';
+export const VERSION = '2.1';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -79,6 +79,14 @@ function samWorker() {
       S.decoding = false;
       if (S.tapQueue[0]?.kind === 'parts' && S.tapQueue[0].id === m.id) { const q = S.tapQueue.shift(); if (q.split) onSplit(m, q.split); else onParts(m); }
       runQueue();
+    } else if (m.type === 'tidied') {
+      if (m.token !== S.sam.token || m.id !== S.tidyId) return;
+      S.tidying = false; $('btn-tidy').disabled = false;
+      if (!S.mini.parts || S.partsVer !== S.tidyVer) { if (S.tidyFound) foundParts(S.tidyFound); else status('The parts changed meanwhile: press ✨ Tidy edges again.', 2500); return; }
+      if (S.tidyFound) { S.mini.parts = new Uint8Array(m.parts); tidyParts(); foundParts(S.tidyFound); return; }
+      pushUndo(); S.mini.parts = new Uint8Array(m.parts); tidyParts();
+      partsChanged(); status(`Edges tidied (${m.moved} px moved). ↶ undoes it.`, 2500);
+      console.log(`tidy: ${m.moved} px, ${Math.round(m.ms)} ms`);
     } else if (m.type === 'note') {
       status(m.message, 3000);
     } else if (m.type === 'mask') {
@@ -87,6 +95,7 @@ function samWorker() {
     } else if (m.type === 'error') {
       console.error('SAM:', m.message);
       if (m.token != null && m.token !== S.sam.token) return; // from a photo no longer open
+      if (S.tidying) { S.tidying = false; updatePartsCount(); if (S.tidyFound) { foundParts(S.tidyFound); return; } }
       S.decoding = false; S.tapQueue = [];
       if (!S.sam.embedded) { S.sam.failed = true; status('AI select unavailable (it needs internet the first time). Use the Brush instead.', 6000); }
       else status('That tap failed: ' + m.message, 4000);
@@ -122,7 +131,7 @@ function runQueue() {
   }
   if (t.kind === 'more' && S.last !== t.target) { S.tapQueue.shift(); updateLastBar(); runQueue(); return; } // outdated
   t.started = true;
-  let points = [{ x: t.x, y: t.y, label: 1 }];
+  let points = t.pts ? t.pts.map(q => ({ x: q.x, y: q.y, label: 1 })) : [{ x: t.x, y: t.y, label: 1 }]; // a scribble: points along it
   if (t.stage === 'refined') points = [...t.rel.map(q => ({ x: q.x, y: q.y, label: 1 })), { x: t.x, y: t.y, label: 0 }];
   if (t.kind === 'more') for (let a = 0; a < 8; a++) // a ring of "not here" points fences the AI in: a smaller piece
     points.push({ x: t.x + t.r / S.orig.width * Math.cos(a * Math.PI / 4), y: t.y + t.r / S.orig.height * Math.sin(a * Math.PI / 4), label: 0 });
@@ -137,9 +146,9 @@ function onMasks(data, scores, n, info) {
   let masks = [];
   for (let k = 0; k < n; k++) masks.push({ m: data.slice(k * sz, (k + 1) * sz), score: scores[k], level: info ? info[k].level : 0.5 });
   const pIdx = Math.floor(t.y * h) * w + Math.floor(t.x * w);
-  for (const x of masks) { despeckle(x.m, w, h); if (t.stage !== 'refined') localise(x.m, w, h, pIdx); x.c = count1(x.m); }
+  for (const x of masks) { despeckle(x.m, w, h); if (t.samples) keepTouched(x.m, w, h, t.samples); else if (t.stage !== 'refined') localise(x.m, w, h, pIdx); x.c = count1(x.m); }
   if (t.kind === 'more') { S.tapQueue.shift(); addSizes(t.target, masks.filter(x => x.c >= 15 && x.m[pIdx])); runQueue(); return; }
-  masks = gradeSizes(masks.filter(x => x.c > 0), pIdx, t.stage !== 'refined'); // smallest first
+  masks = gradeSizes(masks.filter(x => x.c > 0), pIdx, t.stage !== 'refined' && !t.samples); // smallest first
 
   if (t.kind === 'erase') {
     if (t.stage !== 'refined') {
@@ -172,15 +181,16 @@ function onMasks(data, scores, n, info) {
   // Zoomed in on a detail: you're aiming at what's on screen, so step down while the piece is mostly off-screen.
   let shrunk = false;
   if (partIdx >= 0) best = partIdx;
+  else if (t.samples) best = scribbleSize(masks, t.samples);
   else while (best > 0 && offFrac(masks[best].m) > 0.33) { best--; shrunk = true; }
   finishLast();
   let before = pushUndo();
   if (t.layer === 'parts') { if (!S.mini.parts) S.mini.parts = new Uint8Array(before.length); before = S.mini.parts.slice(); }
   const under = before[pIdx], value = t.value;
-  S.last = { kind: 'fill', layer: t.layer, before, masks, idx: best, defIdx: partIdx >= 0 ? partIdx : defIdx, part: partIdx >= 0, value, under, protect: t.layer === 'parts' ? false : protectOn(), x: t.x, y: t.y };
+  S.last = { kind: 'fill', layer: t.layer, before, masks, idx: best, defIdx: partIdx >= 0 || t.samples ? best : defIdx, part: partIdx >= 0 || !!t.samples, value, under, protect: t.layer === 'parts' ? false : protectOn(), x: t.x, y: t.y, scribble: !!t.samples, noSmaller: !!t.samples };
   applyLast();
-  queueMoreSizes(S.last, origs);
-  if (t.layer === 'parts') { S.selPart = value; status('New part. − Smaller / + Larger to adjust.' + (S.last.offscreen ? OFFSCREEN : ''), 2200); runQueue(); return; }
+  if (!t.samples) queueMoreSizes(S.last, origs);
+  if (t.layer === 'parts') { S.selPart = value; status((t.samples ? 'New part from your scribble.' : 'New part.') + ' − Smaller / + Larger to adjust.' + (S.last.offscreen ? OFFSCREEN : ''), 2200); runQueue(); return; }
   const what = roleName(value);
   status((under && under !== value ? `${what}: painted over ${roleName(under)}.` : `Painted ${what}. − Smaller / + Larger to adjust.`)
     + (shrunk ? ' Zoomed in, so it took the piece on screen (+ Larger for more).' : '') + (S.last.offscreen ? OFFSCREEN : ''), S.last.offscreen || shrunk ? 4000 : 2200);
@@ -244,6 +254,39 @@ function addSizes(t, found) {
     if (i !== t.idx) { t.idx = i; applyLast(); return; }
   }
   updateLastBar();
+}
+// ---------- Scribble ----------
+// In Parts mode, a drag with ✦ Pick is a scribble along something: up to 10 points along it go to the AI as "this",
+// and the smallest of its pieces covering most of the scribble is chosen (− Smaller / + Larger as usual).
+function finishScribble(path) {
+  const w = S.orig.width, h = S.orig.height, samples = [];
+  for (let k = 1; k < path.length; k++) { // the path every ~2 px, as pixel indices
+    const [ax, ay] = path[k - 1], [bx, by] = path[k], d = Math.hypot(bx - ax, by - ay), m = Math.max(1, Math.ceil(d / 2));
+    for (let j = 0; j < m; j++) { const x = Math.floor(ax + (bx - ax) * j / m), y = Math.floor(ay + (by - ay) * j / m); if (x >= 0 && y >= 0 && x < w && y < h) samples.push(y * w + x); }
+  }
+  if (samples.length < 3) return;
+  const id = newPartId(); if (!id) { status('Too many parts: join or remove some first.', 2500); return; }
+  const N = Math.min(10, samples.length), pts = [];
+  for (let k = 0; k < N; k++) { const i = samples[Math.round(k * (samples.length - 1) / Math.max(1, N - 1))]; pts.push({ x: (i % w + 0.5) / w, y: (Math.floor(i / w) + 0.5) / h }); }
+  S.tapQueue = S.tapQueue.filter(q => q.kind !== 'more' || q.started);
+  S.tapQueue.push({ kind: 'fill', layer: 'parts', x: pts[0].x, y: pts[0].y, pts, samples, value: id });
+  runQueue();
+}
+// keep only the pieces of a mask that the scribble touches
+function keepTouched(M, w, h, samples) {
+  const comps = components(M, w, h); if (comps.length < 2) return;
+  const lab = new Int32Array(M.length).fill(-1); comps.forEach((c, k) => { for (const i of c) lab[i] = k; });
+  const hit = new Uint8Array(comps.length); for (const i of samples) if (lab[i] >= 0) hit[lab[i]] = 1;
+  comps.forEach((c, k) => { if (!hit[k]) for (const i of c) M[i] = 0; });
+}
+function scribbleSize(masks, samples) {
+  let bi = -1, bc = -1;
+  for (let k = 0; k < masks.length; k++) {
+    let c = 0; for (const i of samples) c += masks[k].m[i]; const f = c / samples.length;
+    if (f >= 0.85) return k; // smallest first: the first one covering most of the scribble
+    if (f > bc) { bc = f; bi = k; }
+  }
+  return Math.max(0, bi);
 }
 // The sizes offered for a tap, smallest first: SAM's three pieces, any extra pieces the worker sends and, smallest of
 // all, the patch between the sculpt's lines at the tap inside SAM's smallest piece (more sizes come from queueMoreSizes).
@@ -329,7 +372,7 @@ function applyLast() {
     for (const comp of strayBits(changed, w, h)) for (const i of comp) { L[i] = B[i]; changed[i] = 0; }
     // what's left after skipping other colours may have split: keep the bit at the tap and what's next to it
     const keep = changed.slice();
-    localise(keep, w, h, Math.floor(t.y * h) * w + Math.floor(t.x * w));
+    if (!t.scribble) localise(keep, w, h, Math.floor(t.y * h) * w + Math.floor(t.x * w));
     for (let i = 0; i < sz; i++) if (changed[i] && !keep[i]) { L[i] = B[i]; changed[i] = 0; }
   } else {
     const c = t.cands[t.idx].clear;
@@ -708,7 +751,7 @@ function doUndo() {
 }
 function updateUndo() { $('btn-undo').disabled = !S.undo.length; }
 function partsChanged() {
-  S.refsDirty = true;
+  S.refsDirty = true; S.partsVer = (S.partsVer || 0) + 1;
   if (S.mode === 'parts') updateSelRow();
   renderPalette(); updateLastBar(); updateOverlay(); requestPaint(); saveSoon();
 }
@@ -859,6 +902,13 @@ function onParts(m) {
   if (!n) { status('No parts found. Tap parts one by one instead.', 3000); return; }
   pushUndo();
   S.mini.parts = parts; S.joinSel = 0;
+  console.log(`parts: ${n} (${m.n} pieces, ${m.decodes} decodes, ${(m.ms / 1000).toFixed(1)}s)`);
+  // tidy the edges first (a fraction of a second, in the same undo step), then recognise the base
+  if (S.sam.embedded) { tidyEdgesNow(n); return; }
+  foundParts(n);
+}
+function foundParts(n) {
+  const w = S.orig.width, h = S.orig.height, parts = S.mini.parts; if (!parts) return;
   let msg = `Found ${n} parts. Split, join or pick parts to tidy them, then 🎨 Paint: a tap paints a whole part.`;
   const bi = S.mini.roles.indexOf('Base'), base = findBase(parts, n, w, h);
   if (bi >= 0 && base.length) {
@@ -866,7 +916,6 @@ function onParts(m) {
     for (let i = 0; i < L.length; i++) if (set[parts[i]] && !L[i]) L[i] = bi + 1;
     msg = `Found ${n} parts and painted the base. Split, join or pick parts to tidy them, then 🎨 Paint: a tap paints a whole part.`;
   }
-  console.log(`parts: ${n} (${m.n} pieces, ${m.decodes} decodes, ${(m.ms / 1000).toFixed(1)}s)`);
   partsChanged(); status(msg, 5000);
 }
 // Tap fill on a guessed part: put the part among the sizes (in place of a SAM size within 15% of it) and return its index.
@@ -928,6 +977,7 @@ function updatePartsCount() {
   if (P) { const seen = new Uint8Array(256); for (let i = 0; i < P.length; i++) seen[P[i]] = 1; for (let k = 1; k < 256; k++) n += seen[k]; }
   $('parts-count').textContent = P ? `${n} part${n === 1 ? '' : 's'}` : 'no parts yet';
   $('btn-parts-clear').disabled = !P;
+  $('btn-tidy').disabled = !P || !!S.tidying;
 }
 function newPartId() { // the lowest id not in use (ids go up to 255)
   const P = S.mini.parts, used = new Uint8Array(256); if (P) for (let i = 0; i < P.length; i++) used[P[i]] = 1;
@@ -966,6 +1016,17 @@ $('sel-del').onclick = () => {
 document.querySelectorAll('#modes button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
 document.querySelectorAll('[data-ptool]').forEach(b => b.addEventListener('click', () => setPtool(b.dataset.ptool === S.ptool ? 'none' : b.dataset.ptool)));
 $('btn-parts').onclick = guessParts;
+// ✨ Tidy edges: the worker pulls the parts' outlines onto the photo's edges (see tidyEdges in sam-worker.js)
+function tidyEdgesNow(found) { // found: called by ✨ Find parts with the number of parts (no undo step of its own)
+  if (!S.mini.parts) { status('No parts yet: ✨ Find parts, or ✦ Pick them.', 2000); return; }
+  if (!S.sam.embedded) { status('One moment: the photo is still being analysed.', 2000); return; }
+  finishLast();
+  S.tidyId = (S.tidyId || 0) + 1; S.tidyVer = S.partsVer; S.tidyFound = found || 0;
+  const parts = S.mini.parts.slice().buffer;
+  samWorker().postMessage({ type: 'tidy', id: S.tidyId, token: S.sam.token, parts }, [parts]);
+  S.tidying = true; $('btn-tidy').disabled = true; status('Tidying edges…');
+}
+$('btn-tidy').onclick = () => tidyEdgesNow();
 $('btn-parts-clear').onclick = () => {
   if (!S.mini.parts || !confirm('Remove all the parts? The paint stays.')) return;
   finishLast(); pushUndo(); S.mini.parts = null; S.joinSel = 0; S.selPart = 0; partsChanged(); status('Parts cleared.', 1500);
@@ -1001,6 +1062,10 @@ function draw() {
     ctx.strokeStyle = '#e0a63a'; ctx.lineWidth = 2 / v.s; ctx.strokeRect(x, y, cw, ch);
   }
   // brush outline while painting
+  if (S.scribble && S.scribble.length > 1) { // the scribble being drawn
+    ctx.lineWidth = 4 / v.s; ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(224,166,58,.9)';
+    ctx.beginPath(); S.scribble.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
+  }
   if (S.cursor && brushTool()) {
     const [cx, cy] = S.cursor, r = +$('brush-size').value / v.s / 2;
     ctx.lineWidth = 1.5 / v.s; ctx.strokeStyle = 'rgba(255,255,255,.85)';
@@ -1032,6 +1097,7 @@ cv.addEventListener('pointerdown', (e) => {
     gest = { mode: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, v: { ...S.view } };
     // a second finger means zoom, not paint: undo the stroke the first finger just started
     if (S.stroke) { const st = S.stroke; S.stroke = null; strokeLayer(st.layer).set(st.before); S.undo.pop(); updateUndo(); partsChanged(); }
+    S.scribble = null;
     S.cursor = null;
     return;
   }
@@ -1040,7 +1106,8 @@ cv.addEventListener('pointerdown', (e) => {
   const bt = brushTool();
   // The Eraser, and the Brush in Parts mode, wait to see if this is a tap (remove the piece / choose the part) or a drag
   const wait = bt === 'erase' || (bt === 'brush' && S.mode === 'parts');
-  const mode = wait ? 'wait' : bt || (S.tool === 'crop' ? 'crop' : 'tap');
+  const scrib = S.mode === 'parts' && S.ptool === 'pick'; // ✦ Pick: a tap picks, a drag scribbles
+  const mode = scrib ? 'swait' : wait ? 'wait' : bt || (S.tool === 'crop' ? 'crop' : 'tap');
   gest = { mode, erase: bt === 'erase', x0: x, y0: y, moved: false, v: { ...S.view }, last: [ix, iy] };
   if (mode === 'brush') {
     if (S.mode === 'paint' && !S.mini.roles.length) { status('Add a colour first', 2000); gest.mode = 'none'; return; }
@@ -1063,6 +1130,11 @@ cv.addEventListener('pointermove', (e) => {
     S.view = { s, x: mx - (gest.mx - v0.x) * kk, y: my - (gest.my - v0.y) * kk };
     draw(); return;
   }
+  if (gest.mode === 'swait' && !gest.moved) {
+    if (Math.hypot(x - gest.x0, y - gest.y0) < 8) return;
+    gest.moved = true; gest.mode = 'scribble'; S.scribble = [gest.last];
+  }
+  if (gest.mode === 'scribble') { S.scribble.push(toImg(x, y)); draw(); return; }
   if (gest.mode === 'wait' && !gest.moved) {
     if (Math.hypot(x - gest.x0, y - gest.y0) < 6) return;
     gest.moved = true; gest.mode = 'brush';
@@ -1087,7 +1159,8 @@ function endPtr(e) {
   if (!gest) return;
   if (gest.mode === 'pinch') { if (ptrs.size === 0) gest = null; else gest = { mode: 'none' }; return; }
   if (gest.mode === 'brush') { endStroke(); if (e.pointerType !== 'mouse') S.cursor = null; draw(); }
-  if ((gest.mode === 'tap' || gest.mode === 'wait') && !gest.moved && e.type === 'pointerup') {
+  if (gest.mode === 'scribble') { const path = S.scribble; S.scribble = null; draw(); if (e.type === 'pointerup') finishScribble(path); }
+  if ((gest.mode === 'tap' || gest.mode === 'wait' || gest.mode === 'swait') && !gest.moved && e.type === 'pointerup') {
     const [ix, iy] = toImg(gest.x0, gest.y0);
     if (inImg(ix, iy)) onTap(Math.floor(ix), Math.floor(iy));
   }
@@ -1125,7 +1198,7 @@ const HINTS = {
   none: () => 'Nothing chosen: drag to move the picture, pinch to zoom. Tap a tool to paint again.',
 };
 const PHINTS = {
-  pick: 'Tap something to make it a part (− Smaller / + Larger to adjust), or ✨ Find parts to let the AI find them all.',
+  pick: 'Tap something, or scribble along it, to make it a part (− Smaller / + Larger to adjust). Or ✨ Find parts to let the AI find them all.',
   split: 'Tap a part to break it into smaller parts (the AI takes a few seconds).',
   join: 'Tap a part, then the parts to join to it.',
   brush: 'Tap a part to choose it, then drag to add to it. A stroke takes over the part it starts on (and areas in no part), never other parts. ＋ New part to draw a new one.',
@@ -1469,7 +1542,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p><b>1. Import</b> a photo. Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
     <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Tap the chosen colour again to change its paint: colour, shading, wash, edge highlight, metallic. Its shade, wash and highlight colours start on auto (worked out from the base colour); tap Shade, Wash or Highlight there to choose your own.</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
-    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between two modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap a part, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it (a stroke takes over the part it starts on and areas in no part, never other parts, so you can carve a new part out of an old one), the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
+    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between two modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap (or scribble along) a part, <b>✨ Tidy edges</b> pulls all the outlines onto the edges in the photo, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it (a stroke takes over the part it starts on and areas in no part, never other parts, so you can carve a new part out of an old one), the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
     <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>
     <p><b>Snap to edges</b> keeps taps and Brush strokes inside the sculpt's lines (crevices, rims). <b>Keep other colours</b> stops taps and Brush strokes spreading over colours already there (only the colour you start on is replaced). Untick either for free painting. The Eraser always rubs out exactly what's under it.</p>

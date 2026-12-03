@@ -45,7 +45,7 @@
         <button data-tool="erase" class="tool" title="Tap a painted bit to remove it, or drag to rub out">⌫ Eraser</button>
       </div>
       <div id="ptools" class="tools hidden">
-        <button data-ptool="pick" class="tool" title="Tap something: the AI outlines it as a new part">✦ Pick</button>
+        <button data-ptool="pick" class="tool" title="Tap something, or scribble along it: the AI outlines it as a new part">✦ Pick</button>
         <button data-ptool="brush" class="tool" title="Drag to add to the chosen part">🖌 Brush</button>
         <button data-ptool="erase" class="tool" title="Drag to rub out of the chosen part">⌫ Eraser</button>
         <button data-ptool="split" class="tool" title="Tap a part to break it into smaller parts">✂ Split</button>
@@ -58,7 +58,8 @@
     </div>
     <div id="parts-opts" class="row opts hidden">
       <button id="btn-parts" class="primary" title="Let the AI find all the parts (takes a little while)">✨ Find parts</button>
-      <button id="btn-parts-clear" title="Remove all the parts (the paint stays)">Clear all</button>
+      <button id="btn-tidy" title="Pull every part's outline onto the edges in the photo">✨ Tidy edges</button>
+      <button id="btn-parts-clear" title="Remove all the parts (the paint stays)">Clear</button>
       <span class="grow"></span><span id="parts-count" class="small"></span>
     </div>
     <div id="tool-opts" class="row opts">

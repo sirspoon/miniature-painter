@@ -95,6 +95,36 @@ async function load(want) {
   try { await loading; } finally { loading = null; }
 }
 
+// ---------- Tidy edges ----------
+// Pulls every part's outline onto the photo's edges: each part's mask is run through a guided filter (the photo's
+// lightness as the guide, in the part's box plus a margin), and each pixel goes to the part with the highest result,
+// or to no part where none reaches 0.5. Inside a part nothing changes; only pixels within a few px of an outline move.
+function tidyEdges(m) {
+  const t0 = performance.now(), W = G.w, H = G.h, P = new Uint8Array(m.parts), n = W * H, r = G.r, eps = 1e-3;
+  if (P.length !== n) throw new Error('size');
+  const bx = new Int32Array(256 * 4).fill(-1);
+  for (let i = 0; i < n; i++) { const id = P[i]; if (!id) continue; const x = i % W, y = (i / W) | 0, o = id * 4;
+    if (bx[o] < 0) { bx[o] = x; bx[o + 1] = y; bx[o + 2] = x; bx[o + 3] = y; continue; }
+    if (x < bx[o]) bx[o] = x; if (y < bx[o + 1]) bx[o + 1] = y; if (x > bx[o + 2]) bx[o + 2] = x; if (y > bx[o + 3]) bx[o + 3] = y; }
+  const bestP = new Float32Array(n), best = new Uint8Array(n), mg = 2 * r + 3;
+  for (let id = 1; id < 256; id++) {
+    const o = id * 4; if (bx[o] < 0) continue;
+    const x0 = Math.max(0, bx[o] - mg), y0 = Math.max(0, bx[o + 1] - mg), x1 = Math.min(W - 1, bx[o + 2] + mg), y1 = Math.min(H - 1, bx[o + 3] + mg);
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, k = bw * bh;
+    const I = new Float32Array(k), p = new Float32Array(k), Ip = new Float32Array(k), II = new Float32Array(k);
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const j = y * bw + x, i = (y0 + y) * W + x0 + x, v = G.I[i];
+      I[j] = v; II[j] = v * v; if (P[i] === id) { p[j] = 1; Ip[j] = v; } }
+    const mI = box(I, bw, bh, r), vI = box(II, bw, bh, r), mp = box(p, bw, bh, r), mIp = box(Ip, bw, bh, r);
+    for (let j = 0; j < k; j++) { const vi = vI[j] - mI[j] * mI[j], a = (mIp[j] - mI[j] * mp[j]) / (vi + eps); p[j] = a; Ip[j] = mp[j] - a * mI[j]; }
+    const ma = box(p, bw, bh, r), mb = box(Ip, bw, bh, r);
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const j = y * bw + x, i = (y0 + y) * W + x0 + x, q = ma[j] * I[j] + mb[j];
+      if (q > bestP[i]) { bestP[i] = q; best[i] = id; } }
+  }
+  let moved = 0;
+  for (let i = 0; i < n; i++) { const v = bestP[i] >= 0.5 ? best[i] : 0; if (v !== P[i]) { P[i] = v; moved++; } }
+  postMessage({ type: 'tidied', token: m.token, id: m.id, parts: P, moved, ms: performance.now() - t0 }, [P.buffer]);
+}
+
 // ---------- Guess parts ----------
 // The AI is asked about a grid of points over the figure (several points per decode), keeping its pieces that it is
 // sure of and that are stable (about the same size at slightly different thresholds). Overlapping near-copies are
@@ -215,6 +245,9 @@ self.onmessage = async (ev) => {
       inputs = await processor(img);
       embed = await model.get_image_embeddings(inputs);
       postMessage({ type: 'embedded', token: m.token, ms: performance.now() - t0, engine: used });
+    } else if (m.type === 'tidy') {
+      if (!G) throw new Error('no image');
+      tidyEdges(m);
     } else if (m.type === 'parts') {
       if (!embed) throw new Error('no image');
       await guessParts(m);

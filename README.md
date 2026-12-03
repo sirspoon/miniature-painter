@@ -21,13 +21,14 @@ shading. Every area with the same colour takes the same paint.
    A tap paints only the piece you tapped (separate bits of the AI's outline elsewhere are dropped), and warns if
    any of it is off-screen. Tapping something that already has a colour repaints it.
    **🧩 Parts / 🎨 Paint** at the top of the panel switch between two modes. **Parts** (optional) is for marking out
-   the parts first: **✨ Find parts** lets the AI find them all (and paints the base), **✦ Pick** makes what you tap a
-   part (− Smaller / + Larger), **✂ Split** asks the AI to break a part into smaller ones, **🔗 Join** joins the parts
+   the parts first: **✨ Find parts** lets the AI find them all (and paints the base), **✨ Tidy edges** pulls the parts' outlines
+   onto the photo's edges (it also runs after Find parts), **✦ Pick** makes what you tap a part (− Smaller / + Larger),
+   or scribble roughly along something and the AI outlines it as a part, **✂ Split** asks the AI to break a part into smaller ones, **🔗 Join** joins the parts
    you tap to the first one, **🖌 Brush** and **⌫ Eraser** edit the
    *chosen* part (tap a part to choose it: it's highlighted and the others dim): the Brush adds to it (a stroke takes over
    the part it starts on and areas in no part, never a third part, so a new part can be carved out of an old one), the Eraser rubs out of it only (with **Give to the part next to it**, on by default, the neighbouring
    part takes over what you rub out); **＋ New part** starts a new one and **🗑** removes the chosen part. Stray specks
-   and small holes are tidied after each stroke. **Clear all** removes them all (↶ undoes any of these). In
+   and small holes are tidied after each stroke. **Clear** removes them all (↶ undoes any of these). In
    **Paint**, a tap on a part paints exactly that part, and unpainted parts stay lightly tinted.
 4. **🖌 Brush** paints with the chosen colour; **⌫ Eraser**: tap a painted bit to remove that piece (− Less / + More),
    or drag to rub out. Pinch to zoom for detail; **↶** undoes. Tap the chosen tool again to choose nothing: then

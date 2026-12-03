@@ -38,6 +38,14 @@
   never restarts on the far side mid-stroke. Outlines toggle replaces "Show parts". Crop moved to ⋮.
   Data: `mini.labels` = colour index + 1 (old minis converted on open; `mini.areas` dropped). tools/smoke-test.js
   rewritten (phone, touch); edit-test.js removed.
+- v0.9 (2026-12-03): the owner found the Eraser did nothing with Snap on. Measured at phone zoom: snapped erase strokes
+  removed 0-10% of what free ones did (crest 0 vs 1950 px). Eraser drags no longer snap. The crevice map was far too
+  dense (15% of pixels after thickening; a 1.5 floor overrode the percentile): now the darkest 3% of the figure, fragments
+  under ~30 px dropped. Brush snapped/free on in-part strokes: collar 97%, boot 99%, cloth 94% (was 6-21%); across real
+  borders still held: into the disc 44%, base onto leg 14%, arm onto background 29%. Across crest strands: 28%
+  (strands are real lines; use Tap fill). Tuning script: tools/out (not committed); the measure is in the smoke test.
+  Also found: with Keep other colours on, an Eraser drag removed only the colour it started on, so a stroke begun on a
+  speck of another colour did nothing visible. Eraser drags now ignore both tick boxes (rub out whatever is under them).
 
 ## Ideas / to do (owner's wishes)
 - **Select similar** (tap one boot → other suggested) and auto-grouping by material.
@@ -52,7 +60,8 @@
 ## Decisions
 - v0.8: paint directly, no selection step; what you see is what's saved. Keep it that way (the owner found the
   select-then-assign flow confusing).
-- Snapping brush: crevices = prep.D below the figure's 22nd percentile, thickened 1 px. A stroke grows only from its
+- Snapping brush: crevices = darkest 3% of the figure in prep.D (no fixed floor above 1), fragments < ~6e-5 of the
+  photo dropped, thickened 1 px. The Eraser drag ignores Snap and Keep other colours (the owner needs it to always work; ↶ undoes slips). A stroke grows only from its
   own pixels (no restart mid-stroke, that leaked across lines); the first dab takes the patch under the centre if
   ≥15% of the circle, else the biggest patch; under 8% (fine texture) the stroke brushes normally.
 - Exclude = SAM with positive+negative points (better than subtracting the negative tap's own piece).

@@ -17,9 +17,10 @@ shading. Every area with the same colour takes the same paint.
 4. **🖌 Brush** paints with the chosen colour; **⌫ Eraser**: tap a painted bit to remove that piece (− Less / + More),
    or drag to rub out. Pinch to zoom for detail; **↶** undoes.
 5. **Snap to edges** (on by default) keeps taps and strokes inside the sculpt's lines: tap outlines are pulled onto
-   nearby light/dark edges, and a brush stroke stays on the patch it started on, stopping at crevices.
+   nearby light/dark edges, and a Brush stroke stays on the patch it started on, stopping at strong crevices.
    **Keep other colours** (on) stops taps and strokes spreading over other colours: only unpainted areas and the
-   colour you start on change. **Outlines** draws a line where colours meet.
+   colour you start on change. Neither applies to Eraser strokes: they always rub out exactly what's under them.
+   **Outlines** draws a line where colours meet.
 6. **Schemes** save the colours: apply one to another miniature or to *all* of them, duplicate it to try
    variations, share it as a link or file.
 7. **⋮ More**: save the painted image as a PNG, manage your paints, back up / restore everything as one file.
@@ -46,8 +47,8 @@ deploy from `main`, root. (Pages on a private repo needs a paid GitHub plan; a p
   recoloured in Lab space. Local detail (lightness minus a blurred copy) drives the wash and edge highlight;
   metallic raises contrast and fades highlights to white.
 - `js/app.js`: UI, tools, the paint map (`mini.labels`: per pixel 0 = unpainted or the colour's index + 1, into
-  `mini.roles`), schemes, storage (`js/store.js`). The snapping brush uses a crevice map (pixels clearly darker than
-  their surroundings, thickened a pixel) and floods inside the brush circle without crossing it.
+  `mini.roles`), schemes, storage (`js/store.js`). The snapping brush uses a crevice map (the darkest ~3% of the figure
+  relative to its surroundings, short fragments dropped, thickened a pixel) and floods inside the brush circle without crossing it.
 - A **scheme** is just `colour name → paint settings`, so it carries over to any miniature using the same names.
 
 ## Tests
@@ -57,7 +58,7 @@ erase (and cutting a bit out of an earlier fill), brush and eraser strokes, edge
 schemes, share links, and converting a mini saved by v0.7 or earlier. Example (the owner's test photo):
 ```
 CROP='[0,0.27,1,0.84]' FILLS='[[0.60,0.30,"Armour"],[0.473,0.80,"Base"],[0.517,0.263,"Metal trim"]]' \
-CUT='[0.54,0.088,0.574,0.188]' EDGE='[0.60,0.25,-0.13,0.0]' node tools/smoke-test.js photo.jpg
+CUT='[0.54,0.088,0.574,0.188]' EDGE='[0.60,0.25,-0.13,0.0]' INPART='[0.42,0.40,0.08,0.05]' node tools/smoke-test.js photo.jpg
 ```
 Screenshots go to `tools/out/`.
 

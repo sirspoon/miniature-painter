@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '0.8';
+export const VERSION = '0.9';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -263,15 +263,18 @@ function strayBits(M, w, h) {
 
 // ---------- edges (for the snapping brush) ----------
 // Crevices and outlines: pixels clearly darker than their surroundings (prep.D = lightness minus its local mean).
-// The threshold adapts to the photo: the darkest ~22% of the figure's pixels (background excluded).
-function computeEdges(prep) {
+// Only strong, long lines count (the darkest ~3% of the figure's pixels, short fragments dropped): with more, textured
+// areas were boxed in and strokes did almost nothing on a phone (v0.8).
+function computeEdges(prep, frac = 0.03, minComp = Math.max(15, Math.round(prep.L.length * 6e-5))) {
   const { L, D } = prep, n = L.length, hist = new Uint32Array(400);
   let cnt = 0;
   for (let i = 0; i < n; i++) if (L[i] > 18) { const v = Math.max(0, Math.min(399, (-D[i] * 10) | 0)); hist[v]++; cnt++; }
   let thr = 2.5, c = 0;
-  if (cnt) for (let k = 399; k >= 0; k--) { c += hist[k]; if (c >= cnt * 0.22) { thr = Math.max(1.5, k / 10); break; } }
+  if (cnt) for (let k = 399; k >= 0; k--) { c += hist[k]; if (c >= cnt * frac) { thr = Math.max(1, k / 10); break; } }
   const E0 = new Uint8Array(n);
   for (let i = 0; i < n; i++) if (-D[i] > thr) E0[i] = 1;
+  // drop short fragments (texture, small details): only long lines stop the brush
+  if (minComp) for (const comp of components(E0, prep.w, prep.h, true)) if (comp.length < minComp) for (const i of comp) E0[i] = 0;
   // thicken by a pixel so small gaps in the lines close and strokes can't slip through diagonally
   const w = prep.w, h = prep.h, E = E0.slice();
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
@@ -281,20 +284,41 @@ function computeEdges(prep) {
   return E;
 }
 
+// 8-connected components of a mask (lists of pixel indices)
+function components(M, w, h) {
+  const seen = new Uint8Array(M.length), out = [], stack = [];
+  for (let s0 = 0; s0 < M.length; s0++) {
+    if (!M[s0] || seen[s0]) continue;
+    const comp = []; stack.push(s0); seen[s0] = 1;
+    while (stack.length) {
+      const i = stack.pop(); comp.push(i);
+      const x = i % w, y = (i / w) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const j = ny * w + nx; if (M[j] && !seen[j]) { seen[j] = 1; stack.push(j); }
+      }
+    }
+    out.push(comp);
+  }
+  return out;
+}
+
 // ---------- brush / eraser ----------
 function startStroke(ix, iy, erase) {
   finishLast();
   const L = S.mini.labels, w = S.orig.width;
   const start = L[Math.floor(iy) * w + Math.floor(ix)] || 0;
-  S.stroke = { erase, value: erase ? 0 : S.active + 1, start, protect: protectOn(), snap: snapOn() && !!S.edges,
+  // The Eraser rubs out exactly what's under it: snapped, it barely removed anything in detailed areas.
+  // (Neither tick box applies to it; ↶ undoes a slip.)
+  S.stroke = { erase, value: erase ? 0 : S.active + 1, start, protect: protectOn(), snap: !erase && snapOn() && !!S.edges,
     T: new Uint8Array(L.length), before: pushUndo(), first: true, n: 0 };
   dab(ix, iy);
 }
 // Can the stroke change this pixel? With "Keep other colours" the brush paints unpainted pixels, its own colour and
-// the colour it started on; the eraser removes only the colour it started on (anything, if it started on bare photo).
+// the colour it started on. The eraser removes everything under it: limited to the colour it started on, a stroke
+// begun on a speck of another colour seemed to do nothing (v0.9).
 function strokeMay(st, v) {
-  if (!st.protect) return true;
-  if (st.erase) return !st.start || v === st.start;
+  if (st.erase || !st.protect) return true;
   return !v || v === st.value || v === st.start;
 }
 function dab(ix, iy) {
@@ -892,7 +916,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Tap the chosen colour again to change its paint: colour, shading, wash, edge highlight, metallic.</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger. Tapping a part that already has a colour repaints it.</p>
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
-    <p><b>Snap to edges</b> keeps taps and brush strokes inside the sculpt's lines (crevices, rims). <b>Keep other colours</b> stops them spreading over colours already there (only the colour you start on is replaced). Untick either for free painting.</p>
+    <p><b>Snap to edges</b> keeps taps and Brush strokes inside the sculpt's lines (crevices, rims). <b>Keep other colours</b> stops taps and Brush strokes spreading over colours already there (only the colour you start on is replaced). Untick either for free painting. The Eraser always rubs out exactly what's under it.</p>
     <p><b>Outlines</b> draws a line where colours meet. Hold ◐ Original to compare with the photo. ↶ undoes.</p>
     <p><b>Schemes</b> save the colours so you can apply them to other miniatures, or all of them at once, and share them as a link or file.</p>
     <p class="small">Version ${VERSION}. The AI select model (~14 MB) downloads the first time; after that the app works offline.</p></div>`))));
@@ -1106,4 +1130,4 @@ async function start() {
   }
 }
 start();
-window.MP = { S, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme };
+window.MP = { S, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme };

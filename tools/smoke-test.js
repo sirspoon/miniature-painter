@@ -4,7 +4,8 @@
 // Usage: node tools/smoke-test.js <photo> [url]   (serve the folder first: python3 -m http.server 8765)
 // Env: CROP='[x0,y0,x1,y1]' (fractions), FILLS='[[x,y,"Role"],...]' (fractions of the cropped photo),
 //      CUT='[x,y,x2,y2]': a fill tap at x,y whose piece covers x2,y2, which a tap erase should then remove,
-//      EDGE='[x,y,dx,dy]': a brush stroke from x,y moving by dx,dy (fractions) that should stop at a crevice.
+//      EDGE='[x,y,dx,dy]': a brush stroke from x,y moving by dx,dy (fractions) that should stop at a crevice,
+//      INPART='[x,y,dx,dy]': one inside a single part, which snapping should hardly limit.
 const { chromium, devices } = require('playwright');
 const path = require('path');
 const fs = require('fs');
@@ -103,6 +104,12 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     ok(await count(v) < e0, `Eraser drag rubs out (${e0} -> ${await count(v)})`);
     await page.click('#btn-undo');
     ok(await count(v) === e0, 'undo the rub-out');
+    // with Snap to edges on, the Eraser still removes everything under it (v0.9: snapped, it removed almost nothing),
+    // and a stroke starting on another colour (the disc trim) still rubs out the armour
+    const rub = async (snap) => { await page.evaluate((s) => { document.getElementById('snap').checked = s; }, snap); const c = await count(v); await stroke([sx - 25, sy - 6], [sx + 25, sy + 6]); const d = c - await count(v); if (d) await page.click('#btn-undo'); return d; };
+    const rs = await rub(true), rf = await rub(false);
+    await page.check('#snap');
+    ok(rs > 0 && rs >= rf * 0.95, `Eraser drag removes the same with Snap on (${rs} vs ${rf} px)`);
     await page.click('[data-tool="brush"]');
     await pick(role);
     const b0 = await count(v);
@@ -145,6 +152,16 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     await page.uncheck('#snap'); await stroke(a, b); const free = await count(gv); await page.click('#btn-undo');
     await page.check('#snap'); await page.check('#protect');
     ok(snapped > 0 && snapped < free * 0.9, `snapping keeps the brush inside the lines (${snapped} vs ${free} px unsnapped)`);
+    // ...but a stroke inside one part paints most of what a free stroke does (INPART='[x,y,dx,dy]')
+    if (process.env.INPART) {
+      const [x, y, dx, dy] = JSON.parse(process.env.INPART);
+      await page.uncheck('#protect');
+      const a = await scr(x, y), b = await scr(x + dx, y + dy);
+      await stroke(a, b); const sn = await count(gv); await page.click('#btn-undo');
+      await page.uncheck('#snap'); await stroke(a, b); const fr = await count(gv); await page.click('#btn-undo');
+      await page.check('#snap'); await page.check('#protect');
+      ok(sn >= fr * 0.8, `a snapped stroke inside one part isn't boxed in (${sn} vs ${fr} px unsnapped)`);
+    }
   }
 
   // 8. Paint editor via the chosen chip, schemes, share link

@@ -2,7 +2,7 @@
 // App files: network first (revalidated with the server, skipping the browser's HTTP cache, so updates show
 // on the next open), falling back to the cache when offline.
 // The AI library from the CDN is versioned, so it's cache first. (Model files are cached by transformers.js itself.)
-const CACHE = 'mini-painter-v19';
+const CACHE = 'mini-painter-v20';
 const SHELL = ['./', 'index.html', 'style.css', 'js/app.js', 'js/render.js', 'js/store.js', 'js/paints.js', 'js/sam-worker.js',
   'manifest.webmanifest', 'icon.svg', 'LICENSE', 'THIRD_PARTY_NOTICES.md'];
 self.addEventListener('install', e => {

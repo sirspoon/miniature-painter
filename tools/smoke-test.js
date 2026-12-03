@@ -307,6 +307,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     ok(pk.id > 0 && pk.last === 'parts' && /New part/.test(pk.info), `✦ Pick makes the tapped piece a part (${pk.n0 - 1} -> ${pk.n1 - 1} parts)`);
     await page.click('#last-ok');
     // 🖌 Brush / ⌫ Eraser edit the chosen part only (made-up part map: part 1 left of cx, part 2 right, a speck of 2 in 1)
+    const wh = await page.evaluate(() => [MP.S.orig.width, MP.S.orig.height]);
     await page.click('[data-ptool="brush"]');
     ok(await page.isVisible('#brush-size') && await page.isVisible('#sel-row') && !(await page.isVisible('#protect-opt')), 'Parts 🖌 Brush shows the size and the chosen part');
     const ed = await page.evaluate(() => {
@@ -336,9 +337,15 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     ok(ed.speck === 1, `a stray speck of another part inside it is tidied away (${ed.speck})`);
     ok(ed.on.other === 2 && ed.off.other === 2, `Parts ⌫ Eraser only rubs out the chosen part (${ed.on.other}, ${ed.off.other})`);
     ok(ed.on.near === 2 && ed.on.far === 2 && ed.off.near === 0 && ed.off.far === 0, `"Give to the part next to it": the neighbour takes over what's rubbed out (${ed.on.near}, ${ed.on.far}); off, no part (${ed.off.near}, ${ed.off.far})`);
-    await page.click('[data-ptool="erase"]');
-    await ptap([pk.ix, pk.iy]);
-    ok(await page.evaluate((p) => MP.S.selPart === MP.S.mini.parts[p.iy * MP.S.orig.width + p.ix] && MP.S.selPart > 0, pk), 'tapping a part chooses it');
+    // a real tap with the Brush (and with the Eraser) chooses the part and changes nothing
+    for (const pt of ['brush', 'erase']) {
+      if (await page.evaluate((pt) => MP.S.ptool !== pt, pt)) await page.click(`[data-ptool="${pt}"]`);
+      await page.evaluate(() => { MP.S.selPart = 0; });
+      const before = await page.evaluate(() => MP.S.mini.parts.join(''));
+      const [tx, ty] = await scr(pk.ix / wh[0], pk.iy / wh[1]);
+      await page.touchscreen.tap(tx, ty); await page.waitForTimeout(150);
+      ok(await page.evaluate(([p, b]) => MP.S.selPart === MP.S.mini.parts[p.iy * MP.S.orig.width + p.ix] && MP.S.selPart > 0 && MP.S.mini.parts.join('') === b, [pk, before]), `a tap with the Parts ${pt === 'brush' ? '🖌 Brush' : '⌫ Eraser'} chooses the part (and changes nothing)`);
+    }
     await page.click('#sel-del');
     ok(await page.evaluate((p) => MP.S.mini.parts[p.iy * MP.S.orig.width + p.ix] === 0, pk), '🗑 removes the chosen part');
     await page.click('[data-mode="paint"]');

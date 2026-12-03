@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab, autoColours } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '1.9';
+export const VERSION = '2.0';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1037,8 +1037,11 @@ cv.addEventListener('pointerdown', (e) => {
   }
   if (ptrs.size > 2) return;
   const [ix, iy] = toImg(x, y);
-  const mode = brushTool() || (S.tool === 'crop' ? 'crop' : 'tap');
-  gest = { mode, x0: x, y0: y, moved: false, v: { ...S.view }, last: [ix, iy] };
+  const bt = brushTool();
+  // The Eraser, and the Brush in Parts mode, wait to see if this is a tap (remove the piece / choose the part) or a drag
+  const wait = bt === 'erase' || (bt === 'brush' && S.mode === 'parts');
+  const mode = wait ? 'wait' : bt || (S.tool === 'crop' ? 'crop' : 'tap');
+  gest = { mode, erase: bt === 'erase', x0: x, y0: y, moved: false, v: { ...S.view }, last: [ix, iy] };
   if (mode === 'brush') {
     if (S.mode === 'paint' && !S.mini.roles.length) { status('Add a colour first', 2000); gest.mode = 'none'; return; }
     S.cursor = [ix, iy]; startStroke(ix, iy, false); strokeShow();
@@ -1060,11 +1063,10 @@ cv.addEventListener('pointermove', (e) => {
     S.view = { s, x: mx - (gest.mx - v0.x) * kk, y: my - (gest.my - v0.y) * kk };
     draw(); return;
   }
-  if (gest.mode === 'erase' && !gest.moved) {
-    // the Eraser waits to see if this is a tap (remove the piece) or a drag (rub out)
+  if (gest.mode === 'wait' && !gest.moved) {
     if (Math.hypot(x - gest.x0, y - gest.y0) < 6) return;
     gest.moved = true; gest.mode = 'brush';
-    const [lx, ly] = gest.last; startStroke(lx, ly, true);
+    const [lx, ly] = gest.last; startStroke(lx, ly, gest.erase);
   }
   if (gest.mode === 'brush') {
     const [ix, iy] = toImg(x, y), [lx, ly] = gest.last;
@@ -1085,7 +1087,7 @@ function endPtr(e) {
   if (!gest) return;
   if (gest.mode === 'pinch') { if (ptrs.size === 0) gest = null; else gest = { mode: 'none' }; return; }
   if (gest.mode === 'brush') { endStroke(); if (e.pointerType !== 'mouse') S.cursor = null; draw(); }
-  if ((gest.mode === 'tap' || gest.mode === 'erase') && !gest.moved && e.type === 'pointerup') {
+  if ((gest.mode === 'tap' || gest.mode === 'wait') && !gest.moved && e.type === 'pointerup') {
     const [ix, iy] = toImg(gest.x0, gest.y0);
     if (inImg(ix, iy)) onTap(Math.floor(ix), Math.floor(iy));
   }

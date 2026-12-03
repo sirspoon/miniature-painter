@@ -111,6 +111,9 @@
 - v1.9 (2026-12-03): the owner couldn't brush a new part (the sash) over an existing part (the leg). The parts Brush
   now works like Keep other colours: a stroke takes over areas in no part and the part it starts on, never a third
   part (`start` = the part under the finger at the stroke's start, not the chosen part).
+- v2.0 (2026-12-03): the owner couldn't choose a part with the Brush: a tap started a stroke at once. In Parts mode
+  the Brush now waits like the Eraser (gesture mode 'wait': a drag past 6 px starts the stroke, a tap goes to
+  `partTap` and chooses the part). In Paint mode the Brush still paints from the first touch.
 
 ## Ideas / to do (owner's wishes)
 - **Name the guessed parts** (level 2 of ✨ Parts): try an in-browser recognition model (CLIP-like, ~100-150 MB) on

@@ -97,6 +97,10 @@
   (`newPartId`) when it starts on none; "Keep other colours" reads "Keep other parts" there (only unassigned pixels
   and the stroke's own part change). `brushTool()` gives the brush-like tool in either mode (gestures, cursor);
   `updateToolOpts` shows size / Snap / Keep per tool. During a parts stroke only the overlay is redrawn (`strokeShow`).
+- v1.7 (2026-12-03): the owner asked that erasing next to a neighbouring part hand the area to that neighbour, as an
+  option. Parts Eraser option "Give to the part next to it" (#give, on by default, shown only for the parts Eraser):
+  at the end of a drag, `giveToNeighbours` spreads neighbouring parts (never the part a pixel came from) breadth
+  first through what was rubbed out; bits touching no other part stay in none. Taps (remove a whole part) ignore it.
 
 ## Ideas / to do (owner's wishes)
 - **Name the guessed parts** (level 2 of ✨ Parts): try an in-browser recognition model (CLIP-like, ~100-150 MB) on

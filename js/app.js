@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab, autoColours } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '1.6';
+export const VERSION = '1.7';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -531,6 +531,29 @@ function startStroke(ix, iy, erase) {
     T: new Uint8Array(L.length), before, first: true, n: 0 };
   dab(ix, iy);
 }
+// Parts Eraser with "Give to the part next to it": what was rubbed out goes to the part next to it (other than the
+// part it came from), spreading in from the edges of the rubbed-out area; bits touching no other part stay in none.
+function giveToNeighbours(st) {
+  const P = S.mini.parts, B = st.before, w = S.orig.width, n = P.length;
+  const gone = (i) => B[i] && !P[i] && st.T[i];
+  let q = [];
+  for (let i = 0; i < n; i++) if (gone(i)) {
+    const x = i % w;
+    for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w])
+      if (j >= 0 && j < n && P[j] && !gone(j) && P[j] !== B[i]) { q.push(i, P[j]); break; }
+  }
+  while (q.length) { // breadth first, a ring at a time
+    const nq = [];
+    for (let k = 0; k < q.length; k += 2) {
+      const i = q[k], id = q[k + 1]; if (P[i]) continue;
+      P[i] = id;
+      const x = i % w;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w])
+        if (j >= 0 && j < n && !P[j] && gone(j) && B[j] !== id) nq.push(j, id);
+    }
+    q = nq;
+  }
+}
 const strokeLayer = (layer) => layer === 'parts' ? S.mini.parts : S.mini.labels;
 // Can the stroke change this pixel? With "Keep other colours" the brush paints unpainted pixels, its own colour and
 // the colour it started on. The eraser removes everything under it: limited to the colour it started on, a stroke
@@ -613,6 +636,7 @@ function dab(ix, iy) {
 function endStroke() {
   const st = S.stroke; if (!st) return;
   S.stroke = null;
+  if (st.layer === 'parts' && st.erase && st.n && $('give').checked) giveToNeighbours(st);
   if (!st.n) { S.undo.pop(); updateUndo(); }
   if (st.blocked > 4 && !S.toldSnap) { S.toldSnap = true; status('Snap to edges kept the stroke on its part. Start a new stroke on the next part, or untick Snap to edges.', 4500); }
   partsChanged();
@@ -849,6 +873,7 @@ function updateToolOpts() {
   $('brush-opt').classList.toggle('hidden', !brushTool());
   $('tool-opts').classList.toggle('hidden', S.tool === 'crop' || (parts && !(t === 'brush' || t === 'erase' || t === 'pick')));
   $('protect-opt').classList.toggle('hidden', parts && t !== 'brush');
+  $('give-opt').classList.toggle('hidden', !(parts && t === 'erase'));
   $('protect-txt').textContent = parts ? 'Keep other parts' : 'Keep other colours';
 }
 function updatePartsCount() {
@@ -1050,7 +1075,7 @@ const PHINTS = {
   split: 'Tap a part to break it into smaller parts (the AI takes a few seconds).',
   join: 'Tap a part, then the parts to join to it.',
   brush: 'Drag to add to a part: start on the part to extend it, or off any part to make a new one.',
-  erase: 'Drag to rub out of parts, or tap a part to remove it (the paint stays).',
+  erase: 'Drag to rub out of parts (with "Give to the part next to it", the part next door takes it over), or tap a part to remove it.',
   none: 'Nothing chosen: drag to move the picture, pinch to zoom.',
 };
 const activeName = () => S.mini && S.mini.roles[S.active] || '';
@@ -1390,7 +1415,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p><b>1. Import</b> a photo. Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
     <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Tap the chosen colour again to change its paint: colour, shading, wash, edge highlight, metallic. Its shade, wash and highlight colours start on auto (worked out from the base colour); tap Shade, Wash or Highlight there to choose your own.</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
-    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between two modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap a part, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> adds to a part (start the stroke on it; off any part makes a new one), <b>⌫ Eraser</b> rubs out of parts (a tap removes a whole part). Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
+    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between two modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap a part, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> adds to a part (start the stroke on it; off any part makes a new one), <b>⌫ Eraser</b> rubs out of parts (with <b>Give to the part next to it</b> ticked, the neighbouring part takes over what you rub out; a tap removes a whole part). Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
     <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>
     <p><b>Snap to edges</b> keeps taps and Brush strokes inside the sculpt's lines (crevices, rims). <b>Keep other colours</b> stops taps and Brush strokes spreading over colours already there (only the colour you start on is replaced). Untick either for free painting. The Eraser always rubs out exactly what's under it.</p>

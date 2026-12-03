@@ -24,8 +24,8 @@ shading. Every area with the same colour takes the same paint.
    the parts first: **✨ Find parts** lets the AI find them all (and paints the base), **✦ Pick** makes what you tap a
    part (− Smaller / + Larger), **✂ Split** asks the AI to break a part into smaller ones, **🔗 Join** joins the parts
    you tap to the first one, **🖌 Brush** adds to a part (start the stroke on it; started off any part it makes a new
-   one; **Keep other parts** stops it taking from other parts), **⌫ Eraser** rubs out of parts (a tap removes a whole
-   part), **Clear all** removes them all (↶ undoes any of these). In
+   one; **Keep other parts** stops it taking from other parts), **⌫ Eraser** rubs out of parts (with **Give to the
+   part next to it**, on by default, the neighbouring part takes over what you rub out; a tap removes a whole part), **Clear all** removes them all (↶ undoes any of these). In
    **Paint**, a tap on a part paints exactly that part, and unpainted parts stay lightly tinted.
 4. **🖌 Brush** paints with the chosen colour; **⌫ Eraser**: tap a painted bit to remove that piece (− Less / + More),
    or drag to rub out. Pinch to zoom for detail; **↶** undoes. Tap the chosen tool again to choose nothing: then

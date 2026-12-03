@@ -321,6 +321,25 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     await stroke([sx0 + 40, sy0 + 10], [sx0 + 25, sy0 + 6]);
     const c2 = await pc(pid);
     ok(c2 < c1, `Parts ⌫ Eraser drag rubs out of it (${c1} -> ${c2} px)`);
+    // "Give to the part next to it": rubbing out next to another part gives it that part; off, it goes to no part
+    const give = await page.evaluate(() => {
+      const S = MP.S, w = S.orig.width, h = S.orig.height, keep = S.mini.parts.slice(), P = S.mini.parts;
+      const run = (on) => {
+        P.fill(0); // part 1 on the left of x = cx, part 2 on the right, in a box in the middle
+        const cx = w >> 1, cy = h >> 1;
+        for (let y = cy - 30; y < cy + 30; y++) for (let x = cx - 60; x < cx + 60; x++) P[y * w + x] = x < cx ? 1 : 2;
+        document.getElementById('give').checked = on;
+        document.getElementById('brush-size').value = 10 * S.view.s; // 10 image px across
+        MP.startStroke(cx - 6, cy, true); for (let k = 0; k <= 10; k++) MP.dab(cx - 6 - k * 4, cy); MP.endStroke(); // rubs out x = cx-51..cx-1, next to part 2
+        const r = { near: P[cy * w + cx - 3], far: P[cy * w + cx - 48] };
+        return r;
+      };
+      const on = run(true), off = run(false);
+      S.mini.parts = keep; document.getElementById('give').checked = true; MP.updateOverlay();
+      return { on, off };
+    });
+    ok(give.on.near === 2 && give.off.near === 0, `Parts ⌫ Eraser "Give to the part next to it": the neighbour takes it over (${give.on.near}), off it's no part (${give.off.near})`);
+    ok(give.on.far === 2 && give.off.far === 0, `...spreading through all that was rubbed out next to it (far end: ${give.on.far})`);
     await page.evaluate(() => { document.getElementById('protect').checked = true; document.getElementById('snap').checked = true; });
     await ptap([pk.ix, pk.iy]);
     ok(await page.evaluate((p) => MP.S.mini.parts[p.iy * MP.S.orig.width + p.ix] === 0, pk), 'Parts ⌫ Eraser tap removes the whole part');

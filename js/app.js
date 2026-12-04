@@ -3,7 +3,7 @@ import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex, valueBoxes } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '4.7';
+export const VERSION = '4.8';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -2236,10 +2236,16 @@ function syncProjectFrom(m, p) {
     const k = projKey(p, r); if (k && k !== r) delete p.paint[k]; p.paint[r] = clone(sp); });
   return JSON.stringify([p.names, p.paint]) !== before;
 }
-// the project's colours replace the model's colours of the same names (a model opened after another was changed)
+// the project's colours replace the model's colours of the same names (a model opened after another was changed).
+// v4.8: a pattern's or blend's placement stays the model's own (where it sits on this model's pose); the project
+// shares the colours, which kind it is (and linear / radial). A model without it yet starts with the latest placement.
+const PLACE_KEYS = ['angle', 'from', 'to', 'cx', 'cy', 'across', 'size', 'stretch', 'ratio', 'sx', 'sy', 'opacity', 'curve', 'folds'];
 function applyProjectTo(m, p) {
   if (!m || !p) return;
-  for (const r of m.roles) { const k = projKey(p, r); if (k) m.paint[r] = clone(p.paint[k]); }
+  for (const r of m.roles) { const k = projKey(p, r); if (!k) continue;
+    const src = clone(p.paint[k]), mine = m.paint[r]?.pattern;
+    if (src.pattern && mine && mine.kind === src.pattern.kind) for (const key of PLACE_KEYS) if (key in mine) src.pattern[key] = mine[key];
+    m.paint[r] = src; }
 }
 // models from before v4.6 go into a project "My models"
 async function adoptOrphans() {

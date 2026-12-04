@@ -62,13 +62,30 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   // v4.7: a colour changed on a named part isn't put back to the project's when the parts change before it's saved
   await page.evaluate(() => { MP.S.mini.paint.Cloak = { ...MP.S.mini.paint.Cloak, hex: '#2040c0' }; MP.partsChanged(); });
   ok(await page.evaluate(() => MP.S.mini.paint.Cloak.hex === '#2040c0'), 'a colour changed on a named part stays when the parts change (before saving)');
+  // v4.8: a blend's kind and colours are the project's, its placement each model's own
+  const setP = (o) => page.evaluate((o) => { const c = MP.S.mini.paint.Cloak; c.pattern = o === null ? undefined : { ...(c.pattern || {}), ...o }; if (o === null) delete c.pattern; return MP.saveNow(); }, o);
+  await setP({ kind: 'blend', hex: '#f2c81d', name: '', type: 'linear', across: 'part', angle: 90, from: 0, to: 1, cx: 0.5, cy: 0.5, curve: 0, folds: 0, size: 0.03, stretch: 1, ratio: 0.5 }); // on model 1
+  await page.evaluate((id) => MP.openMini(id), m2); await page.waitForTimeout(200);
+  const b2 = await page.evaluate(() => MP.S.mini.paint.Cloak.pattern);
+  ok(b2 && b2.kind === 'blend' && b2.angle === 90, 'a blend added on one model reaches the others (starting with its placement)');
+  await setP({ angle: 30, from: 0.2, hex: '#3d8fd1' }); // model 2: its own angle and range, a new Colour 2
+  await page.evaluate((id) => MP.openMini(id), m1); await page.waitForTimeout(200);
+  const b1 = await page.evaluate(() => MP.S.mini.paint.Cloak.pattern);
+  ok(b1.angle === 90 && b1.from === 0 && b1.hex === '#3d8fd1', `...each model keeps its own placement while the colours are shared (model 1: ${b1.angle}°, from ${b1.from}, ${b1.hex})`);
+  await setP({ type: 'radial' });
+  await page.evaluate((id) => MP.openMini(id), m2); await page.waitForTimeout(200);
+  const b3 = await page.evaluate(() => MP.S.mini.paint.Cloak.pattern);
+  ok(b3.type === 'radial' && b3.angle === 30 && b3.from === 0.2, 'linear / radial is shared (model 2 keeps its angle and range)');
+  await setP(null);
+  await page.evaluate((id) => MP.openMini(id), m1); await page.waitForTimeout(200);
+  ok(await page.evaluate(() => !MP.S.mini.paint.Cloak.pattern), 'taking the blend off one model takes it off the project');
   // transfer
   await page.click('#btn-library'); await page.click('.hb-back'); await page.waitForSelector('.hp-tr');
   await page.screenshot({ path: path.join(out, 'v46-home.png') });
   await page.click('.hp-tr'); await page.fill('#sheet .pf-name', 'Orcs (league)'); await page.click('#sheet .pf-ok');
   await page.waitForSelector('#home .proj-title >> text=Orcs (league)');
-  const tp = await page.evaluate(() => MP.S.projects.find(p => p.name === 'Orcs (league)'));
-  ok(tp && tp.category === 'Team game' && tp.names.includes('Cloak') && tp.paint.Cloak.hex === '#a01020' && !(await page.isVisible('#home .item >> text=Open')), '⇄ Transfer makes a new project with the part names and colours (same category, no models)');
+  const [tp, sp] = await page.evaluate(() => [MP.S.projects.find(p => p.name === 'Orcs (league)'), MP.S.projects.find(p => p.name === 'Orcs')]);
+  ok(tp && tp.category === 'Team game' && tp.names.includes('Cloak') && tp.paint.Cloak.hex === sp.paint.Cloak.hex && !(await page.isVisible('#home .item >> text=Open')), '⇄ Transfer makes a new project with the part names and colours (same category, no models)');
   await page.screenshot({ path: path.join(out, 'v46-transfer.png') });
   // a model from before projects goes into "My models" on the next start
   await page.evaluate(async () => { const m = { ...MP.S.mini, id: 'old-' + Date.now(), name: 'Old one' }; delete m.projectId;

@@ -10,7 +10,8 @@ shading. Every area with the same colour takes the same paint.
 0. **Projects** (the title screen; ☰ opens it): a project holds the photos of one army, team or game's models, grouped
    by its **category** (set when creating it). It collects the part names and colours used on its models: a new model
    starts with the project's colours, 🏷 Name offers the project's names first (with their colour), and a colour
-   changed on one model is used on the project's other models (when they're opened). **⇄ Transfer** starts a new
+   changed on one model is used on the project's other models (when they're opened). A pattern or blend is shared
+   too (its colours, kind, linear/radial), but where it sits (angle, From/To, centre, size, shift…) is each model's own. **⇄ Transfer** starts a new
    project with another project's part names and/or colours. ⋯ on a project renames it, changes its category or
    deletes it; ⋯ on a model renames, moves or deletes it. Models from before v4.6 are in "My models".
 1. **Import** a photo (＋ Add a model, in a project). Grey or white undercoated minis on a plain, darker background work best. **⋮ → Crop photo**

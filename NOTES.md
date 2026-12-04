@@ -356,6 +356,11 @@
   partsChanged, undoing changes not yet saved (now the project's colour is only used for a colour new to the model, or
   once for an unused default colour); (2) the unused-default-colour photo refresh dropped a pattern added meanwhile.
   Test: tools/blend-test.js (6 checks); projects-test has the revert check.
+- v4.8 (2026-12-04): a pattern's / blend's **placement is per model**; the project shares its colours, which kind it
+  is and linear/radial. `applyProjectTo` keeps the model's PLACE_KEYS (angle, from, to, cx, cy, across, size,
+  stretch, ratio, sx, sy, opacity, curve, folds) when the model already has the same kind; otherwise (new model, or
+  first time with that kind) it starts with the project's latest placement (the last saved model's). None on one
+  model takes it off the project. projects-test: 15 checks.
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

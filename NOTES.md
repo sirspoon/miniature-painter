@@ -497,6 +497,13 @@
   (tools/colsplit-eval.js on saved parts): noble-new face and glove off the helmet part; owner's 245 braid off the
   ribbons; team models 0–3 splits each; unpainted models none. ~0.2 s. Doesn't split one paint's black helmet from
   black chest (same paint), nor the grass from the black rim (textured grass). Test: tools/colsplit-test.js.
+- v6.1 (2026-12-04): **Schemes on the project screen; schemes shown as colours.** Owner asked for the schemes in the
+  project screen and for the schemes lists to stop listing every part name. Project screen: a "Colour schemes" section
+  (the ones on this project's models first, "On N models here"), each with "Apply to all models"
+  (`applySchemeToProject`, shared with the Schemes sheet's "Apply to the whole project"; project colours now replaced
+  case-aside), and "💾 Save the project's colours as a scheme" moved there. Schemes sheet and project screen show a
+  scheme as all its colours (`schemeDots(roles, true)`: wrapping swatches, each named in its title) with the buttons
+  in one row underneath. Test: tools/scheme-test.js (10 checks).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

@@ -5,7 +5,7 @@ import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 
-export const VERSION = '6.0';
+export const VERSION = '6.1';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -2496,7 +2496,17 @@ function applyNames(names, join, tiny) {
 }
 
 // ---------- schemes ----------
-const schemeDots = (roles) => `<span class="dots">${Object.values(roles).slice(0, 10).map(p => `<i style="background:${p.hex}"></i>`).join('')}</span>`;
+const schemeDots = (roles, all = false) => all // (all: every colour, wrapping, each named on hover / long press; v6.1)
+  ? `<span class="dots all">${Object.entries(roles).map(([n, p]) => `<i style="background:${p.hex}" title="${esc(n)}"></i>`).join('')}</span>`
+  : `<span class="dots">${Object.values(roles).slice(0, 10).map(p => `<i style="background:${p.hex}"></i>`).join('')}</span>`;
+// a scheme on every model of a project, and as the project's colours (v4.6; v6.1 also from the project screen)
+async function applySchemeToProject(sc, P) {
+  for (const [k, sp] of Object.entries(sc.roles)) { const pk = projKey(P, k); if (pk && pk !== k) delete P.paint[pk]; P.paint[k] = clone(sp); }
+  await saveProject(P);
+  const m = S.mini && S.mini.projectId === P.id ? S.mini : null;
+  for (const mm of await DB.all('minis')) if (mm.projectId === P.id && (!m || mm.id !== m.id)) { applyScheme(mm, sc); mm.updated = Date.now(); await DB.put('minis', mm); }
+  if (m) { pushUndo(); applyScheme(m, sc); partsChanged(); await saveNow(); }
+}
 // v5.9: a scheme's colours replace the model's colours of the same names (case aside; a pattern's placement stays the
 // model's own); the model's other colours stay as they are. (It used to replace all of them, so a colour only some
 // models have, say Gems, was wiped off a model when a scheme saved from another model was applied.)
@@ -2541,21 +2551,17 @@ function openSchemes() {
     const list = h(`<div class="list"></div>`);
     if (!S.schemes.length) list.appendChild(h(`<div class="small">None yet. Paint a miniature, then save its colours here to reuse them on others.</div>`));
     [...S.schemes].sort((a, b) => b.updated - a.updated).forEach(sc => {
-      const it = h(`<div class="item${m && m.schemeId === sc.id ? ' cur' : ''}"><div class="grow"><b>${esc(sc.name)}</b>${schemeDots(sc.roles)}
-        <div class="small">${Object.keys(sc.roles).map(esc).join(', ')}</div></div></div>`);
-      const btns = h(`<div class="row" style="flex-direction:column;align-items:stretch"></div>`);
+      const it = h(`<div class="item sc-item${m && m.schemeId === sc.id ? ' cur' : ''}"><div class="grow"><b>${esc(sc.name)}</b>${schemeDots(sc.roles, true)}</div></div>`);
+      const btns = h(`<div class="row sc-btns"></div>`);
       const add = (label, fn, cls) => { const b = h(`<button${cls ? ` class="${cls}"` : ''}>${label}</button>`); b.onclick = fn; btns.appendChild(b); };
       if (m) add('Apply', () => { pushUndo(); applyScheme(m, sc); partsChanged(); closeSheet(); status(`Applied "${sc.name}"`, 1500); }, 'primary');
       const P = S.project; // v4.6: to every model in the project (and the project's colours)
       if (P) add('Apply to the whole project', async () => {
         if (!confirm(`Apply "${sc.name}" to every model in “${P.name}”?`)) return;
-        Object.assign(P.paint, clone(sc.roles)); await saveProject(P);
-        for (const mm of await DB.all('minis')) if (mm.projectId === P.id && (!m || mm.id !== m.id)) { applyScheme(mm, sc); mm.updated = Date.now(); await DB.put('minis', mm); }
-        if (m) { pushUndo(); applyScheme(m, sc); partsChanged(); }
-        status(`Applied to every model in “${P.name}”`, 2000); closeSheet();
+        await applySchemeToProject(sc, P); status(`Applied to every model in “${P.name}”`, 2000); closeSheet();
       });
       add('⋯', () => schemeMenu(sc));
-      it.appendChild(btns); list.appendChild(it);
+      it.querySelector('.grow').appendChild(btns); list.appendChild(it);
     });
     body.appendChild(list);
     const io = h(`<div class="row" style="margin-top:12px"><button id="sc-import">Import scheme file</button></div>`);
@@ -2820,11 +2826,25 @@ async function openHome(view = 'projects') {
     chips.appendChild(b); });
   inner.appendChild(chips);
   if (all.length) inner.appendChild(h('<div class="small dim">Tap a name to rename it on all the models (their colours stay the same).</div>'));
-  const more = h('<div class="row" style="margin-top:8px"><button class="hp-addname">＋ Add a name</button><button class="hp-scheme" title="Keep the colours as a saved scheme too">💾 Save colours as a scheme</button></div>');
+  const more = h('<div class="row" style="margin-top:8px"><button class="hp-addname">＋ Add a name</button></div>');
   more.querySelector('.hp-addname').onclick = async () => { const n = (prompt('Part name (e.g. Cloak, Skin, Gems):') || '').trim().slice(0, 40); if (!n) return; addProjName(p, n); await saveProject(p); openHome(p.id); };
-  more.querySelector('.hp-scheme').onclick = async () => { if (!Object.keys(p.paint).length) { status('No colours yet', 1500); return; }
-    const sc = { id: DB.uid(), name: p.name, roles: clone(p.paint), updated: Date.now() }; await DB.put('schemes', sc); S.schemes.push(sc); status(`Saved as the scheme “${p.name}”`, 2000); };
   inner.appendChild(more);
+  // v6.1: the saved schemes (the ones on this project's models first), each can go on all the models
+  inner.appendChild(h(`<div class="sec">Colour schemes</div>`));
+  const used = new Map(); ms.forEach(mm => { if (mm.schemeId) used.set(mm.schemeId, (used.get(mm.schemeId) || 0) + 1); });
+  const sl = h('<div class="list hp-schemes"></div>');
+  if (!S.schemes.length) sl.appendChild(h('<div class="small">No saved schemes yet: save this project’s colours as one, or a model’s colours from Schemes at the top.</div>'));
+  [...S.schemes].sort((a, b) => (used.get(b.id) || 0) - (used.get(a.id) || 0) || b.updated - a.updated).forEach(sc => { const u = used.get(sc.id) || 0;
+    const it = h(`<div class="item sc-item${u ? ' cur' : ''}"><div class="grow"><b>${esc(sc.name)}</b>${u ? ` <span class="small dim">On ${u} model${u > 1 ? 's' : ''} here</span>` : ''}${schemeDots(sc.roles, true)}
+      <div class="row sc-btns"><button class="hp-apply"${ms.length ? '' : ' disabled'}>Apply to all models</button></div></div></div>`);
+    it.querySelector('.hp-apply').onclick = async () => { if (!confirm(`Apply "${sc.name}" to every model in “${p.name}”? (Their other colours stay.)`)) return;
+      await applySchemeToProject(sc, p); status(`Applied “${sc.name}” to every model in “${p.name}”`, 2500); openHome(p.id); };
+    sl.appendChild(it); });
+  inner.appendChild(sl);
+  const sv = h('<div class="row" style="margin-top:8px"><button class="hp-scheme" title="Keep the project’s colours as a saved scheme">💾 Save the project’s colours as a scheme</button></div>');
+  sv.querySelector('.hp-scheme').onclick = async () => { if (!Object.keys(p.paint).length) { status('No colours yet', 1500); return; }
+    const sc = { id: DB.uid(), name: p.name, roles: clone(p.paint), updated: Date.now() }; await DB.put('schemes', sc); S.schemes.push(sc); status(`Saved as the scheme “${p.name}”`, 2000); openHome(p.id); };
+  inner.appendChild(sv);
 }
 const catChips = (inp) => { const cats = [...new Set(S.projects.map(q => q.category).filter(Boolean))].sort();
   const c = h('<div class="chips" style="flex-wrap:wrap"></div>');

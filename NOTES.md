@@ -195,7 +195,19 @@
   once (`paintPartAt`: no AI, no sizes bar, ↶ undoes; outside any part it says to make one in Parts). Without parts,
   Paint mode keeps its tools as before. **🏷 Paint parts by their names** shows only while a named part isn't all
   painted in its name's colour (`namesToPaint`). Note: labels (paint) and parts are still separate layers, so reshaping
-  a part in Parts after painting doesn't move its paint; tapping the part again repaints it.
+  a part in Parts after painting doesn't move its paint; tapping the part again repaints it. (Fixed in v2.9.)
+
+- v2.9 (2026-12-04), three asks from the owner:
+  - The paint editor is always shown in Paint mode, under the colours (`#pe`; `openPaintEditor` builds it, renderPalette
+    rebuilds it when the chosen colour changes (`S.edRole`/`S.edMini`) or refreshes it (`S.edView`)). The 🎨 Paint… button,
+    the active-colour line and the v2.7 dock are gone. Colours are a strip two rows high scrolling sideways (`#chips`).
+  - A pixel is only ever in one part (parts is one id per pixel), but paint was a separate layer, so a piece split
+    off a red part stayed red after being named. Now paint follows the parts (`paintFollowsParts`, in partsChanged):
+    each part is all the colour most of it has, and naming a part paints it in that name's colour (setPartName).
+  - White lines around parts in Paint mode were the overlay's part-boundary lines drawn on unpainted pixels (the
+    background next to a part). Paint mode now draws only a tint on unpainted parts, no lines. render.js: a painted
+    pixel next to unpainted photo ("rim", often half background) gets no highlight or edge detail, so no pale fringe.
+    Growing the parts by a pixel wasn't needed.
 
 ## Ideas / to do (owner's wishes)
 - **AI checks the parts** (level 2 of the v2.1 discussion, not built yet): flag parts that look wrong

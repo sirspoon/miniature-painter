@@ -108,14 +108,17 @@ export function autoColours(hex) {
 // With them, shadows blend towards the shade colour, recesses towards the wash colour and highlights (and raised
 // edges) towards the highlight colour, by the same amounts.
 export function render(out, orig, prep, labels, areaRole, paints, refs) {
-  const { L: L0, D } = prep;
-  const src = orig.data, dst = out.data;
+  const { L: L0, D, w } = prep;
+  const src = orig.data, dst = out.data, n = labels.length;
   dst.set(src);
-  for (let i = 0, p = 0; i < labels.length; i++, p += 4) {
+  for (let i = 0, p = 0; i < n; i++, p += 4) {
     const a = labels[i]; if (!a) continue;
     const r = areaRole[a]; if (r < 0) continue;
     const pt = paints[r]; if (!pt) continue;
-    const Lt = pt.lab[0], ref = refs[r], l0 = L0[i], d = D[i];
+    // A pixel on the edge of the paint (next to unpainted photo) is often half background, so lighter than the part:
+    // it gets no highlight (it would show as a pale rim) and no edge detail.
+    const rim = (i % w && !labels[i - 1]) || ((i + 1) % w && !labels[i + 1]) || (i >= w && !labels[i - w]) || (i + w < n && !labels[i + w]);
+    const Lt = pt.lab[0], ref = refs[r], l0 = rim ? Math.min(L0[i], ref) : L0[i], d = rim ? Math.min(0, D[i]) * 0.3 : D[i];
     const s = pt.shade * (pt.metal ? 1.45 : 1), SL = pt.shadeLab, WL = pt.washLab, HL = pt.hiLab;
     let L, A = pt.lab[1], B = pt.lab[2];
     if (l0 < ref) {

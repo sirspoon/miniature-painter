@@ -223,12 +223,11 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
 
   // 9. Paint editor via the chosen chip, schemes, share link
   const role = FILLS.length ? FILLS[0][2] : 'Armour';
-  await pick(role); await page.click(`#chips .chip:has-text("${role}")`); // tapping the chosen colour again opens its paint
-  ok(await page.isVisible('#dock') && (await page.textContent('#dock-title')) === role && !(await page.isVisible('#sheet')), 'tapping the chosen colour opens its paint, docked under the picture');
-  // v2.7: the picture stays in view and still takes taps while the paint editor is open
+  await pick(role);
+  ok(await page.isVisible('#pe') && await page.isVisible('#pe .swatch[title="Emerald"]') && !(await page.isVisible('#sheet')), 'v2.9: the chosen colour\'s paint editor is always shown in Paint mode');
   {
-    const cv = await page.evaluate(() => { const r = document.getElementById('view').getBoundingClientRect(), d = document.getElementById('dock').getBoundingClientRect(); return [r.width, d.top - r.top, r.top, innerHeight]; });
-    ok(cv[0] > 100 && cv[1] > 100 && cv[2] < cv[3], `the picture is visible with the paint editor open (${cv.map(Math.round).join(',')})`);
+    const cv = await page.evaluate(() => { const r = document.getElementById('view').getBoundingClientRect(), d = document.getElementById('panel').getBoundingClientRect(); return [r.width, d.top - r.top, r.top, innerHeight]; });
+    ok(cv[0] > 100 && cv[1] > 100 && cv[2] < cv[3], `the picture is visible with the paint editor (${cv.map(Math.round).join(',')})`);
   }
   await page.click('.swatch[title="Emerald"]');
   ok(await page.evaluate((r) => MP.S.mini.paint[r].name === 'Emerald', role), 'paint editor sets a colour');
@@ -247,17 +246,15 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     ok(!(await page.evaluate((r) => MP.S.mini.paint[r].shadeHex, role)) && await px() === a, 'Auto puts the shade back');
     await page.click('.slot[data-slot="base"]');
   }
-  // the colour row in the editor switches to another colour without closing it
+  // choosing another colour shows its paint in the editor
   {
-    const other = await page.evaluate((r) => MP.S.mini.roles.find(x => x !== r && [...document.querySelectorAll('#dock-body .chips .chip')].some(b => b.textContent.trim() === x)), role);
+    const other = await page.evaluate((r) => MP.S.mini.roles.find(x => x !== r && [...document.querySelectorAll('#chips .chip')].some(b => b.textContent.trim() === x)), role);
     if (other) {
-      await page.locator('#dock-body .chips .chip', { hasText: other }).first().click();
-      ok((await page.textContent('#dock-title')) === other && await page.evaluate((o) => MP.S.mini.roles[MP.S.active] === o, other), `the editor's colour row switches to ${other}`);
-      await page.locator('#dock-body .chips .chip', { hasText: role }).first().click();
+      await page.locator('#chips .chip', { hasText: other }).first().click();
+      ok(await page.evaluate((o) => MP.S.edRole === o && MP.S.mini.roles[MP.S.active] === o, other), `choosing ${other} shows its paint in the editor`);
+      await pick(role);
     }
   }
-  await page.click('#dock-done');
-  ok(!(await page.isVisible('#dock')) && await page.isVisible('#chips'), '✓ Done goes back to the tools');
   page.once('dialog', d => d.accept('Test scheme'));
   await page.click('#btn-schemes');
   await page.click('#sc-new');
@@ -402,10 +399,27 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     ok(await page.evaluate((id) => MP.S.mini.partNames[id] === 'Spikes' && MP.S.nameSpots.some(t => t.id === id), nk.id), '...a suggestion names it, and the name shows on the picture');
     ok(await page.evaluate(() => !MP.S.mini.photoPaint), '...and in a grey photo its colour keeps its default paint (no photo colour)');
     await page.click('[data-mode="paint"]');
-    ok(await page.isVisible('#btn-byname'), '🏷 Paint parts by their names shows in Paint once parts have names');
+    const spk = (id) => page.evaluate((id) => { const P = MP.S.mini.parts, L = MP.S.mini.labels, r = MP.S.mini.roles.indexOf('Spikes') + 1; let n = 0, y = 0; for (let i = 0; i < P.length; i++) if (P[i] === id) { n++; if (L[i] === r) y++; } return [y, n]; }, id);
+    let sp = await spk(nk.id);
+    ok(sp[0] === sp[1] && sp[1] > 0 && !(await page.isVisible('#btn-byname')), `v2.9: naming a part paints it in that name's colour (${sp[0]}/${sp[1]} px)`);
+    // painted another colour, 🏷 Paint parts by their names shows and paints it back
+    await page.evaluate((id) => { const S = MP.S, w = S.orig.width, P = S.mini.parts; MP.setActive(S.mini.roles.findIndex(r => r !== 'Spikes'));
+      const i = P.findIndex((v, i) => v === id && P[i + 1] === id && P[i - 1] === id && P[i + w] === id && P[i - w] === id); MP.onTap(i % w, Math.floor(i / w)); }, nk.id);
+    ok((await spk(nk.id))[0] === 0 && await page.isVisible('#btn-byname'), '...a tap paints it another colour, and 🏷 Paint parts by their names shows');
     await page.click('#btn-byname');
-    const byName = await page.evaluate((id) => { const P = MP.S.mini.parts, L = MP.S.mini.labels, r = MP.S.mini.roles.indexOf('Spikes') + 1; let n = 0, y = 0; for (let i = 0; i < P.length; i++) if (P[i] === id) { n++; if (L[i] === r) y++; } return [y, n]; }, nk.id);
-    ok(byName[0] === byName[1] && byName[1] > 0, `...and paints the named part with that colour (${byName[0]}/${byName[1]} px)`);
+    sp = await spk(nk.id);
+    ok(sp[0] === sp[1] && sp[1] > 0, `...and paints the named part with that colour again (${sp[0]}/${sp[1]} px)`);
+    // paint follows the parts: a piece split off a painted part keeps its colour; pixels added to a part take its colour
+    const fol = await page.evaluate((id) => { const S = MP.S, P = S.mini.parts, L = S.mini.labels, w = S.orig.width;
+      let nid = 1; while (P.includes(nid)) nid++;
+      const idx = []; for (let i = 0; i < P.length; i++) if (P[i] === id) idx.push(i);
+      const half = idx.slice(0, idx.length >> 1); for (const i of half) P[i] = nid; MP.partsChanged();
+      const keep = half.every(i => L[i] === L[idx[idx.length - 1]]);
+      const out = P.findIndex((v, i) => v !== id && v !== nid && P[i + 1] === nid); // a pixel next to the new part
+      const before = L[out]; P[out] = nid; MP.partsChanged();
+      return { keep, took: L[out] === L[half[0]], before, after: L[out] };
+    }, nk.id);
+    ok(fol.keep && fol.took, `...paint follows the parts: a split-off piece keeps its colour, a pixel added to a part takes it (${fol.before} -> ${fol.after})`);
     await page.click('#btn-undo');
     page.once('dialog', d => d.accept());
     await page.click('[data-mode="parts"]'); await page.click('#btn-parts-clear'); await page.click('[data-mode="paint"]');

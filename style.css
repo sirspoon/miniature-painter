@@ -95,19 +95,18 @@ main#main{flex:1;display:flex;flex-direction:column;min-height:0}
   #panel{width:340px;max-height:none;border-top:none;border-left:1px solid var(--line)}
 }
 
-/* the paint editor docked in the panel (v2.7): the picture stays in view and updates as paints are tapped */
-#dock{display:none}
-#panel.docked>*:not(#dock){display:none}
-#panel.docked #dock{display:flex;flex-direction:column;gap:8px}
-#dock-body{display:flex;flex-direction:column;gap:8px}
-#dock-body>*{margin:0}
-.dock-head{display:flex;align-items:center;gap:8px;position:sticky;top:-8px;background:var(--panel);padding:2px 0;z-index:1}
-.chips.scroll{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}
-.chips.scroll .chip{flex:none}
+/* Paint mode (v2.9): the colours as a strip two rows high scrolling sideways, then the chosen colour's paint editor */
+#palette{display:flex;flex-direction:column;gap:8px}
+#palette.hidden{display:none}
+#chips{flex-direction:column;flex-wrap:wrap;height:74px;overflow-x:auto;overflow-y:hidden;align-content:flex-start;padding-bottom:2px}
+#chips .chip{flex:none}
+#chips .also{flex-basis:auto;margin:0;align-self:center;width:min-content;line-height:1.2}
+.chip.pal.on::after{content:none}
+#pe{display:flex;flex-direction:column;gap:8px}
+#pe>*{margin:0}
 .swatches.strip{display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,46px);grid-auto-columns:46px;grid-template-columns:none;overflow-x:auto;padding-bottom:4px}
-#dock .slots{margin:0}
-#dock .slots{grid-template-columns:repeat(4,minmax(0,1fr))}
-#dock .slot{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:2px 5px;padding:4px 2px;font-size:12px}
-#dock .slot .sw{width:20px;height:20px;border-radius:6px}
-#dock .slot small{flex-basis:100%;text-align:center}
-#dock .slider{margin:2px 0}
+#pe .slots{grid-template-columns:repeat(4,minmax(0,1fr))}
+#pe .slot{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:2px 5px;padding:4px 2px;font-size:12px}
+#pe .slot .sw{width:20px;height:20px;border-radius:6px}
+#pe .slot small{flex-basis:100%;text-align:center}
+#pe .slider{margin:2px 0}

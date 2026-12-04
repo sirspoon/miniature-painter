@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '2.8';
+export const VERSION = '2.9';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -808,13 +808,14 @@ function doUndo() {
   S.mini.labels = u.labels; S.mini.roles = u.roles; S.mini.paint = u.paint;
   if ('parts' in u) { S.mini.parts = u.parts; S.joinSel = 0; }
   if (u.names) S.mini.partNames = u.names;
+  S.edRole = null; // the paint editor shows the restored paint
   S.active = Math.min(S.active, S.mini.roles.length - 1);
   partsChanged(); updateUndo();
 }
 function updateUndo() { $('btn-undo').disabled = !S.undo.length; }
 function partsChanged() {
   S.refsDirty = true; S.partsVer = (S.partsVer || 0) + 1;
-  pruneNames();
+  pruneNames(); paintFollowsParts();
   if (S.mode === 'parts') updateSelRow();
   renderPalette(); updateLastBar(); updateOverlay(); requestPaint(); saveSoon();
 }
@@ -825,6 +826,16 @@ function pruneNames() {
   const P = S.mini.parts; if (!P) { S.mini.partNames = {}; return; }
   const seen = new Uint8Array(256); for (let i = 0; i < P.length; i++) seen[P[i]] = 1;
   for (const k of Object.keys(N)) if (!seen[k]) delete N[k];
+}
+// Paint follows the parts (v2.9): each part is all one colour, the one most of it has (so what's added to a part takes
+// its colour, and a piece split off or picked out of a painted area keeps that colour until it's painted or named).
+function paintFollowsParts() {
+  const m = S.mini, P = m && m.parts, L = m && m.labels; if (!P || P.length !== L.length || S.stroke) return;
+  const cnt = new Uint32Array(65536);
+  for (let i = 0; i < P.length; i++) if (P[i]) cnt[(P[i] << 8) | L[i]]++;
+  const col = new Int16Array(256).fill(-1);
+  for (let id = 1; id < 256; id++) { let b = -1, bn = 0; for (let v = 0; v < 256; v++) { const c = cnt[(id << 8) | v]; if (c > bn) { bn = c; b = v; } } col[id] = b; }
+  for (let i = 0; i < P.length; i++) { const id = P[i]; if (id && L[i] !== col[id]) L[i] = col[id]; }
 }
 const partName = (id) => (id && S.mini.partNames && S.mini.partNames[id]) || '';
 
@@ -874,9 +885,9 @@ function updateOverlay() {
   if (P) { // guessed parts: a tint each on what's still unpainted, and a light line between parts
     S.ovOn = true;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x, id = P[i]; if (L[i] && !inParts) continue; // painting: tints only where unpainted
+      const i = y * w + x, id = P[i]; if (!inParts && (L[i] || !id)) continue; // painting: a tint on unpainted parts only
       const p = i * 4;
-      if ((x < w - 1 && P[i + 1] !== id) || (y < h - 1 && P[i + w] !== id) || (x > 0 && P[i - 1] !== id) || (y > 0 && P[i - w] !== id)) {
+      if (inParts && ((x < w - 1 && P[i + 1] !== id) || (y < h - 1 && P[i + w] !== id) || (x > 0 && P[i - 1] !== id) || (y > 0 && P[i - w] !== id))) {
         if (sel && id === sel) { const s = ((x + y) >> 2) & 1; d[p] = s ? 255 : 30; d[p + 1] = s ? 170 : 20; d[p + 2] = s ? 20 : 10; d[p + 3] = 255; continue; }
         d[p] = d[p + 1] = d[p + 2] = 255; d[p + 3] = 150; continue;
       }
@@ -1058,7 +1069,7 @@ function onSplit(m, pid) {
 // The two modes. Parts mode: taps act on the parts (one finger moves the picture); Paint mode: the usual tools.
 function setMode(mode) {
   if (mode === S.mode) return;
-  finishLast(); closeDock();
+  finishLast();
   if (mode === 'parts') { S.paintTool = S.tool === 'none' ? S.paintTool : S.tool; S.mode = 'parts'; setTool('none'); }
   else { S.mode = 'paint'; S.joinSel = 0; setTool(S.paintTool || 'fill'); }
   document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
@@ -1136,7 +1147,9 @@ function setPartName(pid, n) {
   const N = S.mini.partNames || (S.mini.partNames = {});
   if ((N[pid] || '') === n) return;
   pushUndo();
-  if (n) { N[pid] = n; rememberName(n); ensureRole(n); } else delete N[pid];
+  if (n) { N[pid] = n; rememberName(n); // naming a part paints it in that name's colour
+    const k = ensureRole(n) + 1, P = S.mini.parts, L = S.mini.labels;
+    if (k > 0) for (let i = 0; i < P.length; i++) if (P[i] === pid) L[i] = k; } else delete N[pid];
   partsChanged(); status(n ? `Named “${n}”. Tap the next part.` : 'Name removed.', 1800);
 }
 function openNameSheet(pid) {
@@ -1430,7 +1443,7 @@ function paintPartAt(ix, iy) {
 // Tapping the chosen tool again chooses nothing: then one finger moves the picture (instead of two).
 document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool === S.tool ? 'none' : b.dataset.tool)));
 const HINTS = {
-  part: () => `Tap a part to paint it <b>${esc(activeName())}</b> (tap the chosen colour again to change its paint). To change the parts themselves, go to 🧩 Parts.`,
+  part: () => `Tap a part to paint it <b>${esc(activeName())}</b>. Change a colour's paint below; to change the parts themselves, go to 🧩 Parts.`,
   fill: () => `Tap a part to paint it <b>${esc(activeName())}</b>. Tapping a colour replaces it. Drag to move, pinch to zoom.`,
   brush: () => `Drag to paint <b>${esc(activeName())}</b>. Two fingers move and zoom.`,
   erase: () => 'Tap a painted bit to remove it, or drag to rub out. Two fingers move and zoom.',
@@ -1529,16 +1542,18 @@ function renderPalette() {
     const b = document.createElement('button');
     b.className = 'chip pal' + (i === S.active ? ' on' : '') + (used[i + 1] ? ' used' : '');
     b.innerHTML = `<span class="sw" style="background:${p ? p.hex : UNPAINTED_BG}"></span>${esc(r)}`;
-    b.title = i === S.active ? 'Tap again to change the paint' : `Paint with ${r}`;
-    b.onclick = () => { if (i === S.active) openPaintEditor(r); else setActive(i); };
+    b.title = i === S.active ? 'Its paint is below' : `Paint with ${r}`;
+    b.onclick = () => { if (i !== S.active) setActive(i); };
     box.appendChild(b);
   });
   const nb = document.createElement('button'); nb.className = 'chip'; nb.textContent = '+ Colour';
   nb.onclick = addRole;
   box.appendChild(nb);
-  const r = m.roles[S.active], p = r && m.paint[r];
-  $('active-info').innerHTML = r ? `<b>${esc(r)}</b> · ${p ? esc(p.name || p.hex) + (p.metal ? ' · metallic' : '') : 'not painted (shows the photo)'}` : 'Add a colour to start';
-  $('btn-paint').disabled = !r;
+  // the chosen colour's paint editor, always shown under the colours (rebuilt when another colour is chosen)
+  const r = m.roles[S.active];
+  if (!r) { $('pe').innerHTML = '<div class="small">Add a colour to start.</div>'; S.edRole = null; }
+  else if (S.edRole !== r || S.edMini !== m) openPaintEditor(r);
+  else S.edView?.(); // (its paint may have changed elsewhere, e.g. a part's name took the photo's colour)
   $('btn-byname').classList.toggle('hidden', !namesToPaint(m));
   updateByParts();
   $('scheme-name').textContent = m.schemeName ? `Scheme: ${m.schemeName}` : '';
@@ -1551,7 +1566,6 @@ function namesToPaint(m) {
   const L = m.labels; for (let i = 0; i < P.length; i++) { const w = want[P[i]]; if (w && L[i] !== w) return true; }
   return false;
 }
-$('btn-paint').onclick = () => { const r = S.mini && S.mini.roles[S.active]; if (r) openPaintEditor(r); };
 
 // ---------- sheets ----------
 function openSheet(title, build) {
@@ -1566,37 +1580,14 @@ $('sheet-close').onclick = closeSheet;
 $('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet' && performance.now() - (S.sheetAt || 0) > 500) closeSheet(); });
 function h(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
 
-// The paint editor sits in the panel instead of the tool panel (the picture stays in view and repaints as paints are
-// tapped), with a row of the model's colours to switch between them. ✓ Done goes back.
-function openDock(title, build) {
-  $('dock-title').textContent = title;
-  const body = $('dock-body'); const sc = $('panel').scrollTop; body.innerHTML = '';
-  build(body);
-  const was = $('panel').classList.contains('docked');
-  $('panel').classList.add('docked'); S.docked = true;
-  if (!was) { $('panel').scrollTop = 0; refitSoon(); } else $('panel').scrollTop = sc;
-}
-function closeDock() {
-  if (!S.docked) return;
-  $('panel').classList.remove('docked'); S.docked = false; $('dock-body').innerHTML = '';
-  renderPalette(); refitSoon();
-}
-$('dock-done').onclick = closeDock;
 // a picture that hasn't been moved or zoomed is fitted again once the panel has its new height
 const refitSoon = () => requestAnimationFrame(() => { if (S.orig && S.view.fit) fitView(); });
+// The paint editor of the chosen colour (#pe, under the colours in Paint mode; v2.9: always shown, no separate sheet):
+// the picture stays in view and repaints as paints are tapped.
 function openPaintEditor(role) {
   const m = S.mini;
-  openDock(role, (body) => {
-    { // the model's colours (as in the palette): tap one to edit it instead
-      const used = new Uint8Array(256); for (const v of m.labels) used[v] = 1;
-      const shown = shownRoles(m, used), row = h('<div class="chips scroll"></div>');
-      [...m.roles.keys()].filter(i => shown[i]).sort((a, b) => shown[a] - shown[b]).forEach(i => { const r = m.roles[i], p = m.paint[r];
-        const b = h(`<button class="chip pal used${r === role ? ' on' : ''}"><span class="sw" style="background:${p ? p.hex : UNPAINTED_BG}"></span>${esc(r)}</button>`);
-        b.onclick = () => { if (r !== role) { setActive(i); openPaintEditor(r); } };
-        row.appendChild(b); });
-      body.appendChild(row);
-      requestAnimationFrame(() => row.querySelector('.on')?.scrollIntoView({ inline: 'center', block: 'nearest' }));
-    }
+  S.edRole = role; S.edMini = m;
+  { const body = $('pe'); body.innerHTML = '';
     const cur = () => m.paint[role];
     // Four colours per paint: the base, and the colours of its shadows, recesses (wash) and highlights. The last three
     // start as "auto" (worked out from the base, as before v1.2); tap one, then pick from the paints below to set it.
@@ -1613,7 +1604,6 @@ function openPaintEditor(role) {
       <button id="pe-auto" class="hidden" title="Work this colour out from the base colour again">↺ Auto</button>
       <button id="pe-photo" title="The colour of these parts in the photo">📷 Photo colour</button>
       <input type="color" id="pe-color" title="Any colour"></div>`);
-    body.appendChild(top);
     const slots = h(`<div class="slots"></div>`);
     for (const [k, label] of SLOTS) {
       const b = h(`<button class="slot" data-slot="${k}"><span class="sw"></span><span>${label}</span><small></small></button>`);
@@ -1621,7 +1611,6 @@ function openPaintEditor(role) {
       slots.appendChild(b);
     }
     body.appendChild(slots);
-    body.appendChild(h(`<div class="small">Tap a paint to try it. Shade, wash and highlight start on auto (from the base); tap one first to give it its own paint.</div>`));
     const sliders = h(`<div></div>`);
     const mk = (key, label, max) => {
       const row = h(`<div class="slider"><span>${label}</span><input type="range" min="0" max="${max}" step="0.05"><output></output></div>`);
@@ -1635,7 +1624,7 @@ function openPaintEditor(role) {
     metal.querySelector('input').onchange = (e) => { if (cur()) { cur().metal = e.target.checked; requestPaint(); saveSoon(); renderPalette(); } };
     sliders.appendChild(metal);
 
-    const sync = () => {
+    const view = () => {
       const p = cur();
       if (!p) slot = 'base';
       const c = colourOf(slot), label = SLOTS.find(x => x[0] === slot)[1];
@@ -1653,19 +1642,20 @@ function openPaintEditor(role) {
       sl.forEach(s => s.sync());
       metal.querySelector('input').checked = !!(p && p.metal);
       body.querySelectorAll('.swatch').forEach(s => s.classList.toggle('on', !!c && !c.auto && s.dataset.hex === c.hex && s.title === c.name));
-      renderPalette();
     };
+    S.edView = view;
+    const sync = () => { view(); renderPalette(); };
     const setPaint = (pp) => {
       const old = cur();
       if (slot !== 'base' && old) { old[slot + 'Hex'] = pp.hex; old[slot + 'Name'] = pp.name || ''; }
       else m.paint[role] = old ? { ...old, name: pp.name, hex: pp.hex, metal: !!pp.metal } : specFromPaint(pp);
       sync(); requestPaint(); saveSoon();
     };
-    $('pe-color').oninput = (e) => setPaint({ name: '', hex: e.target.value, metal: cur()?.metal });
-    $('pe-photo').onclick = () => { const pp = photoPaint(role);
+    top.querySelector('#pe-color').oninput = (e) => setPaint({ name: '', hex: e.target.value, metal: cur()?.metal });
+    top.querySelector('#pe-photo').onclick = () => { const pp = photoPaint(role);
       if (!pp) { status(colourPhoto() ? 'Nothing to measure: name parts after this colour, or paint with it first.' : 'The photo looks grey, so there is no colour to take from it.', 3000); return; }
       slot = 'base'; setPaint(pp); status(`Colour from the photo: ${pp.hex}`, 2000); };
-    $('pe-auto').onclick = () => { const p = cur(); if (p && slot !== 'base') { delete p[slot + 'Hex']; delete p[slot + 'Name']; sync(); requestPaint(); saveSoon(); } };
+    top.querySelector('#pe-auto').onclick = () => { const p = cur(); if (p && slot !== 'base') { delete p[slot + 'Hex']; delete p[slot + 'Name']; sync(); requestPaint(); saveSoon(); } };
 
     // all the paints in one strip, two rows high, scrolling sideways (by range: starter paints, then my paints)
     const ranges = {};
@@ -1677,6 +1667,8 @@ function openPaintEditor(role) {
       grid.appendChild(b);
     });
     body.appendChild(grid);
+    body.appendChild(top);
+    body.appendChild(h(`<div class="small">Tap a paint to try it on the picture. Shade, wash and highlight start on auto (from the base): tap one above first to give it a paint of its own.</div>`));
     body.appendChild(sliders);
     const acts = h(`<div class="row" style="margin-top:14px">
       <button id="pe-save">Save colour to my paints</button><button id="pe-none">Unpainted</button>
@@ -1704,10 +1696,10 @@ function openPaintEditor(role) {
       const L = m.labels;
       for (let i = 0; i < L.length; i++) { const v = L[i]; if (v === k) L[i] = 0; else if (v > k) L[i] = v - 1; }
       S.taps = [];
-      partsChanged(); closeDock();
+      partsChanged();
     };
     sync();
-  });
+  }
 }
 
 // ---------- schemes ----------
@@ -1961,7 +1953,7 @@ async function openMini(id) {
   migrate(m);
   S.mini = m; S.undo = []; $('btn-undo').disabled = true;
   S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; S.prefShift = 0; S.active = 0;
-  S.joinSel = 0; S.selPart = 0; closeDock();
+  S.joinSel = 0; S.selPart = 0; S.edRole = null;
   localStorage.setItem('mp-last', id);
   $('mini-name').textContent = m.name;
   const bmp = await createImageBitmap(m.photo);
@@ -2058,4 +2050,4 @@ async function start() {
   }
 }
 start();
-window.MP = { S, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme };
+window.MP = { S, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme };

@@ -323,6 +323,9 @@
 - v4.2 (2026-12-04): Parts → ⌫ Eraser: a double tap (within 450 ms) on the *chosen* part removes all of it, like 🗑
   (`removePart`; ↶ undoes). A double tap on a part that isn't chosen only chooses it, so choosing can't delete by
   mistake; a single tap on the chosen part shows the hint. Checked in tools/spikes-test.js.
+- v4.3 (2026-12-04): ◐ Original held for 1.5 s locks on ("🔒 Original", accent border; a bar fills along the button's
+  bottom while holding). Tapping it again, any other pointerdown anywhere (capture listener on document, so the tap
+  still does its job) or a key unlocks it. Short holds work as before.
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

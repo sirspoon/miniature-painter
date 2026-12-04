@@ -13,7 +13,7 @@ shading. Every area with the same colour takes the same paint.
    colour (starter paints, your own paints, or any colour), shading depth, wash (darkens recesses), edge highlight,
    metallic finish. **Base / Shade / Wash / Highlight** at the top choose which colour the paints below set: shade,
    wash and highlight start on *auto* (worked out from the base colour) and can each be set to any paint (↺ Auto
-   puts one back). **+ Colour** adds one. Hold **◐ Original** to compare. **⛶** (top bar) goes full screen; once on, it comes back with the first tap after opening.
+   puts one back). **+ Colour** adds one. Hold **◐ Original** to compare (held 1.5 s it stays on until you tap it again or touch anything else). **⛶** (top bar) goes full screen; once on, it comes back with the first tap after opening.
 3. **✦ Tap fill**: tap a part and it's painted. **− Smaller / + Larger** change that tap: SAM offers roughly
    sub-part / part / whole figure, and a moment later more sizes in between and smaller are added (the AI asked again
    with a ring of "not here" points around the tap, plus the patch between the sculpt's lines). The bar shows e.g.

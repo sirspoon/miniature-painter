@@ -283,6 +283,16 @@
   (≥ 4 px), any island ≥ ¼ of its part's biggest, and holes the Eraser just made (no longer filled back in).
   Test: tools/spikes-test.js (fails on v3.6, passes now). Smoke test 95 PASS.
 
+- v3.8 (2026-12-04): ⛶ full screen (header button, also on the start screen; hidden where the browser has no
+  Fullscreen API, e.g. iPhone Safari). Browsers need a tap to go full screen, so once switched on (localStorage
+  `mp-full`) it comes back with the first tap after opening, until switched off with the button. The manifest asks for
+  fullscreen when installed (`display_override`). The panel is a fixed 46dvh high in portrait (was max-height, so it
+  changed size between tabs; landscape sidebar unchanged). Transfers tab: placed transfers first, wrapping (all
+  visible), then ＋ Add, which opens the symbol picker (S.trAdd; shown straight away when there are none); the chosen
+  one's Copy / Move / Remove sit under the list. Opacity for transfers (`t.opacity`, alpha × op in drawTransfers) and
+  patterns (`pattern.opacity`; shadeAt mixes in that much of the second colour). Fixed the Crescent symbol: its path's
+  two arcs were the same half-circle, so it never drew anything. Smoke test 99 PASS; spikes-test now zooms to 1:1 first.
+
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

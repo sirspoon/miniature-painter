@@ -267,10 +267,12 @@ function shadeAt(out, p, pt, ref, l0, d, i, wi, w, warp) {
     const rim = P.ratio * 0.5;
     par = best < rim ? 1 : 0; e = Math.abs(best - rim) * P.size;
   }
-  const A = par ? P.pt2 : pt, B = par ? pt : P.pt2, t = Math.min(1, 0.5 + e);
-  if (t >= 1) { paintPx(out, p, A, ref, l0, d); return; }
-  paintPx(T1, 0, A, ref, l0, d); paintPx(T2, 0, B, ref, l0, d);
-  out[p] = T1[0] * t + T2[0] * (1 - t); out[p + 1] = T1[1] * t + T2[1] * (1 - t); out[p + 2] = T1[2] * t + T2[2] * (1 - t);
+  // how much of the second colour (soft across the edge; v3.8: times its opacity, P.op, so the paint shows through)
+  const t = Math.min(1, 0.5 + e), k = (par ? t : 1 - t) * P.op;
+  if (k <= 0) { paintPx(out, p, pt, ref, l0, d); return; }
+  if (k >= 1) { paintPx(out, p, P.pt2, ref, l0, d); return; }
+  paintPx(T1, 0, pt, ref, l0, d); paintPx(T2, 0, P.pt2, ref, l0, d);
+  out[p] = T1[0] + (T2[0] - T1[0]) * k; out[p + 1] = T1[1] + (T2[1] - T1[1]) * k; out[p + 2] = T1[2] + (T2[2] - T1[2]) * k;
 }
 
 // Transfers (v3.4): single symbols on a part. Each: { mask (alpha, S×S), cx, cy (pixels), size (pixels), c, s, curve,
@@ -291,7 +293,7 @@ function drawTransfers(dst, prep, transfers, warp, w, h) {
       const u = (X * t.c + Y * t.s) / t.size + 0.5, v = (-X * t.s + Y * t.c) / t.size + 0.5; // 0..1 across the symbol
       if (u < 0 || v < 0 || u >= 1 || v >= 1) continue;
       const fx = u * S - 0.5, fy = v * S - 0.5, ix = Math.max(0, Math.min(S - 2, Math.floor(fx))), iy = Math.max(0, Math.min(S - 2, Math.floor(fy))), ax = fx - ix, ay = fy - iy, k = iy * S + ix;
-      const al = (m[k] * (1 - ax) + m[k + 1] * ax) * (1 - ay) + (m[k + S] * (1 - ax) + m[k + S + 1] * ax) * ay;
+      const al = ((m[k] * (1 - ax) + m[k + 1] * ax) * (1 - ay) + (m[k + S] * (1 - ax) + m[k + S + 1] * ax) * ay) * t.op;
       if (al < 0.01) continue;
       paintPx(T1, 0, t.paint, t.ref, Math.min(L0[i], t.ref + 10), D[i]);
       const p = i * 4;

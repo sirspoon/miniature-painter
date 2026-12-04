@@ -3,7 +3,7 @@ import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '3.7';
+export const VERSION = '3.8';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -866,7 +866,7 @@ function paintNow() {
       const sz = Math.max(2, P.size * Math.max(W, H)), asp = P.stretch || 1, an = (P.angle || 0) * Math.PI / 180;
       q.pat = { pt2: { ...q, lab: hexToLab(P.hex), shadeLab: null, washLab: null, hiLab: null }, size: sz, asp, c: Math.cos(an), s: Math.sin(an),
         curve: P.curve ?? 1, folds: P.folds ?? 0.5, ox: P.sx || 0, oy: P.sy || 0, g: Math.hypot(1 / sz, 1 / (sz * asp)),
-        kind: P.kind, ratio: P.ratio ?? PATTERNS[P.kind].ratio ?? 0.5 };
+        kind: P.kind, ratio: P.ratio ?? PATTERNS[P.kind].ratio ?? 0.5, op: P.opacity ?? 1 };
     }
     return q; });
   // which colours are painted (a colour set to Unpainted shows the photo): the edge band depends on it too
@@ -885,7 +885,7 @@ function paintNow() {
   const trs = S.warp ? TR.map(t => { const sm = symbolMask(t.shape), cx = t.x * W, cy = t.y * H;
     const ci = Math.max(0, Math.min(H - 1, Math.round(cy))) * W + Math.max(0, Math.min(W - 1, Math.round(cx))), r = areaRole[m.labels[ci]], an = (t.angle || 0) * Math.PI / 180;
     return { mask: sm.mask, S: sm.S, cx, cy, wcIdx: ci, region: S.warp.reg[ci], size: Math.max(4, t.size * Math.max(W, H)), c: Math.cos(an), s: Math.sin(an),
-      curve: t.curve ?? 1, folds: t.folds ?? 0.5, ref: r >= 0 && S.refs[r] ? S.refs[r] : 60,
+      curve: t.curve ?? 1, folds: t.folds ?? 0.5, op: t.opacity ?? 1, ref: r >= 0 && S.refs[r] ? S.refs[r] : 60,
       paint: { lab: hexToLab(t.hex), shade: 1, wash: 0.5, highlight: 0.3, metal: !!t.metal, shadeLab: null, washLab: null, hiLab: null } }; }) : [];
   render(S.out, S.orig, S.prep, m.labels, areaRole, paints, S.refs, S.stroke || window.MP_NOBAND ? null : S.band, S.warp, trs); // (MP_NOBAND: for comparing in tests)
   S.outCv.getContext('2d').putImageData(S.out, 0, 0);
@@ -1104,7 +1104,7 @@ function onSplit(m, pid) {
 function setMode(mode) {
   if (mode === S.mode) return;
   finishLast();
-  if (S.mode === 'transfers') { S.trPlace = null; S.trMove = false; }
+  if (S.mode === 'transfers') { S.trPlace = null; S.trMove = false; S.trAdd = false; }
   if (mode === 'parts' || mode === 'transfers') { if (S.mode === 'paint') S.paintTool = S.tool === 'none' ? S.paintTool : S.tool; S.mode = mode; setTool('none'); }
   else { S.mode = 'paint'; S.joinSel = 0; setTool(S.paintTool || 'fill'); }
   document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
@@ -1554,6 +1554,20 @@ $('last-undo').onclick = doUndo;
 $('last-ok').onclick = finishLast;
 $('outlines').onchange = (e) => { S.outlines = e.target.checked; updateOverlay(); draw(); };
 $('btn-undo').onclick = doUndo;
+// ⛶ Full screen (v3.8): hides the browser's bars. Browsers only allow it from a tap, so once it's been switched on it
+// comes back with the first tap after the app opens (until it's switched off with the button).
+{ const el = document.documentElement, ok = !!(document.fullscreenEnabled && el.requestFullscreen);
+  const isFull = () => !!document.fullscreenElement;
+  const enter = () => el.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+  const show = () => { $('btn-full').textContent = isFull() ? '🗗' : '⛶'; $('btn-full').title = isFull() ? 'Leave full screen' : 'Full screen'; };
+  const toggle = () => { if (isFull()) { localStorage.removeItem('mp-full'); document.exitFullscreen().catch(() => {}); } else { localStorage.setItem('mp-full', '1'); enter(); } };
+  if (ok) {
+    $('btn-full').classList.remove('hidden'); $('btn-full-empty').classList.remove('hidden');
+    $('btn-full').onclick = toggle; $('btn-full-empty').onclick = () => { if (!isFull()) toggle(); };
+    document.addEventListener('fullscreenchange', show);
+    if (localStorage.getItem('mp-full')) document.addEventListener('pointerup', (e) => { if (!isFull() && !e.target.closest('#btn-full,#btn-full-empty')) enter(); }, { once: true, capture: true });
+  }
+}
 const hold = $('btn-hold');
 hold.addEventListener('pointerdown', (e) => { e.preventDefault(); S.hold = true; draw(); });
 for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) hold.addEventListener(ev, () => { if (S.hold) { S.hold = false; draw(); } });
@@ -1651,23 +1665,36 @@ function renderTransfers() {
   const box = $('tr'), m = S.mini; if (!box) return; box.innerHTML = ''; S.trMini = m; if (!m) return;
   const T = m.transfers || [];
   if (S.trSel >= T.length) S.trSel = -1;
-  box.appendChild(h(`<div class="small">${S.trPlace ? 'Now tap the picture where it goes' : S.trMove ? 'Moving: tap where it goes, or drag anywhere on the picture to slide it' : 'Tap a symbol, then the picture. Tap one on the picture to choose it.'}</div>`));
-  const shapes = h('<div class="chips scrollx"></div>');
-  for (const [k, v] of Object.entries(SYMBOLS)) {
-    const b = h(`<button class="chip tr-shape${S.trPlace === k ? ' on' : ''}" data-k="${k}" title="${v.name}"><img src="${symbolThumb(k)}" alt="" width="22" height="22">${v.name}</button>`);
-    b.onclick = () => { S.trPlace = S.trPlace === k ? null : k; S.trMove = false; renderTransfers(); if (S.trPlace) status(`Tap the picture where the ${v.name.toLowerCase()} goes`, 2500); };
-    shapes.appendChild(b);
-  }
-  box.appendChild(shapes);
-  if (!T.length) return;
-  const lrow = h('<div class="row tr-row"><div class="chips scrollx tr-list grow"></div></div>'), list = lrow.firstChild; // the placed ones: tap one to change it
+  // v3.8: the placed transfers first (wrapping, so all of them show), then ＋ Add, which opens the symbols to choose from
+  const adding = !T.length || S.trAdd;
+  if (S.trPlace) { const v = SYMBOLS[S.trPlace];
+    const r = h(`<div class="row tr-tip"><span class="grow">Tap the picture where the <b>${esc(v.name.toLowerCase())}</b> goes</span><button>Cancel</button></div>`);
+    r.querySelector('button').onclick = () => { S.trPlace = null; renderTransfers(); }; box.appendChild(r);
+  } else if (S.trMove) box.appendChild(h(`<div class="small tr-tip">Moving: tap where it goes, or drag anywhere on the picture to slide it.</div>`));
+  const list = h('<div class="chips tr-list"></div>'); // the placed ones: tap one to change it
   T.forEach((t, i) => {
-    const b = h(`<button class="chip${i === S.trSel ? ' on' : ''}"><span class="sw" style="background:${t.hex}"></span><img src="${symbolThumb(t.shape)}" width="18" height="18" alt="">${i + 1}</button>`);
-    b.onclick = () => { S.trSel = i === S.trSel ? -1 : i; S.trMove = false; renderTransfers(); draw(); };
+    const b = h(`<button class="chip${i === S.trSel ? ' on' : ''}" title="Transfer ${i + 1}"><span class="sw" style="background:${t.hex}"></span><img src="${symbolThumb(t.shape)}" width="20" height="20" alt=""><small>${i + 1}</small></button>`);
+    b.onclick = () => { S.trSel = i === S.trSel ? -1 : i; S.trMove = false; S.trAdd = false; renderTransfers(); draw(); };
     list.appendChild(b);
   });
-  box.appendChild(lrow);
-  const t = T[S.trSel]; if (!t) { box.appendChild(h('<div class="small">Choose a transfer (here or on the picture) to change its colour, size or angle.</div>')); return; }
+  if (T.length) {
+    const add = h(`<button class="chip tr-add${adding ? ' on' : ''}" title="Put a new transfer on the model">＋ Add</button>`);
+    add.onclick = () => { S.trAdd = !S.trAdd; S.trPlace = null; S.trMove = false; renderTransfers(); };
+    list.appendChild(add); box.appendChild(list);
+  }
+  if (adding && !S.trPlace) {
+    const pick = h(`<div class="tr-pick"><div class="small">Choose a symbol, then tap the picture where it goes${T.length ? '' : '. Tap one on the picture later to change it'}.</div><div class="chips"></div></div>`);
+    for (const [k, v] of Object.entries(SYMBOLS)) {
+      const b = h(`<button class="chip tr-shape" data-k="${k}" title="${v.name}"><img src="${symbolThumb(k)}" alt="" width="22" height="22">${v.name}</button>`);
+      b.onclick = () => { S.trPlace = k; S.trAdd = false; S.trMove = false; renderTransfers(); };
+      pick.lastChild.appendChild(b);
+    }
+    box.appendChild(pick);
+  }
+  if (!T.length || adding) return;
+  const t = T[S.trSel]; if (!t) { box.appendChild(h('<div class="small">Tap a transfer above, or on the picture, to change its colour, size or angle.</div>')); return; }
+  const acts = h(`<div class="row tr-acts"><button class="tr-copy" title="Make another one just like it">⧉ Copy</button><button class="tr-move${S.trMove ? ' primary' : ''}" title="Then tap the picture where it should go, or drag anywhere on it to slide it">${S.trMove ? '✓ Done' : '✥ Move'}</button><span class="grow"></span><button class="danger tr-del" title="Remove this transfer">🗑 Remove</button></div>`);
+  box.appendChild(acts);
   const strip = h('<div class="swatches strip one"></div>');
   const mark = () => strip.querySelectorAll('.swatch').forEach(b => b.classList.toggle('on', b.dataset.hex === t.hex));
   S.paints.forEach(p => {
@@ -1690,9 +1717,10 @@ function renderTransfers() {
     { to: (p) => 0.008 * Math.pow(0.5 / 0.008, p / 1000), from: (v) => Math.round(1000 * Math.log(Math.max(0.008, v) / 0.008) / Math.log(0.5 / 0.008)) });
   t.angle = ((Math.round(t.angle || 0) % 360) + 360) % 360; // (−180…180 before v3.6)
   mk('angle', 'Angle', 0, 359, 1, v => Math.round(v) + '°');
+  t.opacity ??= 1; // (v3.8)
+  mk('opacity', 'Opacity', 0.05, 1, 0.05, v => Math.round(v * 100) + '%');
   mk('curve', 'Follow surface', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
   mk('folds', 'Follow folds', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
-  const acts = h(`<span class="row"><button class="tr-copy" title="Make another one just like it">⧉ Copy</button><button class="tr-move${S.trMove ? ' primary' : ''}" title="Then tap the picture where it should go, or drag anywhere on it to slide it">${S.trMove ? '✓ Done' : '✥ Move'}</button><button class="danger tr-del" title="Remove this transfer">🗑</button></span>`);
   acts.querySelector('.tr-move').onclick = () => { S.trMove = !S.trMove; S.trPlace = null; renderTransfers(); if (S.trMove) status(MOVE_TIP, 3500); };
   // ⧉ Copy: the same transfer a little to the side, chosen and ready to move
   acts.querySelector('.tr-copy').onclick = () => { finishLast(); pushUndo();
@@ -1701,7 +1729,6 @@ function renderTransfers() {
     T.push(c); S.trSel = T.length - 1; S.trMove = true; S.trPlace = null;
     requestPaint(); saveSoon(); renderTransfers(); draw(); status('Copied. ' + MOVE_TIP, 3500); };
   acts.querySelector('.tr-del').onclick = () => { pushUndo(); T.splice(S.trSel, 1); S.trSel = -1; S.trMove = false; requestPaint(); saveSoon(); renderTransfers(); draw(); };
-  lrow.appendChild(acts);
 }
 // A tap in Transfers mode (nothing being placed): choose the transfer under it (the nearest whose circle holds the tap)
 const MOVE_TIP = 'Tap where it goes, or drag anywhere on the picture to slide it. ✓ Done when it\'s right.';
@@ -1710,7 +1737,7 @@ function pickTransfer(x, y) {
   let best = -1, bd = Infinity;
   T.forEach((t, i) => { const d = Math.hypot((t.x - x) * W, (t.y - y) * H); if (d < Math.max(t.size * M * 0.62, 24 / S.view.s) && d < bd) { bd = d; best = i; } });
   if (best < 0 && !T.length) { status('Tap a symbol below, then the picture where it goes', 2200); return; }
-  S.trSel = best; renderTransfers(); draw();
+  S.trSel = best; S.trAdd = false; renderTransfers(); draw();
 }
 function placeTransfer(x, y) {
   const m = S.mini; m.transfers ||= [];
@@ -1817,7 +1844,7 @@ function openPaintEditor(role) {
       const inp = row.querySelector('input'), out = row.querySelector('output');
       row.sync = () => { const P = cur()?.pattern; if (!P) return;
         row.classList.toggle('hidden', !!kinds && !kinds.includes(P.kind));
-        let v = P[key] ?? (key === 'ratio' ? PATTERNS[P.kind].ratio : key === 'folds' ? 0.5 : 0);
+        let v = P[key] ?? (key === 'ratio' ? PATTERNS[P.kind].ratio : key === 'opacity' ? 1 : key === 'folds' ? 0.5 : 0);
         if (key === 'angle') v = P.angle = ((Math.round(v) % 360) + 360) % 360; // (−90…90 before v3.6)
         inp.value = v; out.textContent = fmt(v); };
       inp.oninput = () => { const P = cur()?.pattern; if (!P) return; P[key] = +inp.value; out.textContent = fmt(P[key]); requestPaint(); saveSoon(); };
@@ -1827,6 +1854,7 @@ function openPaintEditor(role) {
     mkP('angle', 'Angle', 0, 359, 1, v => Math.round(v) + '°');
     mkP('stretch', 'Stretch', 1, 3, 0.05, v => '×' + (+v).toFixed(1), ['diamond', 'checks', 'scales']);
     mkP('ratio', 'Width', 0.05, 0.95, 0.01, v => Math.round(v * 100) + '%', ['stripes', 'scales']);
+    mkP('opacity', 'Opacity', 0.05, 1, 0.05, v => Math.round(v * 100) + '%');
     mkP('curve', 'Follow surface', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
     mkP('folds', 'Follow folds', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
     mkP('sx', 'Shift ↔', 0, 1, 0.01, v => Math.round(v * 100) + '%');
@@ -2094,6 +2122,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
     <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>
     <p><b>Snap to edges</b> keeps taps and Brush strokes inside the sculpt's lines (crevices, rims). <b>Keep other colours</b> stops taps and Brush strokes spreading over colours already there (only the colour you start on is replaced). Untick either for free painting. The Eraser always rubs out exactly what's under it.</p>
+    <p><b>⛶</b> at the top goes full screen (once on, it comes back with your first tap after opening; 🗗 leaves it).</p>
     <p><b>Outlines</b> (⋯ More) draws a line where colours meet. Hold ◐ Original to compare with the photo. ↶ undoes.</p>
     <p><b>Schemes</b> save the colours so you can apply them to other miniatures, or all of them at once, and share them as a link or file.</p>
     <p class="small">Version ${VERSION}. The AI select model (~14 MB) downloads the first time; after that the app works offline.</p></div>`))));
@@ -2214,7 +2243,7 @@ async function openMini(id) {
   migrate(m);
   S.mini = m; S.undo = []; $('btn-undo').disabled = true;
   S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; S.prefShift = 0; S.active = 0;
-  S.joinSel = 0; S.selPart = 0; S.edRole = null; S.trSel = -1; S.trPlace = null; S.trMove = false; S.warp = null;
+  S.joinSel = 0; S.selPart = 0; S.edRole = null; S.trSel = -1; S.trPlace = null; S.trMove = false; S.trAdd = false; S.warp = null;
   localStorage.setItem('mp-last', id);
   $('mini-name').textContent = m.name;
   const bmp = await createImageBitmap(m.photo);

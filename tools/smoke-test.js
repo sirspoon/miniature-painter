@@ -256,6 +256,10 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     const sums = [s1];
     for (const k of ['checks', 'stripes', 'scales']) { await page.click(`#pe .patsec .chip[data-k="${k}"]`); await page.waitForTimeout(400); sums.push(await sum()); }
     ok(new Set(sums).size === 4 && await page.evaluate((r) => MP.S.mini.paint[r].pattern.kind === 'scales' && MP.S.mini.paint[r].pattern.name === 'Black', role), 'v3.4: ▦ Checks, ▥ Stripes and ⌓ Scales each draw differently (keeping the second colour)');
+    const sc = await sum();
+    await page.locator('#pe .patsec .slider', { hasText: 'Opacity' }).locator('input').evaluate(e => { e.value = 0.4; e.dispatchEvent(new Event('input')); });
+    await page.waitForTimeout(400);
+    ok(await page.evaluate((r) => MP.S.mini.paint[r].pattern.opacity === 0.4, role) && await sum() !== sc, 'v3.8: the pattern\'s Opacity lets the paint show through');
     await page.click('#pe .patsec .chip[data-k=""]'); await page.waitForTimeout(500);
     await page.click('#pe .petabs [data-t="colour"]');
     ok(!(await page.evaluate((r) => MP.S.mini.paint[r].pattern, role)) && await sum() === s0 && !(await page.isVisible('.slot[data-slot="pat"]')), '...and None takes it off again');
@@ -319,7 +323,21 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     await page.locator('#tr .slider input').first().evaluate(e => { e.value = 0; e.dispatchEvent(new Event('input')); });
     const smin = await page.evaluate(() => MP.S.mini.transfers[1].size);
     ok(smin < 0.01 && lim[2] === '359', `v3.6: smallest size ${(smin * 100).toFixed(1)}%, angle to 359°`);
+    // v3.8: Opacity lets the paint show through; ＋ Add opens the symbols (hidden otherwise)
+    await page.locator('#tr .slider input').first().evaluate(e => { e.value = 600; e.dispatchEvent(new Event('input')); });
+    await page.waitForTimeout(400); const o1 = await sum();
+    await page.locator('#tr .slider input').nth(2).evaluate(e => { e.value = 0.3; e.dispatchEvent(new Event('input')); });
+    await page.waitForTimeout(400); const o2 = await sum();
+    ok(await page.evaluate(() => MP.S.mini.transfers[1].opacity === 0.3) && o2 !== o1, 'v3.8: a transfer\'s Opacity changes how it\'s drawn');
+    const shapesHidden = !(await page.isVisible('.tr-shape'));
+    await page.click('.tr-add');
+    ok(shapesHidden && await page.isVisible('.tr-shape[data-k="heart"]') && !(await page.isVisible('#tr .slider')), 'v3.8: the symbols show only after ＋ Add');
+    await page.click('.tr-add');
     for (let k = 0; k < 4; k++) { await page.click('#btn-undo'); await page.waitForTimeout(300); }
+    const ph = [];
+    for (const md of ['transfers', 'parts', 'paint']) { await page.click(`[data-mode="${md}"]`); await page.waitForTimeout(200); ph.push(Math.round((await page.locator('#panel').boundingBox()).height)); }
+    await page.click('[data-mode="transfers"]');
+    ok(new Set(ph).size === 1, `v3.8: the panel stays the same height in every tab (${ph.join(', ')} px)`);
     await page.waitForTimeout(300);
     ok(await page.evaluate(() => !(MP.S.mini.transfers || []).length) && await sum() === s0, '...and ↶ takes it away');
     await page.click('[data-mode="paint"]');

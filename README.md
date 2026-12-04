@@ -13,7 +13,7 @@ shading. Every area with the same colour takes the same paint.
    colour (starter paints, your own paints, or any colour), shading depth, wash (darkens recesses), edge highlight,
    metallic finish. **Base / Shade / Wash / Highlight** at the top choose which colour the paints below set: shade,
    wash and highlight start on *auto* (worked out from the base colour) and can each be set to any paint (↺ Auto
-   puts one back). **+ Colour** adds one. Hold **◐ Original** to compare.
+   puts one back). **+ Colour** adds one. Hold **◐ Original** to compare. **⛶** (top bar) goes full screen; once on, it comes back with the first tap after opening.
 3. **✦ Tap fill**: tap a part and it's painted. **− Smaller / + Larger** change that tap: SAM offers roughly
    sub-part / part / whole figure, and a moment later more sizes in between and smaller are added (the AI asked again
    with a ring of "not here" points around the tap, plus the patch between the sculpt's lines). The bar shows e.g.
@@ -27,11 +27,12 @@ shading. Every area with the same colour takes the same paint.
    Strength and Light sliders. The paint reaches the parts' edges: a thin rim of the old colour just outside a
    part (where its outline stops short) is painted over, blending into the background.
    **Pattern** (its own tab): ◆ Diamonds, ▦ Checks, ▥ Stripes or ⌓ Scales in a second colour (set with the
-   Pattern button next to Base / Shade…, or Second colour → Change… in the Pattern tab), with Size, Angle, Stretch or Width, Shift, Follow surface (bends it round each
+   Pattern button next to Base / Shade…, or Second colour → Change… in the Pattern tab), with Size, Angle, Stretch or Width, Opacity, Shift, Follow surface (bends it round each
    part as if rounded, from its outline) and Follow folds (ripples it over the light and dark folds in the photo).
-   **⭐ Transfers** (a mode of its own): tap a symbol (heart, lightning, skull, flames, star, crescent), then the picture; it
+   **⭐ Transfers** (a mode of its own): the placed ones are listed first; ＋ Add shows the symbols (heart, lightning,
+   skull, flames, star, crescent): tap one, then the picture; it
    stays inside the part it's on and bends with it; tap a transfer on the picture (or in the list) to choose it:
-   colour, Size, Angle, Follow surface/folds, ⧉ Copy, ✥ Move (tap where it goes, or drag anywhere to slide it;
+   colour, Size, Angle, Opacity, Follow surface/folds, ⧉ Copy, ✥ Move (tap where it goes, or drag anywhere to slide it;
    ✓ Done ends it), 🗑 Remove.
    **🧩 Parts / 🎨 Paint / ⭐ Transfers** at the top of the panel switch between the modes (a model opens in Parts). Once the model
    has parts, Paint mode is just the colours: a tap paints the whole part, and the drawing tools are left to Parts.

@@ -19,6 +19,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await page.click('#snap').catch(() => {}); // snap off
   await page.evaluate(() => { document.getElementById('snap').checked = false; document.getElementById('brush-size').value = 2; });
   const scr = (fx, fy) => page.evaluate(([fx, fy]) => { const S = MP.S, r = document.getElementById('view').getBoundingClientRect(); return [r.left + S.view.x + fx * S.orig.width * S.view.s, r.top + S.view.y + fy * S.orig.height * S.view.s]; }, [fx, fy]);
+  // zoomed to 1:1 near the spikes, so the short strokes are real drags whatever the screen
+  await page.evaluate(() => { const S = MP.S; S.view = { s: 1, x: 40 - 0.3 * S.orig.width, y: 60 - 0.3 * S.orig.height, fit: false }; MP.draw(); });
   await page.click('#sel-new');
   const size = () => page.evaluate(() => { const P = MP.S.mini.parts, id = MP.S.selPart; let c = 0; for (const v of P) if (v === id) c++; return [id, c]; });
   const sizes = [];

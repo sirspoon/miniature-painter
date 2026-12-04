@@ -25,7 +25,7 @@ main#main{flex:1;display:flex;flex-direction:column;min-height:0}
 .status{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:rgba(20,22,27,.92);border:1px solid var(--line);border-radius:20px;padding:6px 14px;font-size:13px;pointer-events:none;max-width:90%;text-align:center}
 .vertag{position:absolute;left:10px;bottom:12px;font-size:11px;color:var(--dim);opacity:.7;pointer-events:none}
 .floating{position:absolute;right:10px;bottom:10px;background:rgba(30,33,40,.85);user-select:none;-webkit-user-select:none;touch-action:none}
-#panel{background:var(--panel);border-top:1px solid var(--line);padding:8px;padding-bottom:max(8px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;max-height:46dvh;overflow:auto}
+#panel{background:var(--panel);border-top:1px solid var(--line);padding:8px;padding-bottom:max(8px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;height:46dvh;overflow:auto}
 #panel>*{flex:none}
 .toolhead{position:sticky;top:-8px;z-index:2;background:var(--panel);margin:-8px -8px 0;padding:8px;flex:none;display:flex;flex-direction:column;gap:6px}
 .tools{display:flex;gap:4px;overflow-x:auto;flex:none}
@@ -92,7 +92,7 @@ main#main{flex:1;display:flex;flex-direction:column;min-height:0}
 /* wide / landscape: panel on the right */
 @media (min-width:820px),(orientation:landscape) and (min-width:600px){
   main#main{flex-direction:row}
-  #panel{width:340px;max-height:none;border-top:none;border-left:1px solid var(--line)}
+  #panel{width:340px;height:auto;border-top:none;border-left:1px solid var(--line)}
 }
 
 /* Paint mode (v2.9): the colours as a strip two rows high scrolling sideways, then the chosen colour's paint editor */
@@ -146,7 +146,11 @@ main#main{flex:1;display:flex;flex-direction:column;min-height:0}
 .sl2 .slider{grid-template-columns:1fr auto;gap:0 6px;margin:0}
 .sl2 .slider>span{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sl2 .slider input{grid-column:1/-1;grid-row:2;width:100%}
-.tr-row{flex-wrap:nowrap}
-.tr-row .tr-list{min-width:0;flex-wrap:nowrap}
-.tr-row>.row{flex-wrap:nowrap;flex:none}
 #hint:empty{display:none}
+.tr-list{flex-wrap:wrap;gap:6px}
+.tr-list .chip{padding:5px 9px;gap:5px}
+.tr-list .chip small{color:var(--dim)}
+.tr-list .tr-add{border-style:dashed}
+.tr-pick{display:flex;flex-direction:column;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px}
+.tr-pick .chips{flex-wrap:wrap;gap:6px}
+.tr-tip{background:var(--card);border-radius:8px;padding:6px 8px}

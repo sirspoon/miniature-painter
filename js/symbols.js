@@ -10,7 +10,7 @@ export const SYMBOLS = {
   flames: { name: 'Flames', d: 'M50 98 C25 98 10 82 12 62 C13 49 21 40 25 27 C30 40 34 45 39 47 C36 32 42 16 55 2 C57 20 65 30 71 40 C73 34 73 28 71 21 C84 34 91 50 89 66 C87 85 73 98 50 98 Z '
     + 'M50 91 C38 91 30 83 32 71 C33 63 38 57 42 49 C44 59 48 63 53 65 C53 57 57 49 61 43 C67 53 71 62 69 74 C67 85 61 91 50 91 Z' },
   star: { name: 'Star', d: star },
-  moon: { name: 'Crescent', d: 'M62 4 A46 46 0 1 0 62 96 A38 38 0 1 1 62 4 Z' },
+  moon: { name: 'Crescent', d: 'M51.7 6.2 A44 44 0 1 0 89 65.9 A36 36 0 1 1 51.7 6.2 Z' },
 };
 const S = 192, cache = {};
 export function symbolMask(key) {

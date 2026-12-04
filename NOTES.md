@@ -388,6 +388,12 @@
   the whole blend without turning it. Lists of part names are sorted A–Z (`abc`: case aside, numbers in order): the
   Paint colour chips (each group), the name sheet's sections, the project screen's "Part names and colours", and This
   part:. blend-test: 13 checks.
+- v5.2 (2026-12-04): **fix: 🏷 Name sometimes renamed the part to a random name instead of showing the list** (owner).
+  The browser's click after a tap on the picture landed on the name sheet that had just opened under the finger: on a
+  name chip it named the part (only the backdrop was guarded before). Now a capture listener on #sheet drops every click
+  in the first 450 ms after a sheet opens from a tap on the picture (`S.tapAt` set in endPtr, `S.sheetFromTap` in
+  openSheet). Shows most in landscape or with many names, where the sheet covers the picture. Test:
+  tools/name-tap-test.js (landscape phone, 20 taps across a part: 6 renamed before, 0 after).
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

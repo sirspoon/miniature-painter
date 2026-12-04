@@ -34,7 +34,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
     await page.click('[data-mode="parts"]'); await page.click('[data-ptool="name"]');
     const p = await page.evaluate((fy) => { const S = MP.S, r = document.getElementById('view').getBoundingClientRect();
       return [r.left + S.view.x + 0.5 * S.orig.width * S.view.s, r.top + S.view.y + fy * S.orig.height * S.view.s]; }, fy);
-    await page.touchscreen.tap(p[0], p[1]); await page.waitForSelector('#sheet:not(.hidden) #pname-in');
+    await page.touchscreen.tap(p[0], p[1]); await page.waitForSelector('#sheet:not(.hidden) #pname-in'); await page.waitForTimeout(500); // (v5.2: clicks just after it opens are dropped)
     if (chip) await page.click(`#sheet .name-chips .chip:has-text("${chip}")`); else { await page.fill('#pname-in', n); await page.click('#pname-ok'); }
     await page.waitForTimeout(200);
   };

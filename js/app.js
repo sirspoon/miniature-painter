@@ -3,7 +3,7 @@ import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex, valueBoxes } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '5.1';
+export const VERSION = '5.2';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1542,7 +1542,7 @@ function endPtr(e) {
   if (gest.mode === 'trmove' && gest.moved) { if (e.type === 'pointercancel') { gest.tr.x = gest.t0[0]; gest.tr.y = gest.t0[1]; } requestPaint(); draw(); saveSoon(); }
   if ((gest.mode === 'tap' || gest.mode === 'wait' || gest.mode === 'swait' || gest.mode === 'trmove') && !gest.moved && !gest.locked && e.type === 'pointerup') {
     const [ix, iy] = toImg(gest.x0, gest.y0);
-    if (inImg(ix, iy)) onTap(Math.floor(ix), Math.floor(iy));
+    if (inImg(ix, iy)) { S.tapAt = performance.now(); onTap(Math.floor(ix), Math.floor(iy)); }
   }
   if (ptrs.size === 0) gest = null;
 }
@@ -1790,10 +1790,14 @@ function openSheet(title, build) {
   const body = $('sheet-body'); body.innerHTML = '';
   build(body);
   $('sheet').classList.remove('hidden'); S.sheetAt = performance.now();
+  S.sheetFromTap = performance.now() - (S.tapAt || 0) < 100; // (opened by a tap on the picture: see below)
 }
 function closeSheet() { $('sheet').classList.add('hidden'); }
 $('sheet-close').onclick = closeSheet;
-// (not just after opening: a tap on the picture that opens a sheet is followed by a click that lands on its backdrop)
+// A tap on the picture that opens a sheet (🏷 Name) is followed by the browser's click at the same spot, which then lands
+// on the sheet: on its backdrop (closing it) or, v5.2, on a name that opened under the finger (naming the part with a
+// random name). So clicks in the first moment after a sheet opens from a tap on the picture are dropped.
+$('sheet').addEventListener('click', (e) => { if (performance.now() - (S.sheetAt || 0) < 450 && S.sheetFromTap) { e.stopPropagation(); e.preventDefault(); } }, true);
 $('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet' && performance.now() - (S.sheetAt || 0) > 500) closeSheet(); });
 function h(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
 

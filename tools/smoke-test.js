@@ -517,7 +517,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
         while (d < 60 && P[i + d] === id && P[i - d] === id && P[i + d * w] === id && P[i - d * w] === id) d++; if (d > bd) { bd = d; best = i; } }
       return { id, ix: best % w, iy: (best / w) | 0 }; });
     const [nx, ny] = await scr(nk.ix / wh[0], nk.iy / wh[1]);
-    await page.touchscreen.tap(nx, ny); await page.waitForTimeout(300);
+    await page.touchscreen.tap(nx, ny); await page.waitForTimeout(600); // (clicks just after it opens are dropped, v5.2)
     const sheetOpen = await page.isVisible('#sheet');
     ok(sheetOpen, '🏷 Name: a tap on a part opens the name sheet (and stays open)');
     if (sheetOpen) await page.locator('#sheet-body .chip', { hasText: /^Spikes$/ }).first().click();

@@ -121,6 +121,7 @@ Screenshots go to `tools/out/`.
 between its models, ⇄ Transfer, and older models going into "My models".
 
 `node tools/blend-test.js [photo]` (quick, no AI): ◐ Blend linear / radial / reversed / whole colour, dragging its points.
+`node tools/name-tap-test.js [photo]` (quick, no AI): a tap with 🏷 Name opens the list and never picks a name by itself.
 `node tools/paint-tap-test.js [photo]` (quick, no AI): a tap in Paint opens the part's colour; This part:; ⧉ Copy / 📋 Paste.
 
 `node tools/spikes-test.js <photo>` (quick, no AI): a part drawn as several small pieces with the Parts Brush keeps

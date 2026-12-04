@@ -408,6 +408,22 @@
   a = 1 − exp(W · wash · 0.17): auto L = L(1 − 0.8a) − 0.3a · paint L; with a wash colour, towards it by 1.4a. Set per
   pixel through `WV` (module variable) so paintPx's callers didn't change. Wash 1 now changes it 10.8 on average, the
   creases a lot. Existing models look a little darker in the recesses (default wash 0.5). Test: tools/markings-test.js.
+- v5.4 (2026-12-04): **✨ Name from project, built but hidden while it's tuned** (shown with `?namer` in the address
+  or localStorage `mp-namer` = 1). Parts mode button: names a model's parts from the named parts of the project's other
+  models. js/namer.js: `partFeatures` (photo colour, centroid relative to the figure box, area share, box shape, and
+  the part's mean SAM image embedding from the worker's new 'partEmb' request), `partDist`, `suggest` (nearest
+  reference part per name; conf from the gap to the next name), `tidyPlan` (tiny specks into the neighbour with most
+  border; neighbours given the same name that look alike joined). app.js: `storeFeat` keeps a named model's features
+  in `mini.feat` (keyed by `partsKey`) on save, so references have embeddings; `featOf` measures a model without them
+  from its photo; `nameSheet` (a row per part: picture, name select, tick) and `applyNames` (one undo step). Tests:
+  tools/namefrom-test.js (UI, no AI); tools/namer-eval.js (owner's feathered noble: grey one named from the app-painted
+  copy, scored on the real painted copy) and tools/namer-backup-eval.js (a back-up's projects, each model named from
+  the others). **Not good enough yet**: same kit grey → painted 43% of the area right, ticked ones right < half; the
+  owner's Nobles 3/7 and 2/7, elves mostly wrong (different sculpts; names mean different things on each, e.g. "Helm
+  Crest" a crest on one and the whole winged helm on the other; "Face" v "Skin"). The owner's back-up is in
+  tools/out/backup (git-ignored) and tools/out/team4.jpg is four of their painted team (the main test from now on).
+  Next: name a painted model's parts by colour groups (parts in the same paint get one name); line the figures up
+  (scale / shift fit on confident matches) before the position cue; stop many parts landing on one reference part.
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

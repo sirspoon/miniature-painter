@@ -192,3 +192,12 @@ select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(
 .blendrow{display:flex;flex-direction:column;gap:4px}
 .blendrow .bl-l{width:52px}
 .blendrow .chips{flex-wrap:nowrap}
+
+/* v5.4: ✨ Name from project */
+.nlist{display:flex;flex-direction:column;gap:6px;margin:6px 0}
+.nrow{display:flex;align-items:center;gap:8px}
+.nrow .nth{flex:none;cursor:pointer;line-height:0}
+.nthumb{width:52px;height:52px;border-radius:8px;border:1px solid var(--line)}
+.nrow select{padding:6px 8px}
+.nrow .dim{color:var(--dim);margin-top:2px}
+.nopts{display:flex;flex-direction:column;gap:4px;margin:6px 0 10px}

@@ -363,6 +363,19 @@ self.onmessage = async (ev) => {
       inputs = await processor(img);
       embed = await model.get_image_embeddings(inputs);
       postMessage({ type: 'embedded', token: m.token, ms: performance.now() - t0, engine: used });
+    } else if (m.type === 'partEmb') { // v5.4: each part's average image embedding (a fingerprint of what it looks like)
+      if (!embed) throw new Error('no image');
+      const E = embed.image_embeddings, [, C, gh, gw] = E.dims, ed = E.data, rs = inputs.reshaped_input_sizes[0];
+      const sx = rs[1] / m.w / 16, sy = rs[0] / m.h / 16, P = new Uint8Array(m.parts), cnt = new Map();
+      const st = Math.max(1, Math.floor(Math.min(m.w, m.h) / 512)); // (every pixel, or every other on big photos)
+      for (let y = 0; y < m.h; y += st) for (let x = 0; x < m.w; x += st) { const id = P[y * m.w + x]; if (!id) continue;
+        const c = Math.min(gh - 1, Math.floor(y * sy)) * gw + Math.min(gw - 1, Math.floor(x * sx));
+        let mm = cnt.get(id); if (!mm) cnt.set(id, mm = new Map()); mm.set(c, (mm.get(c) || 0) + 1); }
+      const out = {};
+      for (const [id, mm] of cnt) { const v = new Float32Array(C);
+        for (const [c, n] of mm) for (let k = 0; k < C; k++) v[k] += ed[k * gh * gw + c] * n;
+        let l = 0; for (let k = 0; k < C; k++) l += v[k] * v[k]; l = Math.sqrt(l) || 1; for (let k = 0; k < C; k++) v[k] /= l; out[id] = v; }
+      postMessage({ type: 'partEmb', token: m.token, id: m.id, emb: out });
     } else if (m.type === 'tidy') {
       if (!G) throw new Error('no image');
       tidyEdges(m);

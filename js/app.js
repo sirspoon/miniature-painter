@@ -2,8 +2,9 @@ import * as DB from './store.js';
 import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex, valueBoxes, cleanMarkings } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
+import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 
-export const VERSION = '5.3';
+export const VERSION = '5.4';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -122,7 +123,7 @@ function samWorker() {
     } else if (m.type === 'embedded') {
       if (m.token !== S.sam.token) return;
       S.sam.embedded = true;
-      status(`Ready: tap a part to paint it (analysed in ${(m.ms / 1000).toFixed(1)}s, ${m.engine === 'gpu' ? 'graphics chip' : 'CPU'})`, 4000);
+      status(`Ready (analysed in ${(m.ms / 1000).toFixed(1)}s, ${m.engine === 'gpu' ? 'graphics chip' : 'CPU'})`, 4000);
       runQueue();
     } else if (m.type === 'partsProgress') {
       if (m.token === S.sam.token && S.tapQueue[0]?.id === m.id) status(m.pass === 2 ? 'Finding parts… now looking for any it missed' : `Finding parts… ${Math.round(100 * m.done / m.total)}%`);
@@ -139,6 +140,8 @@ function samWorker() {
       pushUndo(); S.mini.parts = new Uint8Array(m.parts); tidyParts();
       partsChanged(); status(`Edges tidied (${m.moved} px moved). ↶ undoes it.`, 2500);
       console.log(`tidy: ${m.moved} px, ${Math.round(m.ms)} ms`);
+    } else if (m.type === 'partEmb') {
+      const r = S.embReq; if (r && r.id === m.id) { S.embReq = null; r.done(m.token === S.sam.token ? m.emb : null); }
     } else if (m.type === 'note') {
       status(m.message, 3000);
     } else if (m.type === 'mask') {
@@ -147,6 +150,7 @@ function samWorker() {
     } else if (m.type === 'error') {
       console.error('SAM:', m.message);
       if (m.token != null && m.token !== S.sam.token) return; // from a photo no longer open
+      if (S.embReq) { const r = S.embReq; S.embReq = null; r.done(null); return; }
       if (S.tidying) { S.tidying = false; updatePartsCount(); if (S.tidyFound) { foundParts(S.tidyFound); return; } }
       S.decoding = false; S.tapQueue = [];
       if (!S.sam.embedded) { S.sam.failed = true; status('AI select unavailable (it needs internet the first time). Use the Brush instead.', 6000); }
@@ -1149,7 +1153,7 @@ function foundParts(n) {
     for (let i = 0; i < L.length; i++) if (set[parts[i]] && !L[i]) L[i] = bi + 1;
     msg = `Found ${n} parts and painted the base. Split, join or pick parts to tidy them, then 🎨 Paint: tap a part to choose its colour.`;
   }
-  partsChanged(); status(msg, 5000);
+  partsChanged(); status(S.refN ? `Found ${n} parts. ✨ Name from project names them like your other models in “${S.project?.name || 'the project'}”.` : msg, 5000);
 }
 // Tap fill on a guessed part: put the part among the sizes (in place of a SAM size within 15% of it) and return its index.
 function addGuessedPart(masks, pIdx) {
@@ -1215,6 +1219,7 @@ function updatePartsCount() {
   $('parts-count').textContent = P ? `${n} part${n === 1 ? '' : 's'}` : 'no parts yet';
   $('btn-parts-clear').disabled = !P;
   $('btn-tidy').disabled = !P || !!S.tidying;
+  $('btn-namefrom').classList.toggle('hidden', !S.refN || !P); $('btn-namefrom').disabled = !!S.naming;
 }
 function newPartId() { // the lowest id not in use (ids go up to 255)
   const P = S.mini.parts, used = new Uint8Array(256); if (P) for (let i = 0; i < P.length; i++) used[P[i]] = 1;
@@ -2345,6 +2350,116 @@ function ownColour(id) {
   return n;
 }
 
+// ---------- ✨ Name from project (v5.4) ----------
+// The project's other models with named parts guide the names of this model's parts (js/namer.js does the matching).
+// Each model keeps its parts' fingerprints (mini.feat: colour, place on the figure, size, shape and the AI's image
+// embedding), stored while it's open; a model without them is measured from its photo (without the embedding).
+function partsKey(m) { const P = m.parts; if (!P) return ''; let h = 2166136261; for (let i = 0; i < P.length; i += 7) h = Math.imul(h ^ P[i], 16777619); return `${FEAT_V}:${P.length}:${h >>> 0}`; }
+function partEmb() { // the open photo's parts' embeddings, or null (the AI select model not ready)
+  if (!S.sam.embedded || !S.mini?.parts || S.embReq) return Promise.resolve(null);
+  return new Promise((done) => { const id = ++S.sam.reqId; S.embReq = { id, done };
+    const parts = S.mini.parts.slice(); samWorker().postMessage({ type: 'partEmb', id, token: S.sam.token, parts: parts.buffer, w: S.orig.width, h: S.orig.height }, [parts.buffer]);
+    setTimeout(() => { if (S.embReq?.id === id) { S.embReq = null; done(null); } }, 20000); });
+}
+async function storeFeat() {
+  const m = S.mini, key = partsKey(m); if (!key || !m.partNames || !Object.keys(m.partNames).length || S.featBusy) return;
+  if (m.feat && m.feat.key === key && (m.feat.emb || !S.sam.embedded)) return;
+  S.featBusy = true;
+  try { const emb = await partEmb(); if (S.mini !== m || partsKey(m) !== key) return;
+    m.feat = { key, emb: !!emb, ...partFeatures(S.orig, m.parts, emb) }; await DB.put('minis', m); }
+  finally { S.featBusy = false; }
+}
+async function refMinis(m) { // the project's other models with named parts
+  if (!m || !m.projectId) return [];
+  return (await DB.all('minis')).filter(o => o.id !== m.id && o.projectId === m.projectId && o.parts && o.partNames && Object.keys(o.partNames).length);
+}
+// (still being tuned: shown only with ?namer in the address, or localStorage mp-namer = 1)
+const NAMER_ON = /[?&]namer\b/.test(location.search) || localStorage.getItem('mp-namer') === '1';
+async function updateNameBtn() { const m = S.mini; S.refN = 0; updatePartsCount(); if (!NAMER_ON) return; const r = await refMinis(m); if (S.mini === m) { S.refN = r.length; updatePartsCount(); } }
+async function featOf(o) { // a reference model's features: stored, or measured from its photo
+  if (o.feat && o.feat.key === partsKey(o)) return o.feat;
+  const bmp = await createImageBitmap(o.photo), c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0);
+  if (c.width * c.height !== o.parts.length) return null;
+  return partFeatures(g.getImageData(0, 0, c.width, c.height), o.parts, null);
+}
+$('btn-namefrom').onclick = () => nameFromProject();
+async function nameFromProject() {
+  const m = S.mini; if (!m?.parts || S.naming) return;
+  S.naming = true; updatePartsCount(); status('Comparing with the project’s other models…');
+  try {
+    const refs = [];
+    for (const o of await refMinis(m)) { const f = await featOf(o); if (f) refs.push({ feat: f, names: o.partNames, name: o.name }); }
+    if (S.mini !== m) return;
+    if (!refs.length) { status('No other model in this project has named parts yet: 🏷 Name the parts on one first.', 3500); return; }
+    const emb = await partEmb(), feat = partFeatures(S.orig, m.parts, emb);
+    S.nameSug = { m, feat, refs, sug: suggest(feat, refs), key: partsKey(m) };
+    status(''); nameSheet();
+  } finally { S.naming = false; updatePartsCount(); }
+}
+function partBoxes(P, w, h) { const B = new Map();
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) { const id = P[i]; if (!id) continue; let b = B.get(id); if (!b) B.set(id, b = [x, y, x, y]);
+    if (x < b[0]) b[0] = x; if (y < b[1]) b[1] = y; if (x > b[2]) b[2] = x; if (y > b[3]) b[3] = y; }
+  return B; }
+function partThumb(id, b, sz = 52) { // the part, cut out of the photo, the rest dimmed
+  const w = S.orig.width, P = S.mini.parts, pad = 0.25 * Math.max(b[2] - b[0], b[3] - b[1]) + 4;
+  const x0 = Math.max(0, Math.floor(b[0] - pad)), y0 = Math.max(0, Math.floor(b[1] - pad)), x1 = Math.min(w - 1, Math.ceil(b[2] + pad)), y1 = Math.min(S.orig.height - 1, Math.ceil(b[3] + pad));
+  const cw = x1 - x0 + 1, ch = y1 - y0 + 1, img = new ImageData(cw, ch), D = S.orig.data;
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const i = (y0 + y) * w + x0 + x, p = (y * cw + x) * 4, k = P[i] === id ? 1 : 0.28;
+    img.data[p] = D[i * 4] * k; img.data[p + 1] = D[i * 4 + 1] * k; img.data[p + 2] = D[i * 4 + 2] * k; img.data[p + 3] = 255; }
+  const t = document.createElement('canvas'); t.width = cw; t.height = ch; t.getContext('2d').putImageData(img, 0, 0);
+  const c = document.createElement('canvas'), dpr = Math.min(2, devicePixelRatio || 1), k = sz / Math.max(cw, ch); c.width = c.height = sz * dpr; c.className = 'nthumb';
+  const g = c.getContext('2d'); g.scale(dpr, dpr); g.fillStyle = '#000'; g.fillRect(0, 0, sz, sz); g.drawImage(t, (sz - cw * k) / 2, (sz - ch * k) / 2, cw * k, ch * k); return c;
+}
+function nameSheet() {
+  const NS = S.nameSug, m = NS.m, B = partBoxes(m.parts, S.orig.width, S.orig.height);
+  const all = [...new Set(NS.refs.flatMap(r => Object.values(r.names)).map(n => n.trim()).filter(Boolean))].sort(abc);
+  const ids = Object.keys(NS.feat.parts).map(Number).filter(id => B.has(id)).sort((a, b) => NS.feat.parts[a].cy - NS.feat.parts[b].cy);
+  openSheet('✨ Name from project', (body) => {
+    const sure = ids.filter(id => NS.sug[id] && NS.sug[id].conf >= 0.25).length;
+    body.appendChild(h(`<p class="small">Names from ${NS.refs.length} model${NS.refs.length > 1 ? 's' : ''} in <b>${esc(S.project?.name || 'this project')}</b>${NS.feat.parts && Object.values(NS.feat.parts).some(p => p.emb) ? '' : ' (the AI hadn’t finished looking at the photo, so this is from colours and places only)'}: ${sure} of ${ids.length} parts look clear. Ticked ones are named when you press ✓ Use these; change or untick any that are wrong. Tap a picture to see the part.</p>`));
+    const list = h('<div class="nlist"></div>'), rows = [];
+    for (const id of ids) { const sg = NS.sug[id], cur = partName(id), pct = sg ? Math.round(sg.conf * 100) : 0;
+      const row = h(`<div class="nrow"><label class="chk"><input type="checkbox"></label><span class="nth"></span><div class="grow"><select></select><div class="small dim"></div></div></div>`);
+      row.querySelector('.nth').appendChild(partThumb(id, B.get(id)));
+      const sel = row.querySelector('select'), cb = row.querySelector('input'), note = row.querySelector('.dim');
+      const first = sg ? [sg.name, ...sg.alts.map(a => a.name)] : [];
+      sel.innerHTML = first.map((n, i) => `<option${i === 0 ? ' selected' : ''}>${esc(n)}</option>`).join('') + (first.length ? '<option disabled>──────</option>' : '') + all.filter(n => !first.includes(n)).map(n => `<option>${esc(n)}</option>`).join('');
+      cb.checked = !!sg && !cur && sg.conf >= 0.25;
+      note.textContent = cur ? `Now “${cur}”${sg && lc(sg.name) !== lc(cur) ? '' : ' (the same)'}` : sg ? (pct >= 60 ? 'Clear match' : pct >= 25 ? 'Likely' : 'Unsure: check it') : '';
+      sel.onchange = () => { cb.checked = true; };
+      row.querySelector('.nth').onclick = () => { S.selPart = id; updateOverlay(); draw(); };
+      rows.push({ id, cb, sel }); list.appendChild(row); }
+    body.appendChild(list);
+    const opt = h(`<div class="nopts"><label class="chk small"><input type="checkbox" class="n-join" checked> Join neighbouring parts given the same name (if they look alike)</label>
+      <label class="chk small"><input type="checkbox" class="n-tiny" checked> Merge tiny specks into the part next to them</label></div>`);
+    body.appendChild(opt);
+    const go = h('<div class="row"><button class="primary grow">✓ Use these</button></div>'); body.appendChild(go);
+    go.querySelector('button').onclick = () => {
+      if (S.mini !== m || partsKey(m) !== NS.key) { closeSheet(); status('The parts changed meanwhile: press ✨ Name from project again.', 3000); return; }
+      const names = {}; for (const r of rows) if (r.cb.checked) names[r.id] = r.sel.value;
+      applyNames(names, opt.querySelector('.n-join').checked, opt.querySelector('.n-tiny').checked); closeSheet(); };
+  });
+}
+function applyNames(names, join, tiny) {
+  const m = S.mini, NS = S.nameSug, w = S.orig.width, hh = S.orig.height;
+  finishLast(); pushUndo();
+  const N = m.partNames || (m.partNames = {}), all = { ...N, ...names };
+  const plan = tidyPlan(NS.feat, adjacency(m.parts, w, hh), all, tiny ? 0.0015 : 0).filter(([a, b]) => join || (NS.feat.parts[a].area < 0.0015 && tiny));
+  const into = new Map(plan), root = (a) => { while (into.has(a)) a = into.get(a); return a; };
+  const P = m.parts; let merged = 0;
+  if (plan.length) { const map = new Uint8Array(256); for (let k = 0; k < 256; k++) map[k] = root(k); for (let i = 0; i < P.length; i++) P[i] = map[P[i]]; merged = new Set(plan.map(p => p[0])).size; }
+  let named = 0;
+  for (const [id, n] of Object.entries(names)) { const r = root(+id); if (!n || (N[r] && r !== +id)) continue;
+    N[r] = n; rememberName(n); addProjName(S.project, n); named++; }
+  if (S.project) saveProject(S.project);
+  // naming paints a part in its name's colour (as 🏷 Name does)
+  const roleOf = new Int16Array(256); for (const [id, n] of Object.entries(N)) { const k = ensureRole(n) + 1; if (k > 0) roleOf[id] = k; }
+  const L = m.labels; for (let i = 0; i < P.length; i++) if (roleOf[P[i]]) L[i] = roleOf[P[i]];
+  S.selPart = 0; S.joinSel = 0; partsChanged();
+  status(`Named ${named} part${named === 1 ? '' : 's'}${merged ? `, joined ${merged} into their neighbours` : ''}. ↶ undoes it.`, 3500);
+}
+
 // ---------- schemes ----------
 const schemeDots = (roles) => `<span class="dots">${Object.values(roles).slice(0, 10).map(p => `<i style="background:${p.hex}"></i>`).join('')}</span>`;
 function applyScheme(mini, sc) {
@@ -2788,7 +2903,7 @@ async function openMini(id) {
   showEmpty(false);
   setTool('fill'); setMode('parts'); // models open in 🧩 Parts (v2.5)
   partsChanged(); fitView();
-  embedCurrent();
+  embedCurrent(); updateNameBtn();
   if (m.shape === 'ai' && !m.depth) wantDepth(); // (e.g. restored from a back-up, which leaves the depth map out)
 }
 function setImage(src) {
@@ -2837,6 +2952,7 @@ async function saveNow() {
   if (!S.mini) return;
   S.mini.updated = Date.now();
   await DB.put('minis', S.mini);
+  storeFeat(); // (v5.4: the parts' fingerprints, for naming other models in the project)
   const p = projById(S.mini.projectId); if (p && syncProjectFrom(S.mini, p)) await saveProject(p);
 }
 window.addEventListener('pagehide', saveNow);
@@ -2884,4 +3000,5 @@ async function start() {
 }
 start();
 window.MP = { S, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
+  nameFromProject, applyNames, closeHome, closeSheet,
   blendHandles: () => { const bc = blendCtx(); if (!bc) return null; const q = blendPts(bc.P, bc.box), v = S.view, r = cv.getBoundingClientRect(), o = {}; for (const k of ["from", "to", "centre"]) if (q[k]) o[k] = [r.left + v.x + q[k][0] * v.s, r.top + v.y + q[k][1] * v.s]; return o; } };

@@ -260,6 +260,15 @@
     ✥ Move (next tap moves it), 🗑 Remove. render.js `drawTransfers`: only on the area under its centre, the symbol
     looked up at the warped position relative to the warped centre, shaded like paint, blended by its alpha.
 
+- v3.5 (2026-12-04): paint panel tidied (the owner found the scrolling annoying). ⭐ Transfers is a third mode tab
+  (#tr outside #palette; S.mode 'transfers': no drawing tools, a tap places/moves or picks the transfer under it,
+  `pickTransfer`; a dashed ring marks the chosen one in draw()). The paint editor (#pe) has sub-tabs `.petabs`
+  Colour | Finish | Pattern | More (S.peTab, kept across rebuilds); Pattern has "Second colour … Change…", which picks
+  the Pattern slot and goes to Colour. More: save/unpainted/rename/delete, an Outlines tick box (drives the hidden
+  #outlines), Schemes…. Colour chips are one row until they overflow (`#chips.two` = the old two rows). Pattern and
+  transfer sliders sit in two columns (`.sl2`). At 400×840 the Colour, Finish, More and Transfers tabs fit without
+  scrolling; Pattern still scrolls a little (8 sliders). Smoke test: 91 PASS (tab clicks added).
+
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

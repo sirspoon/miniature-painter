@@ -21,15 +21,18 @@ shading. Every area with the same colour takes the same paint.
    A tap paints only the piece you tapped (separate bits of the AI's outline elsewhere are dropped), and warns if
    any of it is off-screen. Tapping something that already has a colour repaints it.
    Paint mode always shows the chosen colour's paint editor under the colours, so the picture changes as you tap
-   paints; choose another colour to edit that one. 🎛 Mix… (first in the paints) mixes any colour with Colour,
+   paints; choose another colour to edit that one. The editor has four tabs: 🎨 Colour (Base / Shade / Wash /
+   Highlight / Pattern and the paints), ✨ Finish (sliders, metallic), ◆ Pattern and ⋯ More (save, unpainted, rename,
+   delete, outlines, schemes). 🎛 Mix… (first in the paints) mixes any colour with Colour,
    Strength and Light sliders. The paint reaches the parts' edges: a thin rim of the old colour just outside a
    part (where its outline stops short) is painted over, blending into the background.
-   **Pattern** (under the sliders): ◆ Diamonds, ▦ Checks, ▥ Stripes or ⌓ Scales in a second colour (set with the
-   Pattern button next to Base / Shade…), with Size, Angle, Stretch or Width, Shift, Follow surface (bends it round each
+   **Pattern** (its own tab): ◆ Diamonds, ▦ Checks, ▥ Stripes or ⌓ Scales in a second colour (set with the
+   Pattern button next to Base / Shade…, or Second colour → Change… in the Pattern tab), with Size, Angle, Stretch or Width, Shift, Follow surface (bends it round each
    part as if rounded, from its outline) and Follow folds (ripples it over the light and dark folds in the photo).
-   **Transfers** (below that): tap a symbol (heart, lightning, skull, flames, star, crescent), then the picture; it
-   stays inside the part it's on and bends with it; colour, Size, Angle, Follow surface/folds, ✥ Move, 🗑 Remove.
-   **🧩 Parts / 🎨 Paint** at the top of the panel switch between two modes (a model opens in Parts). Once the model
+   **⭐ Transfers** (a mode of its own): tap a symbol (heart, lightning, skull, flames, star, crescent), then the picture; it
+   stays inside the part it's on and bends with it; tap a transfer on the picture (or in the list) to choose it:
+   colour, Size, Angle, Follow surface/folds, ✥ Move, 🗑 Remove.
+   **🧩 Parts / 🎨 Paint / ⭐ Transfers** at the top of the panel switch between the modes (a model opens in Parts). Once the model
    has parts, Paint mode is just the colours: a tap paints the whole part, and the drawing tools are left to Parts.
    Paint follows the parts: each part is one colour, what's added to a part takes its colour, and naming a part
    paints it in that name's colour. Once parts

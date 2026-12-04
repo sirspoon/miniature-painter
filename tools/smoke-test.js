@@ -242,18 +242,30 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
   {
     const sum = () => page.evaluate(() => { const d = MP.S.outCv.getContext('2d').getImageData(0, 0, MP.S.outCv.width, MP.S.outCv.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] * 3 + d[i + 1] * 5 + d[i + 2] * 7; return s; });
     await page.waitForTimeout(300); const s0 = await sum();
+    await page.click('#pe .petabs [data-t="pattern"]');
+    ok(await page.isVisible('#pe .patsec') && !(await page.isVisible('#pe .swatches.strip')) && !(await page.isVisible('#pe .slider >> text=Shading')), 'v3.5: the editor\'s ◆ Pattern tab shows the patterns only');
     await page.click('#pe .patsec .chip[data-k="diamond"]'); await page.waitForTimeout(500);
     const pt = await page.evaluate((r) => MP.S.mini.paint[r].pattern, role), s1 = await sum();
-    ok(pt && pt.kind === 'diamond' && await page.isVisible('.slot[data-slot="pat"]') && s1 !== s0, `◆ Diamonds adds a pattern in a second colour (${pt && pt.hex}) and the picture changes`);
+    ok(pt && pt.kind === 'diamond' && await page.evaluate(() => !document.querySelector('.slot[data-slot="pat"]').classList.contains('hidden')) && await page.isVisible('#pe .pat2') && s1 !== s0, `◆ Diamonds adds a pattern in a second colour (${pt && pt.hex}) and the picture changes`);
+    await page.click('#pe .pat2-change');
+    ok(await page.isVisible('#pe .swatch[title="Black"]') && await page.evaluate(() => /on/.test(document.querySelector('.slot[data-slot="pat"]').className)), 'v3.5: Second colour → Change… goes to the Colour tab with Pattern chosen');
     await page.click('.swatch[title="Black"]');
     ok(await page.evaluate((r) => MP.S.mini.paint[r].pattern.name === 'Black', role), '...the Pattern slot sets the second colour');
+    await page.click('#pe .petabs [data-t="pattern"]');
     // v3.4: checks, stripes and scales draw differently (each changes the picture)
     const sums = [s1];
     for (const k of ['checks', 'stripes', 'scales']) { await page.click(`#pe .patsec .chip[data-k="${k}"]`); await page.waitForTimeout(400); sums.push(await sum()); }
     ok(new Set(sums).size === 4 && await page.evaluate((r) => MP.S.mini.paint[r].pattern.kind === 'scales' && MP.S.mini.paint[r].pattern.name === 'Black', role), 'v3.4: ▦ Checks, ▥ Stripes and ⌓ Scales each draw differently (keeping the second colour)');
     await page.click('#pe .patsec .chip[data-k=""]'); await page.waitForTimeout(500);
+    await page.click('#pe .petabs [data-t="colour"]');
     ok(!(await page.evaluate((r) => MP.S.mini.paint[r].pattern, role)) && await sum() === s0 && !(await page.isVisible('.slot[data-slot="pat"]')), '...and None takes it off again');
   }
+  // v3.5: the ✨ Finish tab has the sliders; ⋯ More the colour's actions
+  await page.click('#pe .petabs [data-t="finish"]');
+  ok(await page.isVisible('#pe .slider >> text=Shading') && !(await page.isVisible('#pe .swatches.strip')), 'v3.5: ✨ Finish shows the shading sliders');
+  await page.click('#pe .petabs [data-t="more"]');
+  ok(await page.isVisible('#pe-del') && await page.isVisible('#pe-ren') && !(await page.isVisible('#pe .slider')), 'v3.5: ⋯ More shows rename / delete');
+  await page.click('#pe .petabs [data-t="colour"]');
   await page.click('.swatch[title="Emerald"]');
   // v1.2: its shade colour can be chosen separately (changes the render) and set back to auto
   {
@@ -280,13 +292,20 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
   {
     const sum = () => page.evaluate(() => { const d = MP.S.outCv.getContext('2d').getImageData(0, 0, MP.S.outCv.width, MP.S.outCv.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] * 3 + d[i + 1] * 5 + d[i + 2] * 7; return s; });
     await page.waitForTimeout(300); const s0 = await sum();
+    await page.click('[data-mode="transfers"]');
+    ok(await page.isVisible('#tr') && !(await page.isVisible('#palette')) && !(await page.isVisible('#tools')), 'v3.5: ⭐ Transfers is a mode of its own (the paint panel is hidden)');
     await page.click('.tr-shape[data-k="skull"]');
     const fx = FILLS.length ? FILLS[0] : [0.5, 0.5]; const [tx, ty] = await scr(fx[0], fx[1]);
     await page.touchscreen.tap(tx, ty); await page.waitForTimeout(600);
     const tr = await page.evaluate(() => MP.S.mini.transfers);
     ok(tr && tr.length === 1 && tr[0].shape === 'skull' && Math.abs(tr[0].x - fx[0]) < 0.02 && await sum() !== s0 && await page.isVisible('.tr-del'), `a transfer is placed where the picture is tapped and drawn (${tr && tr[0] && tr[0].x.toFixed(2)},${tr && tr[0] && tr[0].y.toFixed(2)})`);
+    const [ex, ey] = await scr(fx[0] > 0.5 ? 0.05 : 0.95, 0.05);
+    await page.touchscreen.tap(ex, ey); await page.waitForTimeout(300); const off = await page.evaluate(() => MP.S.trSel);
+    await page.touchscreen.tap(tx, ty); await page.waitForTimeout(300); const on = await page.evaluate(() => MP.S.trSel);
+    ok(off === -1 && on === 0 && await page.isVisible('.tr-del'), `v3.5: tapping a transfer on the picture chooses it, tapping elsewhere lets it go (${off}, ${on})`);
     await page.click('#btn-undo'); await page.waitForTimeout(500);
     ok(await page.evaluate(() => !(MP.S.mini.transfers || []).length) && await sum() === s0, '...and ↶ takes it away');
+    await page.click('[data-mode="paint"]');
   }
   // choosing another colour shows its paint in the editor
   {

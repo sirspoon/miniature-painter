@@ -38,6 +38,7 @@
       <div id="modes" class="modes">
         <button data-mode="parts" title="Find and edit the parts of the miniature">🧩 Parts</button>
         <button data-mode="paint" class="on" title="Paint the miniature">🎨 Paint</button>
+        <button data-mode="transfers" title="Put symbols (transfers) on the miniature">⭐ Transfers</button>
       </div>
       <div id="tools" class="tools">
         <button data-tool="fill" class="tool on" title="Tap a part: the AI paints it">✦ Tap fill</button>
@@ -86,10 +87,10 @@
       <button id="btn-byname" class="hidden" title="Paint each named part with the colour of the same name (adds the colours that are missing)">🏷 Paint parts by their names</button>
       <div id="chips" class="chips"></div>
       <div id="pe"></div>
-      <div id="tr" class="trsec"></div>
-      <div class="row"><label class="chk" title="Draw a line where colours meet"><input id="outlines" type="checkbox"> Outlines</label>
+      <div class="row hidden" id="pal-foot"><label class="chk" title="Draw a line where colours meet"><input id="outlines" type="checkbox"> Outlines</label>
         <span class="grow"></span><span id="scheme-name" class="small"></span></div>
     </div>
+    <div id="tr" class="trsec hidden"></div>
   </aside>
 </main>
 

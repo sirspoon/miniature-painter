@@ -98,7 +98,8 @@ main#main{flex:1;display:flex;flex-direction:column;min-height:0}
 /* Paint mode (v2.9): the colours as a strip two rows high scrolling sideways, then the chosen colour's paint editor */
 #palette{display:flex;flex-direction:column;gap:8px}
 #palette.hidden{display:none}
-#chips{flex-direction:column;flex-wrap:wrap;height:74px;overflow-x:auto;overflow-y:hidden;align-content:flex-start;padding-bottom:2px}
+#chips{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding-bottom:2px}
+#chips.two{flex-direction:column;flex-wrap:wrap;height:74px;overflow-x:auto;overflow-y:hidden;align-content:flex-start;padding-bottom:2px}
 #chips .chip{flex:none}
 #chips .also{flex-basis:auto;margin:0;align-self:center;width:min-content;line-height:1.2}
 .chip.pal.on::after{content:none}
@@ -122,12 +123,30 @@ main#main{flex:1;display:flex;flex-direction:column;min-height:0}
 .mixhex{font-family:monospace;min-width:0}
 .patsec{border-top:1px solid var(--line);padding-top:8px}
 .patsec .chips{flex-wrap:nowrap}
-.patopts{display:flex;flex-direction:column}
 .patsec .chip.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc);font-weight:600}
 .chips.scrollx{flex-wrap:nowrap;overflow-x:auto;flex-direction:row;height:auto}
 .chips.scrollx .chip{flex:none}
-.trsec{border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:6px}
+.trsec{display:flex;flex-direction:column;gap:6px}
 .trsec .chip img{display:block}
 .trsec .chip.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc);font-weight:600}
 .trsec .slider{margin:2px 0}
 .swatches.strip.one{grid-template-rows:40px;grid-auto-columns:40px}
+/* v3.5: the paint editor's tabs */
+.petabs{display:flex;gap:4px;border-bottom:1px solid var(--line);padding-bottom:6px}
+.petabs button{flex:1;padding:6px 2px;font-size:13px;border-radius:8px;white-space:nowrap}
+.petabs button.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc);font-weight:600}
+.pepane{display:flex;flex-direction:column;gap:8px}
+.pepane .slots{margin:0}
+#pe .patsec{border-top:0;padding-top:0}
+.pat2 .sw{width:26px;height:26px;border-radius:7px}
+.peacts{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+/* two columns of sliders (label and value above the slider) */
+.sl2{display:grid;margin-top:6px;grid-template-columns:1fr 1fr;gap:2px 14px;align-items:end}
+.sl2>:not(.slider){grid-column:1/-1}
+.sl2 .slider{grid-template-columns:1fr auto;gap:0 6px;margin:0}
+.sl2 .slider>span{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sl2 .slider input{grid-column:1/-1;grid-row:2;width:100%}
+.tr-row{flex-wrap:nowrap}
+.tr-row .tr-list{min-width:0;flex-wrap:nowrap}
+.tr-row>.row{flex-wrap:nowrap;flex:none}
+#hint:empty{display:none}

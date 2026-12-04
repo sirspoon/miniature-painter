@@ -1,9 +1,9 @@
 import * as DB from './store.js';
 import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
-import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
+import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex, valueBoxes } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '4.6';
+export const VERSION = '4.7';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -910,7 +910,8 @@ function paintNow() {
   for (let i = 0; i < roles.length && i < 255; i++) areaRole[i + 1] = i;
   const lab = (hx) => hx ? hexToLab(hx) : null;
   const W = S.orig.width, H = S.orig.height;
-  const paints = roles.map(r => { const p = m.paint[r]; if (!p) return null;
+  const BX = {}; // (v4.7: the boxes transitions are measured across, filled in below once the surface warp is known)
+  const paints = roles.map((r, ri) => { const p = m.paint[r]; if (!p) return null;
     const q = { ...p, lab: hexToLab(p.hex), shadeLab: lab(p.shadeHex), washLab: lab(p.washHex), hiLab: lab(p.hiHex) };
     const P = p.pattern;
     if (P && PATTERNS[P.kind]) { // the pattern's second colour: its own shade / wash / highlight and finish (v4.0), else the main colour's finish
@@ -918,7 +919,8 @@ function paintNow() {
       q.pat = { pt2: { lab: hexToLab(P.hex), shade: P.shade ?? q.shade, wash: P.wash ?? q.wash, highlight: P.highlight ?? q.highlight,
         metal: P.metal ?? q.metal, shadeLab: lab(P.shadeHex), washLab: lab(P.washHex), hiLab: lab(P.hiHex) }, size: sz, asp, c: Math.cos(an), s: Math.sin(an),
         curve: P.curve ?? 1, folds: P.folds ?? 0.5, ox: P.sx || 0, oy: P.sy || 0, g: Math.hypot(1 / sz, 1 / (sz * asp)),
-        kind: P.kind, ratio: P.ratio ?? PATTERNS[P.kind].ratio ?? 0.5, op: P.opacity ?? 1 };
+        kind: P.kind, ratio: P.ratio ?? PATTERNS[P.kind].ratio ?? 0.5, op: P.opacity ?? 1,
+        lin: P.type !== 'radial', from: P.from ?? 0, to: P.to ?? 1, cx: P.cx ?? 0.5, cy: P.cy ?? 0.5, whole: P.across === 'colour', ri: ri + 1, bx: BX };
     }
     return q; });
   // which colours are painted (a colour set to Unpainted shows the photo): the edge band depends on it too
@@ -933,6 +935,10 @@ function paintNow() {
   const TR = m.transfers || [];
   if (!S.warp && (TR.length || paints.some(p => p && p.pat))) // (only once a pattern or transfer needs it)
     S.warp = surfaceWarp(m.labels, m.parts && m.parts.length === m.labels.length ? m.parts : null, W, H, S.prep.L, m.shape === 'ai' ? m.depth || null : null);
+  if (paints.some(p => p && p.pat && p.pat.kind === 'blend')) { // (each part's box, and each colour's)
+    BX.l = valueBoxes(m.labels, W, H, 256);
+    BX.r = valueBoxes(S.warp.reg, W, H, 1300);
+  }
   // transfers: where on the picture, which area they sit on (they stay inside it), their paint, shaded like the paint under them
   const trs = S.warp ? TR.map(t => { const sm = symbolMask(t.shape), cx = t.x * W, cy = t.y * H;
     const ci = Math.max(0, Math.min(H - 1, Math.round(cy))) * W + Math.max(0, Math.min(W - 1, Math.round(cx))), r = areaRole[m.labels[ci]], an = (t.angle || 0) * Math.PI / 180;
@@ -1282,8 +1288,10 @@ function ensureRole(n) {
   const m = S.mini, pk = projKey(S.project, n); let i = m.roles.findIndex(r => r.toLowerCase() === n.toLowerCase());
   if (i >= 0) {
     const r = m.roles[i], fresh = DEFAULT_ROLES.includes(r) && !m.schemeName && !m.labels.includes(i + 1) && !m.photoPaint?.[r];
-    if (pk) m.paint[r] = clone(S.project.paint[pk]);
-    else if (fresh) { const pp = photoPaint(r); if (pp) { m.paint[r] = pp; (m.photoPaint ||= {})[r] = 1; } }
+    // (an existing colour is never replaced by the project's here: that undid changes not saved yet, v4.7; opening
+    // the model brings the project's colours in. Only a default colour nothing's painted with yet takes it, once.)
+    if (fresh) { const pp = pk ? clone(S.project.paint[pk]) : photoPaint(r);
+      if (pp) { m.paint[r] = !pk && m.paint[r]?.pattern ? { ...pp, pattern: m.paint[r].pattern } : pp; (m.photoPaint ||= {})[r] = 1; } } // (keeping a pattern or blend added meanwhile)
     return i;
   }
   if (m.roles.length >= 250) return -1;
@@ -1844,8 +1852,11 @@ function placeTransfer(x, y) {
   requestPaint(); saveSoon(); renderTransfers(); draw();
 }
 
+// a new blend: top to bottom across each part, flat (it can follow the surface and folds like a pattern)
+const BLEND_START = { type: 'linear', across: 'part', angle: 90, from: 0, to: 1, cx: 0.5, cy: 0.5, curve: 0, folds: 0 };
 // The patterns (v3.3/3.4) with their starting size (fraction of the photo's long side), stretch and width
 const PATTERNS = {
+  blend: { label: '◐ Blend', size: 0.03, stretch: 1, ratio: 0.5 }, // v4.7: a transition into the second colour
   diamond: { label: '◆ Diamonds', size: 0.035, stretch: 1.6, ratio: 0.5 },
   checks: { label: '▦ Checks', size: 0.03, stretch: 1, ratio: 0.5 },
   stripes: { label: '▥ Stripes', size: 0.03, stretch: 1, ratio: 0.5 },
@@ -2019,38 +2030,55 @@ function openPaintEditor(role) {
   const patOpts = pat.querySelector('.patopts'), patRows = [], kinds = pat.firstElementChild;
   pat.querySelector('.pat2-change').onclick = () => showTab('colour2');
   pat.querySelector('.pat2').after(shapeRow());
+  // v4.7: a blend is linear or radial, across each part or across all of the colour
+  const blendRow = h(`<div class="blendrow"><div class="row small"><span class="bl-l">Blend</span><div class="chips"><button class="chip" data-type="linear">⇢ Linear</button><button class="chip" data-type="radial">◎ Radial</button></div></div>
+    <div class="row small"><span class="bl-l">Across</span><div class="chips"><button class="chip" data-across="part" title="Each part blends from end to end">Each part</button><button class="chip" data-across="colour" title="One blend across everything in this colour">Whole colour</button></div></div></div>`);
+  pat.querySelector('.pat2').after(blendRow);
+  blendRow.querySelectorAll('.chip').forEach(b => b.onclick = () => { const P = cur()?.pattern; if (!P) return;
+    if (b.dataset.type) P.type = b.dataset.type; else P.across = b.dataset.across; patView(); requestPaint(); saveSoon(); });
+  const PAT_ONLY = ['diamond', 'checks', 'stripes', 'scales'], isBlend = (P) => P.kind === 'blend';
   const mkP = (key, label, min, max, step, fmt, only) => {
     const row = h(`<div class="slider"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}"><output></output></div>`);
     const inp = row.querySelector('input'), out = row.querySelector('output');
     row.sync = () => { const P = cur()?.pattern; if (!P) return;
-      row.classList.toggle('hidden', !!only && !only.includes(P.kind));
-      let v = P[key] ?? (key === 'ratio' ? PATTERNS[P.kind].ratio : key === 'opacity' ? 1 : key === 'folds' ? 0.5 : 0);
+      row.classList.toggle('hidden', !!only && !(typeof only === 'function' ? only(P) : only.includes(P.kind)));
+      let v = P[key] ?? (key === 'ratio' ? PATTERNS[P.kind].ratio : key === 'opacity' || key === 'to' ? 1 : key === 'folds' ? 0.5 : key === 'cx' || key === 'cy' ? 0.5 : 0);
       if (key === 'angle') v = P.angle = ((Math.round(v) % 360) + 360) % 360; // (−90…90 before v3.6)
       inp.value = v; out.textContent = fmt(v); };
     inp.oninput = () => { const P = cur()?.pattern; if (!P) return; P[key] = +inp.value; out.textContent = fmt(P[key]); requestPaint(); saveSoon(); };
     patOpts.appendChild(row); patRows.push(row);
   };
-  mkP('size', 'Size', 0.008, 0.12, 0.001, v => Math.round(v * 1000) / 10 + '%');
-  mkP('angle', 'Angle', 0, 359, 1, v => Math.round(v) + '°');
+  const pc = v => Math.round(v * 100) + '%';
+  mkP('from', 'From', 0, 1, 0.01, pc, isBlend);
+  mkP('to', 'To', 0, 1, 0.01, pc, isBlend);
+  mkP('size', 'Size', 0.008, 0.12, 0.001, v => Math.round(v * 1000) / 10 + '%', PAT_ONLY);
+  mkP('angle', 'Angle', 0, 359, 1, v => Math.round(v) + '°', (P) => !isBlend(P) || P.type !== 'radial');
+  mkP('cx', 'Centre ↔', 0, 1, 0.01, pc, (P) => isBlend(P) && P.type === 'radial');
+  mkP('cy', 'Centre ↕', 0, 1, 0.01, pc, (P) => isBlend(P) && P.type === 'radial');
   mkP('stretch', 'Stretch', 1, 3, 0.05, v => '×' + (+v).toFixed(1), ['diamond', 'checks', 'scales']);
   mkP('ratio', 'Width', 0.05, 0.95, 0.01, v => Math.round(v * 100) + '%', ['stripes', 'scales']);
   mkP('opacity', 'Opacity', 0.05, 1, 0.05, v => Math.round(v * 100) + '%');
   mkP('curve', 'Follow surface', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
   mkP('folds', 'Follow folds', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
-  mkP('sx', 'Shift ↔', 0, 1, 0.01, v => Math.round(v * 100) + '%');
-  mkP('sy', 'Shift ↕', 0, 1, 0.01, v => Math.round(v * 100) + '%');
-  patOpts.appendChild(h(`<div class="small">Follow surface bends it round each part as if rounded like a sleeve; Follow folds ripples it over the folds in the photo. Every part with this colour gets the pattern: for one part only, give it its own colour (🏷 Name it in 🧩 Parts).</div>`));
+  mkP('sx', 'Shift ↔', 0, 1, 0.01, v => Math.round(v * 100) + '%', PAT_ONLY);
+  mkP('sy', 'Shift ↕', 0, 1, 0.01, v => Math.round(v * 100) + '%', PAT_ONLY);
+  patOpts.appendChild(h(`<div class="small">A blend runs from the paint (at From) into Colour 2 (at To): along the Angle (90° = top to bottom), or out from the Centre for Radial. Follow surface bends it round each part as if rounded like a sleeve; Follow folds ripples it over the folds in the photo. Every part with this colour gets the pattern: for one part only, give it its own colour (🏷 Name it in 🧩 Parts).</div>`));
   const patView = () => { const p = cur(), P = p?.pattern;
     kinds.querySelectorAll('.chip').forEach(b => { b.classList.toggle('on', (P ? P.kind : '') === b.dataset.k); b.disabled = !p; });
     patOpts.classList.toggle('hidden', !P);
+    blendRow.classList.toggle('hidden', !P || P.kind !== 'blend');
+    if (P) blendRow.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b.dataset.type ? (P.type || 'linear') === b.dataset.type : (P.across || 'part') === b.dataset.across));
     if (P) { patRows.forEach(r => r.sync()); pat.querySelector('.pat2 .sw').style.background = P.hex; pat.querySelector('.pat2 b').textContent = P.name || P.hex; } };
   kinds.querySelectorAll('.chip').forEach(b => b.onclick = () => { const p = cur(); if (!p) return;
     const k = b.dataset.k, D = PATTERNS[k];
     if (!k) delete p.pattern;
     else if (!p.pattern) { const [hh, ss, ll] = hexToHsl(p.hex); // Colour 2 starts as the opposite colour
       p.pattern = { kind: k, hex: hslToHex((hh + 180) % 360, Math.max(ss, 40), ll < 50 ? Math.max(ll, 45) : Math.min(ll, 40)), name: '', size: D.size, angle: 0, stretch: D.stretch, ratio: D.ratio, curve: 1, folds: 0.5, sx: 0, sy: 0 };
-      status('Pattern added: choose its colour in 🎨 Colour 2', 2500); }
-    else if (p.pattern.kind !== k) Object.assign(p.pattern, { kind: k, size: D.size, stretch: D.stretch, ratio: D.ratio }); // (keeps its colour and the rest)
+      if (k === 'blend') Object.assign(p.pattern, BLEND_START);
+      status(k === 'blend' ? 'Blend added: choose the colour it blends into in 🎨 Colour 2' : 'Pattern added: choose its colour in 🎨 Colour 2', 2500); }
+    else if (p.pattern.kind !== k) { // (keeps its colour and the rest)
+      if (k === 'blend') Object.assign(p.pattern, { kind: k }, BLEND_START);
+      else Object.assign(p.pattern, { kind: k, size: D.size, stretch: D.stretch, ratio: D.ratio }, p.pattern.kind === 'blend' ? { angle: 0, curve: 1, folds: 0.5 } : {}); }
     sync(); requestPaint(); saveSoon(); });
   pane.pattern.appendChild(pat);
   // ⋯ More
@@ -2394,7 +2422,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
   add('How to use', () => openSheet('How to use', (b) => b.appendChild(h(`<div class="small" style="font-size:14px;color:var(--text)">
     <p><b>0. Projects</b> (☰, the title screen): a project holds the models of one army, team or game, grouped by its category. It keeps their part names and colours: a new model starts with them, naming a part offers them (with their colours), and a colour changed on one model is used on the others. ⇄ Transfer starts a new project with another's part names and colours.</p>
     <p><b>1. Import</b> a photo (＋ Add a model, in a project). Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
-    <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Its paint is underneath, in tabs: <b>🎨 Colour</b> (the paint, or Mix… for any colour; its shade, wash and highlight colours start on auto, worked out from the base: tap Shade, Wash or Highlight to choose your own; then the finish: shading, wash, edge highlight, metallic), <b>🎨 Colour 2</b> (a pattern's second colour, with the same options), <b>◆ Pattern</b> (diamonds, checks, stripes or scales in a second colour) and <b>⋯ More</b> (save to my paints, rename, delete, outlines, schemes).</p>
+    <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Its paint is underneath, in tabs: <b>🎨 Colour</b> (the paint, or Mix… for any colour; its shade, wash and highlight colours start on auto, worked out from the base: tap Shade, Wash or Highlight to choose your own; then the finish: shading, wash, edge highlight, metallic), <b>🎨 Colour 2</b> (a pattern's second colour, with the same options), <b>◆ Pattern</b> (◐ Blend: a transition into the second colour, linear or radial, across each part or the whole colour, with From / To, Angle or Centre; or diamonds, checks, stripes or scales in a second colour) and <b>⋯ More</b> (save to my paints, rename, delete, outlines, schemes).</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
     <p><b>⭐ Transfers</b> puts symbols (heart, skull, flames…) on the model: tap one, then the picture; tap a transfer on the picture to choose it: 🎨 Colour has the same options as a colour's paint, ✥ Place its size, angle and the rest. ⧉ Copy makes another; with ✥ Move on, tap where it goes or drag anywhere to slide it.</p>
     <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between those modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap (or scribble along) a part, <b>✨ Tidy edges</b> pulls all the outlines onto the edges in the photo, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it (a stroke takes over the part it starts on and areas in no part, never other parts, so you can carve a new part out of an old one), the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> (or a double tap on it with the Eraser) removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>

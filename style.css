@@ -183,3 +183,7 @@ main#main{flex:1;display:flex;flex-direction:column;min-height:0}
 .pform label{margin-top:6px}
 .pform .chips{margin-top:4px}
 select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px;width:100%}
+/* blends (v4.7) */
+.blendrow{display:flex;flex-direction:column;gap:4px}
+.blendrow .bl-l{width:52px}
+.blendrow .chips{flex-wrap:nowrap}

@@ -345,6 +345,17 @@
   in. Schemes: "Apply to all minis" became "Apply to the whole project". Back-ups include projects. Models without
   a project go into "My models" on start (`adoptOrphans`). Test: tools/projects-test.js (10 checks).
   Possible next steps: a per-model "keep my own colour" for a name; showing the project in the header.
+- v4.7 (2026-12-04): **◐ Blend** (transition), a pattern kind (`pattern.kind 'blend'`, PATTERNS.blend; Colour 2 is
+  the colour it blends into, with its own shade etc.). Keys: type 'linear'|'radial', across 'part'|'colour', angle
+  (90 = top→bottom), from/to (0…1; to < from reverses), cx/cy (radial centre, fraction of the box), opacity, curve /
+  folds (start at 0). render.js `blendAt`: t along the angle between the box's extreme corners, or the elliptical
+  distance from the centre (1 at the box edge); smoothstep between from and to. Boxes: `valueBoxes` of warp.reg (each
+  part / colour area) and of labels (each colour), worked out in paintNow when a blend is shown. Pattern-only sliders
+  (size, stretch, width, shift) hide for blends; From / To / Centre show only for blends.
+  Bugs fixed on the way: (1) since v4.6, `ensureRole` put a named colour back to the project's copy on every
+  partsChanged, undoing changes not yet saved (now the project's colour is only used for a colour new to the model, or
+  once for an unused default colour); (2) the unused-default-colour photo refresh dropped a pattern added meanwhile.
+  Test: tools/blend-test.js (6 checks); projects-test has the revert check.
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

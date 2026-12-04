@@ -33,6 +33,9 @@ shading. Every area with the same colour takes the same paint.
    delete, outlines, schemes). 🎛 Mix… (first in the paints) mixes any colour with Colour,
    Strength and Light sliders. The paint reaches the parts' edges: a thin rim of the old colour just outside a
    part (where its outline stops short) is painted over, blending into the background.
+   **◐ Blend** (in the Pattern tab, v4.7): the paint blends into Colour 2, **Linear** (along the Angle; 90° = top to
+   bottom) or **Radial** (out from the Centre), across **Each part** or the **Whole colour**; **From / To** set where
+   the blend starts and ends (To below From reverses it), plus Opacity and Follow surface / folds.
    **Pattern** (its own tab): ◆ Diamonds, ▦ Checks, ▥ Stripes or ⌓ Scales in a second colour (set in 🎨 Colour 2, or Colour 2 → Change… in the Pattern tab), with Size, Angle, Stretch or Width, Opacity, Shift, Follow surface (bends it round each
    part as if rounded, from its outline; or with Shape from 🧠 AI 3D, from a depth map an AI works out from the photo,
    ~27 MB once) and Follow folds (ripples it over the light and dark folds in the photo).
@@ -111,6 +114,8 @@ Screenshots go to `tools/out/`.
 
 `node tools/projects-test.js [photo]` (quick, no AI): the title screen, a new project, part names and colours carried
 between its models, ⇄ Transfer, and older models going into "My models".
+
+`node tools/blend-test.js [photo]` (quick, no AI): ◐ Blend linear / radial / reversed / whole colour.
 
 `node tools/spikes-test.js <photo>` (quick, no AI): a part drawn as several small pieces with the Parts Brush keeps
 them all, and rubbing across one with the Eraser leaves both halves; a double tap with the Eraser removes the chosen part.

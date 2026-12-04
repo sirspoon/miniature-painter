@@ -302,6 +302,7 @@ function shadeAt(out, p, pt, ref, l0, d, i, wi, w, warp) {
   if (!P) { paintPx(out, p, pt, ref, l0, d); return; }
   let X = i % w, Y = (i - X) / w;
   if (warp) { X += warp.dx[wi] * P.curve + warp.fx[wi] * P.folds; Y += warp.dy[wi] * P.curve + warp.fy[wi] * P.folds; }
+  if (P.kind === 'blend') { blendAt(out, p, pt, ref, l0, d, P, X, Y, wi, warp); return; }
   const u = (X * P.c + Y * P.s) / P.size + P.ox, v = (-X * P.s + Y * P.c) / (P.size * P.asp) + P.oy;
   // which colour (0 = the paint, 1 = the second colour) and how many pixels to the nearest edge between them
   let par, e;
@@ -331,6 +332,33 @@ function shadeAt(out, p, pt, ref, l0, d, i, wi, w, warp) {
   if (k >= 1) { paintPx(out, p, P.pt2, ref, l0, d); return; }
   paintPx(T1, 0, pt, ref, l0, d); paintPx(T2, 0, P.pt2, ref, l0, d);
   out[p] = T1[0] + (T2[0] - T1[0]) * k; out[p + 1] = T1[1] + (T2[1] - T1[1]) * k; out[p + 2] = T1[2] + (T2[2] - T1[2]) * k;
+}
+
+// A transition (v4.7): the paint blends into the second colour across each part (or across all of the colour, P.whole),
+// linear (along the angle, from the box's first corner to its last) or radial (out from the centre, P.cx/P.cy of the
+// box, reaching the box's edge at 1). P.from / P.to: where on that 0…1 scale the blend starts and ends (to < from
+// reverses it); smoothed at both ends.
+function blendAt(out, p, pt, ref, l0, d, P, X, Y, wi, warp) {
+  const B = P.whole ? P.bx.l : P.bx.r, o = (P.whole ? P.ri : warp ? warp.reg[wi] : 0) * 4;
+  const x0 = B[o], y0 = B[o + 1], x1 = B[o + 2], y1 = B[o + 3];
+  if (!(x1 >= x0)) { paintPx(out, p, pt, ref, l0, d); return; }
+  let t;
+  if (P.lin) { const ax = P.c >= 0 ? x0 : x1, bx = P.c >= 0 ? x1 : x0, ay = P.s >= 0 ? y0 : y1, by = P.s >= 0 ? y1 : y0;
+    const a = ax * P.c + ay * P.s, b = bx * P.c + by * P.s; t = (X * P.c + Y * P.s - a) / (b - a || 1); }
+  else { const hw = Math.max(1, (x1 - x0) / 2), hh = Math.max(1, (y1 - y0) / 2);
+    t = Math.hypot((X - (x0 + P.cx * (x1 - x0))) / hw, (Y - (y0 + P.cy * (y1 - y0))) / hh); }
+  let k = (t - P.from) / ((P.to - P.from) || 1e-3); k = k < 0 ? 0 : k > 1 ? 1 : k; k = k * k * (3 - 2 * k) * P.op;
+  if (k <= 0) { paintPx(out, p, pt, ref, l0, d); return; }
+  if (k >= 1) { paintPx(out, p, P.pt2, ref, l0, d); return; }
+  paintPx(T1, 0, pt, ref, l0, d); paintPx(T2, 0, P.pt2, ref, l0, d);
+  out[p] = T1[0] + (T2[0] - T1[0]) * k; out[p + 1] = T1[1] + (T2[1] - T1[1]) * k; out[p + 2] = T1[2] + (T2[2] - T1[2]) * k;
+}
+// the box round each value of A (x0, y0, x1, y1 at value × 4; x0 > x1 where there's none), for transitions
+export function valueBoxes(A, w, h, nv) {
+  const B = new Float32Array(nv * 4); for (let k = 0; k < nv; k++) { B[k * 4] = B[k * 4 + 1] = 1e9; B[k * 4 + 2] = B[k * 4 + 3] = -1e9; }
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) { const o = A[i] * 4; if (!o || o >= B.length) continue;
+    if (x < B[o]) B[o] = x; if (y < B[o + 1]) B[o + 1] = y; if (x > B[o + 2]) B[o + 2] = x; if (y > B[o + 3]) B[o + 3] = y; }
+  return B;
 }
 
 // Transfers (v3.4): single symbols on a part. Each: { mask (alpha, S×S), cx, cy (pixels), size (pixels), c, s, curve,

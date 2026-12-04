@@ -59,6 +59,9 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await page.evaluate(() => { MP.S.mini.paint.Cloak.hex = '#a01020'; }); await page.evaluate(() => MP.saveNow());
   await page.evaluate((id) => MP.openMini(id), m1); await page.waitForTimeout(300);
   ok(await page.evaluate(() => MP.S.mini.paint.Cloak.hex === '#a01020'), 'a colour changed on one model reaches the project\'s other models');
+  // v4.7: a colour changed on a named part isn't put back to the project's when the parts change before it's saved
+  await page.evaluate(() => { MP.S.mini.paint.Cloak = { ...MP.S.mini.paint.Cloak, hex: '#2040c0' }; MP.partsChanged(); });
+  ok(await page.evaluate(() => MP.S.mini.paint.Cloak.hex === '#2040c0'), 'a colour changed on a named part stays when the parts change (before saving)');
   // transfer
   await page.click('#btn-library'); await page.click('.hb-back'); await page.waitForSelector('.hp-tr');
   await page.screenshot({ path: path.join(out, 'v46-home.png') });

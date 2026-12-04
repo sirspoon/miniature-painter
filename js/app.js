@@ -3,7 +3,7 @@ import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '4.0';
+export const VERSION = '4.1';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -63,7 +63,7 @@ function depthWorker() {
   const w = S.depthW = new Worker(new URL('./depth-worker.js', import.meta.url), { type: 'module' }), files = {};
   w.onmessage = (ev) => { const m = ev.data;
     if (m.type === 'progress') { files[m.file] = [m.loaded, m.total]; let a = 0, b = 0; for (const k in files) { a += files[k][0]; b += files[k][1]; }
-      status(`Downloading the AI 3D model ${Math.round(100 * a / b)}% (first time only, ~27 MB)`); }
+      status(m.cached ? 'Loading the AI 3D model (already on this device)…' : `Downloading the AI 3D model ${Math.round(100 * a / b)}% (first time only, ~27 MB)`); }
     else if (m.type === 'working') status('Working out the 3D shape… (a few seconds)');
     else if (m.type === 'depth' || m.type === 'error') { const q = S.depthWant; S.depthWant = null;
       if (!q || q.token !== m.token) return;
@@ -87,6 +87,10 @@ function shapeRow() {
   row.sync(); return row;
 }
 function refreshShapeRows() { document.querySelectorAll('.shape-row').forEach(r => r.sync && r.sync()); }
+// v4.1: once a model has downloaded, ask the browser to keep this app's storage (models, photos) even when the
+// phone is short of space (Chrome decides by itself, no question asked; an installed app is normally allowed)
+function keepStorage() { if (S.askedPersist || !navigator.storage?.persist) return; S.askedPersist = true;
+  navigator.storage.persisted().then(p => p || navigator.storage.persist()).catch(() => {}); }
 function samWorker() {
   if (S.sam.worker) return S.sam.worker;
   const w = new Worker(new URL('./sam-worker.js', import.meta.url), { type: 'module' });
@@ -96,7 +100,8 @@ function samWorker() {
     if (m.type === 'progress') {
       files[m.file] = [m.loaded, m.total];
       let a = 0, b = 0; for (const k in files) { a += files[k][0]; b += files[k][1]; }
-      status(`Downloading AI select model ${Math.round(100 * a / b)}% (first time only)`);
+      status(m.cached ? 'Loading the AI select model (already on this device)…' : `Downloading AI select model ${Math.round(100 * a / b)}% (first time only)`);
+      if (!m.cached && a >= b) keepStorage();
     } else if (m.type === 'ready') {
       S.sam.ready = true; status('Analysing photo…');
     } else if (m.type === 'embedded') {

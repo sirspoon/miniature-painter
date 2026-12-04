@@ -68,7 +68,8 @@ shading. Every area with the same colour takes the same paint.
 ## Offline and storage
 - Everything runs on the device. The first time, the AI model (SlimSAM, ~14 MB) and the
   ONNX runtime download from Hugging Face / jsDelivr; the browser caches them, and a service worker
-  caches the app, so after that it works with no connection. Install it to the home screen from the
+  caches the app, so after that it works with no connection. App updates keep the downloaded AI files (the
+  runtime is in its own cache, `mini-painter-cdn`; the models in transformers.js's `transformers-cache`). Install it to the home screen from the
   browser menu ("Add to Home screen").
 - Photos, painted areas, schemes and paints are stored in the browser (IndexedDB) on that device only. Use
   **Back up everything** to move them to another device.

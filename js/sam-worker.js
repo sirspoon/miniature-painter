@@ -5,6 +5,10 @@ import { env, SamModel, AutoProcessor, RawImage, Tensor } from 'https://cdn.jsde
 const MODEL = 'Xenova/slimsam-77-uniform';
 env.allowLocalModels = false;
 env.useBrowserCache = true;
+// v4.1: is the model already on this device? (transformers.js reports progress while reading it from the cache too,
+// so without this the app said "Downloading" every time it opened)
+const cachedP = caches.open('transformers-cache').then(c => c.keys()).then(ks => ks.map(k => k.url).filter(u => u.includes(MODEL))).catch(() => []);
+const isCached = (urls, file) => urls.some(u => u.endsWith('/' + file));
 
 let model = null, processor = null, loading = null, engine = null, used = 'cpu';
 let embed = null, inputs = null; // for the current image
@@ -77,8 +81,9 @@ async function load(want) {
   if (loading && engine === want) return loading;
   engine = want; model = null; embed = null;
   loading = (async () => {
+    const urls = await cachedP;
     const progress_callback = (p) => {
-      if (p.status === 'progress' && p.total) postMessage({ type: 'progress', file: p.file, loaded: p.loaded, total: p.total });
+      if (p.status === 'progress' && p.total) postMessage({ type: 'progress', file: p.file, loaded: p.loaded, total: p.total, cached: isCached(urls, p.file) });
     };
     used = 'cpu';
     if (want === 'gpu') {

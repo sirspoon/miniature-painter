@@ -312,6 +312,14 @@
   stored on the pattern (`shadeHex`, `shade`, `metal`…; where unset the finish falls back to the main colour's, shade
   colours to auto). Transfers likewise (`t.shadeHex`, `t.shade`… with TR_DEFS 1 / 0.5 / 0.3): the chosen transfer has
   🎨 Colour and ✥ Place sub-tabs (S.trTab; Place = shape, size, angle, opacity, follow surface/folds).
+- v4.1 (2026-12-04): "it downloads the AI models every time I open it". Two causes: (1) transformers.js sends
+  progress events while reading a model from its browser cache too, so the app showed "Downloading AI select model
+  x%" on every open (it wasn't downloading). The workers now check 'transformers-cache' first and the app says
+  "Loading the AI select model (already on this device)…". (2) sw.js kept the jsDelivr files (transformers.js and the
+  ~20 MB ONNX runtime .wasm) in the versioned app cache, so every version bump deleted them and they really did
+  download again. They now live in 'mini-painter-cdn', which updates keep. Also asks navigator.storage.persist()
+  after a first download so Android doesn't evict the models when short of space. A packaged app would bundle all
+  of this anyway (see the Play Store idea below).
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

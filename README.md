@@ -123,6 +123,7 @@ Screenshots go to `tools/out/`.
 between its models, ⇄ Transfer, and older models going into "My models".
 
 `node tools/blend-test.js [photo]` (quick, no AI): ◐ Blend linear / radial / reversed / whole colour, dragging its points.
+`node tools/colsplit-test.js` (quick, no AI): Find parts' split by paint colour on made-up painted / unpainted pictures; `node tools/colsplit-eval.js` on the owner's saved parts (tools/out).
 `node tools/scheme-test.js [photo]` (quick, no AI): applying / updating schemes keeps colours a model has and the scheme lacks.
 `node tools/mixer-test.js [photo]` (quick, no AI): the any-colour button opens the Mix sliders at the current colour.
 `node tools/sidebyside-test.js` (quick, no AI): 🖼 Side by side on the project screen (photos on top, painted beneath).

@@ -3,8 +3,9 @@ import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex, valueBoxes, cleanMarkings } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
+import { splitByColour } from './colsplit.js';
 
-export const VERSION = '5.9';
+export const VERSION = '6.0';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1172,6 +1173,9 @@ function onParts(m) {
   S.figMask = m.fig || null; S.figTok = S.sam.token; // the AI's outline of the whole model (not saved; for this photo only)
   if (m.fig) n = addMissed(parts, n, m.fig, w, h);
   if (!n) { status('No parts found. Tap parts one by one instead.', 3000); return; }
+  // v6.0: on a painted photo, parts holding clearly different paints are split along them (an unpainted one is left as it is)
+  const cs = splitByColour(S.orig, parts, n); if (cs.split.length) console.log(`split by paint colour: ${JSON.stringify(cs.split)} (spread ${cs.spread.toFixed(1)})`);
+  n = cs.n;
   if (m.figInfo) console.log('figure', JSON.stringify(m.figInfo));
   pushUndo();
   S.mini.parts = parts; S.mini.partNames = {}; S.joinSel = 0;

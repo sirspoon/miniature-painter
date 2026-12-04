@@ -485,6 +485,18 @@
   245 and a small orange one on 246) and parts Find parts merged: on the owner's photo of 245 one part held the helmet,
   face, chest and left glove. Next idea if wanted: on a painted photo, split a found part where it holds clearly
   different paint colours (care: shading / highlights within one paint).
+- v6.0 (2026-12-04): **Find parts splits parts by paint colour on painted photos** (js/colsplit.js, called in
+  `onParts` after `addMissed`, before Tidy edges). Owner: on their painted Noble one found part held the helmet, face,
+  chest and left glove. `splitByColour(img, parts, n)`: gate `paintSpread` (area-weighted spread of the parts' mean
+  Lab a/b about the median) ≥ 12: owner's unpainted 3.9 / 5.5 / 11.2 (on a coloured mat), painted 12.7–23. Then each
+  part ≥ 2 × max(300 px, 0.4% of the figure): k-means (k = 2) on [L/2, a, b] of a 3×3-smoothed Lab; split only if the
+  centres are ≥ 16 apart, under 30% of pixels sit in between (a gradient = shading), `unlikePaints` (other hues ≥ 30°
+  with both chroma ≥ 12, or a dark neutral ≤ 0.45 × the other's chroma and darker beside a colour ≥ 14: a highlight
+  keeps its hue and is lighter), and each colour has a connected area ≥ 10% of the part; small areas join the area
+  they touch; up to 3 levels. Tried first without `unlikePaints`: copper pads' metallic highlights split off. Results
+  (tools/colsplit-eval.js on saved parts): noble-new face and glove off the helmet part; owner's 245 braid off the
+  ribbons; team models 0–3 splits each; unpainted models none. ~0.2 s. Doesn't split one paint's black helmet from
+  black chest (same paint), nor the grass from the black rim (textured grass). Test: tools/colsplit-test.js.
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

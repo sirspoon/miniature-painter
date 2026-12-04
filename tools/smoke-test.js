@@ -238,6 +238,18 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
   await page.fill('.mixer .mixhex', '#123456');
   ok(mixed !== '#2e8b57' && /^#[0-9a-f]{6}$/.test(mixed) && await page.evaluate((r) => MP.S.mini.paint[r].hex === '#123456', role), `the colour mixer sets any colour (${mixed}, then #123456 typed)`);
   await page.click('.mixer .mixdone');
+  // v3.3: ◆ Diamonds adds a pattern in a second colour (the Pattern slot sets it), None removes it
+  {
+    const sum = () => page.evaluate(() => { const d = MP.S.outCv.getContext('2d').getImageData(0, 0, MP.S.outCv.width, MP.S.outCv.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] * 3 + d[i + 1] * 5 + d[i + 2] * 7; return s; });
+    await page.waitForTimeout(300); const s0 = await sum();
+    await page.click('#pe .patsec .chip[data-k="diamond"]'); await page.waitForTimeout(500);
+    const pt = await page.evaluate((r) => MP.S.mini.paint[r].pattern, role), s1 = await sum();
+    ok(pt && pt.kind === 'diamond' && await page.isVisible('.slot[data-slot="pat"]') && s1 !== s0, `◆ Diamonds adds a pattern in a second colour (${pt && pt.hex}) and the picture changes`);
+    await page.click('.swatch[title="Black"]');
+    ok(await page.evaluate((r) => MP.S.mini.paint[r].pattern.name === 'Black', role), '...the Pattern slot sets the second colour');
+    await page.click('#pe .patsec .chip[data-k=""]'); await page.waitForTimeout(500);
+    ok(!(await page.evaluate((r) => MP.S.mini.paint[r].pattern, role)) && await sum() === s0 && !(await page.isVisible('.slot[data-slot="pat"]')), '...and None takes it off again');
+  }
   await page.click('.swatch[title="Emerald"]');
   // v1.2: its shade colour can be chosen separately (changes the render) and set back to auto
   {

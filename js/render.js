@@ -171,6 +171,76 @@ export function edgeBand(orig, labels, isPainted, w, h, D) {
   return { idx, from, inner, alpha, bg, n: m };
 }
 
+// Surface warp for patterns (v3.3): a guess at how each painted area curves away from the viewer, from its outline
+// alone ("inflation"). Each pixel's distance D to the area's edge and distance Dr to its middle line (ridge) give a
+// local radius R = D + Dr; treating the cross-section as a circle of that radius, the surface there is tilted by
+// sin θ = Dr / R, and the distance along the surface from the middle line is R·asin(sin θ) instead of the R·sin θ seen
+// in the photo. A pattern drawn at (x, y) + outward × R·(asin − sin) therefore bunches up towards the edges, as it would
+// on a sleeve or a leg. Returns that offset per pixel (dx, dy). The areas are the parts where there are parts (a
+// leg and the base it stands on are separate shapes even in one colour), otherwise the colours' areas.
+export function surfaceWarp(labels, parts, w, h) {
+  const n = labels.length, INF = 1e9, S2 = Math.SQRT2;
+  const chamfer = (Dm, same) => { // two-pass distance (within each colour's area)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (Dm[i] === 0) continue; let d = Dm[i];
+      if (x > 0 && same(i, i - 1)) d = Math.min(d, Dm[i - 1] + 1); if (y > 0 && same(i, i - w)) d = Math.min(d, Dm[i - w] + 1);
+      if (x > 0 && y > 0 && same(i, i - w - 1)) d = Math.min(d, Dm[i - w - 1] + S2); if (x < w - 1 && y > 0 && same(i, i - w + 1)) d = Math.min(d, Dm[i - w + 1] + S2);
+      Dm[i] = d; }
+    for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) { const i = y * w + x; if (Dm[i] === 0) continue; let d = Dm[i];
+      if (x < w - 1 && same(i, i + 1)) d = Math.min(d, Dm[i + 1] + 1); if (y < h - 1 && same(i, i + w)) d = Math.min(d, Dm[i + w] + 1);
+      if (x < w - 1 && y < h - 1 && same(i, i + w + 1)) d = Math.min(d, Dm[i + w + 1] + S2); if (x > 0 && y < h - 1 && same(i, i + w - 1)) d = Math.min(d, Dm[i + w - 1] + S2);
+      Dm[i] = d; }
+  };
+  const reg = new Int32Array(n);
+  for (let i = 0; i < n; i++) reg[i] = !labels[i] ? 0 : parts && parts[i] ? parts[i] : 1000 + labels[i];
+  labels = reg;
+  const same = (i, j) => labels[i] === labels[j];
+  // distance to the edge of the area (0 on pixels next to another colour, and outside every area)
+  const D = new Float32Array(n).fill(INF);
+  for (let i = 0; i < n; i++) { const a = labels[i], x = i % w;
+    if (!a || (x > 0 && labels[i - 1] !== a) || (x < w - 1 && labels[i + 1] !== a) || (i >= w && labels[i - w] !== a) || (i + w < n && labels[i + w] !== a)) D[i] = a ? 0.5 : 0; }
+  chamfer(D, same);
+  const Db = boxBlur(D, w, h, 2);
+  // the middle line: pixels at least as far from the edge as their neighbours
+  const Dr = new Float32Array(n).fill(INF);
+  for (let i = 0; i < n; i++) { const a = labels[i], x = i % w; if (!a) { Dr[i] = 0; continue; }
+    const v = Db[i]; let top = D[i] > 1.5;
+    if (top) for (const j of [i - 1, i + 1, i - w, i + w]) { if (j < 0 || j >= n || (j === i - 1 && x === 0) || (j === i + 1 && x === w - 1)) continue; if (labels[j] === a && Db[j] > v + 0.01) { top = false; break; } }
+    if (top) Dr[i] = 0; }
+  chamfer(Dr, same);
+  const dx = new Float32Array(n), dy = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    if (!labels[i] || Dr[i] >= INF / 2) continue;
+    const x = i % w, y = (i - x) / w;
+    const gx = (Db[x < w - 1 ? i + 1 : i] - Db[x > 0 ? i - 1 : i]) / 2, gy = (Db[y < h - 1 ? i + w : i] - Db[y > 0 ? i - w : i]) / 2, g = Math.hypot(gx, gy);
+    if (g < 1e-3) continue;
+    const R = D[i] + Dr[i], m = Math.min(0.999, Dr[i] / R), k = R * (Math.asin(m) - m) / g; // outward = −∇D
+    dx[i] = -gx * k; dy[i] = -gy * k;
+  }
+  // smoothed within the painted areas (the middle lines are ragged, which would make the pattern jump)
+  const r = Math.max(2, Math.round(Math.max(w, h) / 200)), mask = new Float32Array(n);
+  for (let i = 0; i < n; i++) mask[i] = labels[i] ? 1 : 0;
+  const bm = boxBlur(mask, w, h, r), bx = boxBlur(dx, w, h, r), by = boxBlur(dy, w, h, r);
+  for (let i = 0; i < n; i++) { const k = bm[i] > 0.01 ? 1 / bm[i] : 0; bx[i] *= k; by[i] *= k; }
+  return { dx: bx, dy: by };
+}
+
+// A pixel's colour for a paint that may have a pattern: the diamond lattice is worked out at the pixel's position
+// shifted by the surface warp (looked up at pixel wi), and where two diamonds meet the two colours blend over a pixel.
+const T1 = [0, 0, 0], T2 = [0, 0, 0];
+function shadeAt(out, p, pt, ref, l0, d, i, wi, w, warp) {
+  const P = pt.pat;
+  if (!P) { paintPx(out, p, pt, ref, l0, d); return; }
+  let X = i % w, Y = (i - X) / w;
+  if (warp && P.curve) { X += warp.dx[wi] * P.curve; Y += warp.dy[wi] * P.curve; }
+  const u = (X * P.c + Y * P.s) / P.size + P.ox, v = (-X * P.s + Y * P.c) / (P.size * P.asp) + P.oy;
+  const a = u + v, b = u - v, fa = Math.floor(a), fb = Math.floor(b), ea = a - fa, eb = b - fb;
+  const par = (fa + fb) & 1, e = Math.min(ea, 1 - ea, eb, 1 - eb) / P.g; // pixels to the nearest diamond edge
+  const A = par ? P.pt2 : pt, B = par ? pt : P.pt2, t = Math.min(1, 0.5 + e);
+  if (t >= 1) { paintPx(out, p, A, ref, l0, d); return; }
+  paintPx(T1, 0, A, ref, l0, d); paintPx(T2, 0, B, ref, l0, d);
+  out[p] = T1[0] * t + T2[0] * (1 - t); out[p + 1] = T1[1] * t + T2[1] * (1 - t); out[p + 2] = T1[2] * t + T2[2] * (1 - t);
+}
+
 // One painted pixel's colour (photo lightness l0, local detail d) into out[p..p+2]
 function paintPx(out, p, pt, ref, l0, d) {
   const Lt = pt.lab[0];
@@ -203,7 +273,7 @@ function paintPx(out, p, pt, ref, l0, d) {
   labTo(out, p, L, A * cf, B * cf);
 }
 
-export function render(out, orig, prep, labels, areaRole, paints, refs, band) {
+export function render(out, orig, prep, labels, areaRole, paints, refs, band, warp) {
   const { L: L0, D, w } = prep;
   const src = orig.data, dst = out.data, n = labels.length, h = n / w;
   const paintOf = (a) => { const r = a ? areaRole[a] : -1; return r >= 0 ? paints[r] : null; };
@@ -227,7 +297,7 @@ export function render(out, orig, prep, labels, areaRole, paints, refs, band) {
       const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
       const b = labels[yy * w + xx]; if (b !== a && paintOf(b)) { other = true; break; }
     }
-    if (!other) { paintPx(dst, p, pt, ref, rim ? Math.min(L0[i], ref) : L0[i], rim ? Math.min(0, D[i]) * 0.3 : D[i]); continue; }
+    if (!other) { shadeAt(dst, p, pt, ref, rim ? Math.min(L0[i], ref) : L0[i], rim ? Math.min(0, D[i]) * 0.3 : D[i], i, i, w, warp); continue; }
     seen.length = 0; wt.length = 0;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
@@ -239,7 +309,7 @@ export function render(out, orig, prep, labels, areaRole, paints, refs, band) {
     const dd = Math.min(0, D[i]);
     for (let k = 0; k < seen.length; k++) {
       const rb = areaRole[seen[k]], rf = refs[rb];
-      paintPx(tmp, 0, paints[rb], rf, Math.min(L0[i], rf), rim ? dd * 0.3 : dd);
+      shadeAt(tmp, 0, paints[rb], rf, Math.min(L0[i], rf), rim ? dd * 0.3 : dd, i, i, w, warp);
       acc[0] += tmp[0] * wt[k]; acc[1] += tmp[1] * wt[k]; acc[2] += tmp[2] * wt[k]; tw += wt[k];
     }
     dst[p] = acc[0] / tw; dst[p + 1] = acc[1] / tw; dst[p + 2] = acc[2] / tw;
@@ -251,7 +321,7 @@ export function render(out, orig, prep, labels, areaRole, paints, refs, band) {
     const s = from[k], r = areaRole[labels[s]]; if (r < 0) continue;
     const pt = paints[r]; if (!pt) continue;
     const ref = refs[r];
-    paintPx(tmp, 0, pt, ref, Math.min(L0[inner[k]], ref), 0);
+    shadeAt(tmp, 0, pt, ref, Math.min(L0[inner[k]], ref), 0, idx[k], s, w, warp);
     const p = idx[k] * 4;
     if (al >= 0.98) { dst[p] = tmp[0]; dst[p + 1] = tmp[1]; dst[p + 2] = tmp[2]; continue; }
     dst[p] = tmp[0] * al + bg[k * 3] * (1 - al); dst[p + 1] = tmp[1] * al + bg[k * 3 + 1] * (1 - al); dst[p + 2] = tmp[2] * al + bg[k * 3 + 2] * (1 - al);

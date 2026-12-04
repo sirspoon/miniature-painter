@@ -234,7 +234,21 @@
   blurred). `window.MP_NOSOFT = 1` turns it off for comparisons. Also told the owner: photos are cut to 1400 px on
   import, so crop/zoom on the phone before importing gives the model more pixels (the in-app Crop doesn't).
 
+- v3.3 (2026-12-04): patterns, starting with **◆ Diamonds** (harlequin). `paint.pattern = {kind:'diamond', hex, name,
+  size (fraction of the photo's long side), angle, stretch, curve, sx, sy}` on a colour; editor: Pattern section
+  (None / ◆ Diamonds + sliders) and a 5th slot **Pattern** that sets the second colour (swatches, Mix…). The second
+  colour gets the same shading with auto shade/wash/highlight. render.js `shadeAt`: diamond lattice (checkerboard in
+  a = u + v, b = u − v), 1 px blend at diamond edges. **Follow surface**: `surfaceWarp` inflates each area (parts if
+  any, else the colour's area) from its outline: distance to the edge D and to the middle line Dr give a local radius
+  R = D + Dr; with a circular cross-section the lattice is looked up at p + outward·R·(asin m − m), m = Dr/R, so the
+  pattern bunches up towards the edges like on a cylinder; smoothed with a masked box blur (radius = long side/200).
+  Computed only when a pattern needs it, cached with the refs. Per part areas, so the leg and base don't merge, but a
+  pattern can kink where two parts of the same colour meet (seen on the grey elf's base). Pattern applies to a whole
+  colour: for one part, give it its own colour/name.
+
 ## Ideas / to do (owner's wishes)
+- Patterns, next steps: more kinds (stripes, checks, scales); drag on the picture to move/rotate/scale the pattern;
+  use the photo's shading as well as the outline for the surface (shape from shading); per-part pattern placement.
 - **AI checks the parts** (level 2 of the v2.1 discussion, not built yet): flag parts that look wrong
   (low SAM agreement, ragged edges) for a quick look.
 - **Suggest names from a named model** (v2.3 discussion): match new parts to an earlier model's named parts by SAM

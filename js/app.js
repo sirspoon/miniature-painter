@@ -1,8 +1,8 @@
 import * as DB from './store.js';
-import { prepare, roleRefs, render, edgeBand, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
+import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '3.2';
+export const VERSION = '3.3';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -851,7 +851,16 @@ function paintNow() {
   const areaRole = new Int16Array(256).fill(-1);
   for (let i = 0; i < roles.length && i < 255; i++) areaRole[i + 1] = i;
   const lab = (hx) => hx ? hexToLab(hx) : null;
-  const paints = roles.map(r => { const p = m.paint[r]; return p ? { ...p, lab: hexToLab(p.hex), shadeLab: lab(p.shadeHex), washLab: lab(p.washHex), hiLab: lab(p.hiHex) } : null; });
+  const W = S.orig.width, H = S.orig.height;
+  const paints = roles.map(r => { const p = m.paint[r]; if (!p) return null;
+    const q = { ...p, lab: hexToLab(p.hex), shadeLab: lab(p.shadeHex), washLab: lab(p.washHex), hiLab: lab(p.hiHex) };
+    const P = p.pattern;
+    if (P && P.kind === 'diamond') { // the pattern's second colour has the same shading, with auto shade / wash / highlight
+      const sz = Math.max(2, P.size * Math.max(W, H)), asp = P.stretch || 1, an = (P.angle || 0) * Math.PI / 180;
+      q.pat = { pt2: { ...q, lab: hexToLab(P.hex), shadeLab: null, washLab: null, hiLab: null }, size: sz, asp, c: Math.cos(an), s: Math.sin(an),
+        curve: P.curve ?? 1, ox: P.sx || 0, oy: P.sy || 0, g: Math.hypot(1 / sz, 1 / (sz * asp)) };
+    }
+    return q; });
   // which colours are painted (a colour set to Unpainted shows the photo): the edge band depends on it too
   const isP = new Uint8Array(256); paints.forEach((p, r) => { if (p && r < 255) isP[r + 1] = 1; });
   const pk = isP.join('');
@@ -859,8 +868,10 @@ function paintNow() {
     S.refs = roleRefs(S.prep, m.labels, areaRole, roles.length); S.refsDirty = false;
     const w = S.orig.width, h = S.orig.height;
     S.band = edgeBand(S.orig, m.labels, isP, w, h, Math.max(3, Math.round(Math.max(w, h) / 280))); S.bandKey = pk;
+    S.warp = null;
   }
-  render(S.out, S.orig, S.prep, m.labels, areaRole, paints, S.refs, S.stroke || window.MP_NOBAND ? null : S.band); // (MP_NOBAND: for comparing in tests)
+  if (!S.warp && paints.some(p => p && p.pat && p.pat.curve)) S.warp = surfaceWarp(m.labels, m.parts && m.parts.length === m.labels.length ? m.parts : null, W, H); // (only once a pattern needs it)
+  render(S.out, S.orig, S.prep, m.labels, areaRole, paints, S.refs, S.stroke || window.MP_NOBAND ? null : S.band, S.warp); // (MP_NOBAND: for comparing in tests)
   S.outCv.getContext('2d').putImageData(S.out, 0, 0);
   draw();
 }
@@ -1611,11 +1622,12 @@ function openPaintEditor(role) {
     const cur = () => m.paint[role];
     // Four colours per paint: the base, and the colours of its shadows, recesses (wash) and highlights. The last three
     // start as "auto" (worked out from the base, as before v1.2); tap one, then pick from the paints below to set it.
-    const SLOTS = [['base', 'Base'], ['shade', 'Shade'], ['wash', 'Wash'], ['hi', 'Highlight']];
+    const SLOTS = [['base', 'Base'], ['shade', 'Shade'], ['wash', 'Wash'], ['hi', 'Highlight'], ['pat', 'Pattern']];
     let slot = 'base';
     const colourOf = (k) => {
       const p = cur(); if (!p) return null;
       if (k === 'base') return { hex: p.hex, name: p.name || '' };
+      if (k === 'pat') return p.pattern ? { hex: p.pattern.hex, name: p.pattern.name || '' } : null;
       if (p[k + 'Hex']) return { hex: p[k + 'Hex'], name: p[k + 'Name'] || '', custom: true };
       return { hex: autoColours(p.hex)[k], name: '', auto: true };
     };
@@ -1652,9 +1664,39 @@ function openPaintEditor(role) {
     metal.querySelector('input').onchange = (e) => { if (cur()) { cur().metal = e.target.checked; requestPaint(); saveSoon(); renderPalette(); } };
     sliders.appendChild(metal);
 
+    // Pattern (v3.3): ◆ Diamonds in a second colour (chosen with the Pattern button by Base / Shade / …), with its size,
+    // angle, stretch, shift, and how much it bends round the part (Follow surface: from each area's outline).
+    const pat = h(`<div class="patsec"><div class="row"><b class="grow">Pattern</b>
+      <div class="chips"><button class="chip" data-k="">None</button><button class="chip" data-k="diamond">◆ Diamonds</button></div></div>
+      <div class="patopts"></div></div>`);
+    const patOpts = pat.querySelector('.patopts'), patRows = [];
+    const mkP = (key, label, min, max, step, fmt) => {
+      const row = h(`<div class="slider"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}"><output></output></div>`);
+      const inp = row.querySelector('input'), out = row.querySelector('output');
+      row.sync = () => { const P = cur()?.pattern; if (!P) return; inp.value = P[key]; out.textContent = fmt(P[key]); };
+      inp.oninput = () => { const P = cur()?.pattern; if (!P) return; P[key] = +inp.value; out.textContent = fmt(P[key]); requestPaint(); saveSoon(); };
+      patOpts.appendChild(row); patRows.push(row);
+    };
+    mkP('size', 'Size', 0.008, 0.12, 0.001, v => Math.round(v * 1000) / 10 + '%');
+    mkP('angle', 'Angle', -90, 90, 1, v => Math.round(v) + '°');
+    mkP('stretch', 'Stretch', 1, 3, 0.05, v => '×' + (+v).toFixed(1));
+    mkP('curve', 'Follow surface', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
+    mkP('sx', 'Shift ↔', 0, 1, 0.01, v => Math.round(v * 100) + '%');
+    mkP('sy', 'Shift ↕', 0, 1, 0.01, v => Math.round(v * 100) + '%');
+    patOpts.appendChild(h(`<div class="small">Tap <b>Pattern</b> above to choose the second colour. Follow surface bends the diamonds round each area, worked out from its outline (as if it were rounded like a sleeve). For one part only, give that part its own colour (🏷 Name it in 🧩 Parts).</div>`));
+    const patView = () => { const P = cur()?.pattern;
+      pat.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', (P ? P.kind : '') === b.dataset.k));
+      patOpts.classList.toggle('hidden', !P); if (P) patRows.forEach(r => r.sync()); };
+    pat.querySelectorAll('.chip').forEach(b => b.onclick = () => { const p = cur(); if (!p) return;
+      if (!b.dataset.k) { delete p.pattern; slot = 'base'; }
+      else if (!p.pattern) { const [hh, ss, ll] = hexToHsl(p.hex); // the second colour starts as the opposite colour
+        p.pattern = { kind: 'diamond', hex: hslToHex((hh + 180) % 360, Math.max(ss, 40), ll < 50 ? Math.max(ll, 45) : Math.min(ll, 40)), name: '', size: 0.035, angle: 0, stretch: 1.6, curve: 1, sx: 0, sy: 0 };
+        slot = 'pat'; }
+      sync(); requestPaint(); saveSoon(); });
+
     const view = () => {
       const p = cur();
-      if (!p) slot = 'base';
+      if (!p || (slot === 'pat' && !p.pattern)) slot = 'base';
       const c = colourOf(slot), label = SLOTS.find(x => x[0] === slot)[1];
       $('pe-sw').style.background = c ? c.hex : 'repeating-conic-gradient(#555 0 25%,#333 0 50%) 0/10px 10px';
       $('pe-name').textContent = !c ? 'Unpainted' : slot === 'base' ? (c.name || 'Custom colour') : `${label}: ${c.auto ? 'auto' : (c.name || 'custom colour')}`;
@@ -1664,10 +1706,11 @@ function openPaintEditor(role) {
       slots.querySelectorAll('.slot').forEach(b => {
         const k = b.dataset.slot, cc = colourOf(k);
         b.classList.toggle('on', k === slot); b.disabled = !p && k !== 'base';
+        if (k === 'pat') b.classList.toggle('hidden', !(p && p.pattern));
         b.querySelector('.sw').style.background = cc ? cc.hex : 'repeating-conic-gradient(#555 0 25%,#333 0 50%) 0/8px 8px';
         b.querySelector('small').textContent = !cc ? '' : cc.auto ? 'auto' : (cc.name || cc.hex);
       });
-      sl.forEach(s => s.sync());
+      sl.forEach(s => s.sync()); patView();
       metal.querySelector('input').checked = !!(p && p.metal);
       autoAll.classList.toggle('hidden', !(p && (p.shadeHex || p.washHex || p.hiHex)));
       body.querySelectorAll('.swatch:not(.mix)').forEach(s => s.classList.toggle('on', !!c && !c.auto && s.dataset.hex === c.hex && s.title === c.name));
@@ -1677,7 +1720,8 @@ function openPaintEditor(role) {
     const sync = () => { view(); renderPalette(); };
     const setPaint = (pp) => {
       const old = cur();
-      if (slot !== 'base' && old) { old[slot + 'Hex'] = pp.hex; old[slot + 'Name'] = pp.name || ''; }
+      if (slot === 'pat' && old && old.pattern) { old.pattern.hex = pp.hex; old.pattern.name = pp.name || ''; }
+      else if (slot !== 'base' && old) { old[slot + 'Hex'] = pp.hex; old[slot + 'Name'] = pp.name || ''; }
       else m.paint[role] = old ? { ...old, name: pp.name, hex: pp.hex, metal: !!pp.metal } : specFromPaint(pp);
       sync(); requestPaint(); saveSoon();
     };
@@ -1728,6 +1772,7 @@ function openPaintEditor(role) {
     body.appendChild(top);
     body.appendChild(h(`<div class="small">Tap a paint to try it on the picture. Shade, wash and highlight start on auto (from the base): tap one above first to give it a paint of its own.</div>`));
     body.appendChild(sliders);
+    body.appendChild(pat);
     const acts = h(`<div class="row" style="margin-top:14px">
       <button id="pe-save">Save colour to my paints</button><button id="pe-none">Unpainted</button>
       <span class="grow"></span><button id="pe-ren">Rename</button><button id="pe-del" class="danger">Delete colour</button></div>`);

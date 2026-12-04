@@ -24,6 +24,9 @@ shading. Every area with the same colour takes the same paint.
    paints; choose another colour to edit that one. 🎛 Mix… (first in the paints) mixes any colour with Colour,
    Strength and Light sliders. The paint reaches the parts' edges: a thin rim of the old colour just outside a
    part (where its outline stops short) is painted over, blending into the background.
+   **Pattern** (under the sliders): ◆ Diamonds in a second colour (set with the Pattern button next to Base / Shade…),
+   with Size, Angle, Stretch, Shift and Follow surface, which bends the diamonds round each part as if it were
+   rounded (worked out from its outline).
    **🧩 Parts / 🎨 Paint** at the top of the panel switch between two modes (a model opens in Parts). Once the model
    has parts, Paint mode is just the colours: a tap paints the whole part, and the drawing tools are left to Parts.
    Paint follows the parts: each part is one colour, what's added to a part takes its colour, and naming a part

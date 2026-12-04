@@ -31,7 +31,8 @@ shading. Every area with the same colour takes the same paint.
    part as if rounded, from its outline) and Follow folds (ripples it over the light and dark folds in the photo).
    **⭐ Transfers** (a mode of its own): tap a symbol (heart, lightning, skull, flames, star, crescent), then the picture; it
    stays inside the part it's on and bends with it; tap a transfer on the picture (or in the list) to choose it:
-   colour, Size, Angle, Follow surface/folds, ✥ Move, 🗑 Remove.
+   colour, Size, Angle, Follow surface/folds, ⧉ Copy, ✥ Move (tap where it goes, or drag anywhere to slide it;
+   ✓ Done ends it), 🗑 Remove.
    **🧩 Parts / 🎨 Paint / ⭐ Transfers** at the top of the panel switch between the modes (a model opens in Parts). Once the model
    has parts, Paint mode is just the colours: a tap paints the whole part, and the drawing tools are left to Parts.
    Paint follows the parts: each part is one colour, what's added to a part takes its colour, and naming a part

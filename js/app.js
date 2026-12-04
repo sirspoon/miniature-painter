@@ -3,7 +3,7 @@ import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '3.5';
+export const VERSION = '3.6';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1366,6 +1366,7 @@ cv.addEventListener('pointerdown', (e) => {
     gest = { mode: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, v: { ...S.view } };
     // a second finger means zoom, not paint: undo the stroke the first finger just started
     if (S.stroke) { const st = S.stroke; S.stroke = null; strokeLayer(st.layer).set(st.before); S.undo.pop(); updateUndo(); partsChanged(); }
+    if (gest && gest.tr && gest.moved) { gest.tr.x = gest.t0[0]; gest.tr.y = gest.t0[1]; S.undo.pop(); updateUndo(); requestPaint(); } // (and the transfer's slide)
     S.scribble = null;
     S.cursor = null;
     return;
@@ -1378,6 +1379,9 @@ cv.addEventListener('pointerdown', (e) => {
   const scrib = S.mode === 'parts' && S.ptool === 'pick'; // ✦ Pick: a tap picks, a drag scribbles
   const mode = scrib ? 'swait' : wait ? 'wait' : bt || (S.tool === 'crop' ? 'crop' : 'tap');
   gest = { mode, erase: bt === 'erase', x0: x, y0: y, moved: false, v: { ...S.view }, last: [ix, iy] };
+  // v3.6: ✥ Move on: a drag anywhere slides the chosen transfer along with the finger (a tap still puts it there)
+  const tsel = S.mode === 'transfers' && S.trMove && S.mini?.transfers?.[S.trSel];
+  if (tsel) Object.assign(gest, { mode: 'trmove', tr: tsel, t0: [tsel.x, tsel.y] });
   if (mode === 'brush') {
     if (S.mode === 'paint' && !S.mini.roles.length) { status('Add a colour first', 2000); gest.mode = 'none'; return; }
     S.cursor = [ix, iy]; startStroke(ix, iy, false); strokeShow();
@@ -1416,6 +1420,13 @@ cv.addEventListener('pointermove', (e) => {
     gest.last = [ix, iy]; S.cursor = [ix, iy]; strokeShow(); return;
   }
   if (gest.mode === 'crop') { const [ix, iy] = toImg(x, y); S.crop.x1 = ix; S.crop.y1 = iy; draw(); return; }
+  if (gest.mode === 'trmove') {
+    if (!gest.moved) { if (Math.hypot(x - gest.x0, y - gest.y0) < 8) return; gest.moved = true; finishLast(); pushUndo(); }
+    const t = gest.tr, k = S.view.s;
+    t.x = Math.max(0, Math.min(1, gest.t0[0] + (x - gest.x0) / k / S.orig.width));
+    t.y = Math.max(0, Math.min(1, gest.t0[1] + (y - gest.y0) / k / S.orig.height));
+    requestPaint(); draw(); return;
+  }
   if (gest.mode === 'tap') {
     if (!gest.moved && Math.hypot(x - gest.x0, y - gest.y0) > 8) gest.moved = true;
     if (gest.moved) { S.view = { ...gest.v, x: gest.v.x + x - gest.x0, y: gest.v.y + y - gest.y0, fit: false }; draw(); }
@@ -1429,7 +1440,8 @@ function endPtr(e) {
   if (gest.mode === 'pinch') { if (ptrs.size === 0) gest = null; else gest = { mode: 'none' }; return; }
   if (gest.mode === 'brush') { endStroke(); if (e.pointerType !== 'mouse') S.cursor = null; draw(); }
   if (gest.mode === 'scribble') { const path = S.scribble; S.scribble = null; draw(); if (e.type === 'pointerup') finishScribble(path); }
-  if ((gest.mode === 'tap' || gest.mode === 'wait' || gest.mode === 'swait') && !gest.moved && e.type === 'pointerup') {
+  if (gest.mode === 'trmove' && gest.moved) { if (e.type === 'pointercancel') { gest.tr.x = gest.t0[0]; gest.tr.y = gest.t0[1]; } requestPaint(); draw(); saveSoon(); }
+  if ((gest.mode === 'tap' || gest.mode === 'wait' || gest.mode === 'swait' || gest.mode === 'trmove') && !gest.moved && e.type === 'pointerup') {
     const [ix, iy] = toImg(gest.x0, gest.y0);
     if (inImg(ix, iy)) onTap(Math.floor(ix), Math.floor(iy));
   }
@@ -1634,7 +1646,7 @@ function renderTransfers() {
   const box = $('tr'), m = S.mini; if (!box) return; box.innerHTML = ''; S.trMini = m; if (!m) return;
   const T = m.transfers || [];
   if (S.trSel >= T.length) S.trSel = -1;
-  box.appendChild(h(`<div class="small">${S.trPlace ? 'Now tap the picture where it goes' : S.trMove ? 'Tap the picture where it should go' : 'Tap a symbol, then the picture. Tap one on the picture to choose it.'}</div>`));
+  box.appendChild(h(`<div class="small">${S.trPlace ? 'Now tap the picture where it goes' : S.trMove ? 'Moving: tap where it goes, or drag anywhere on the picture to slide it' : 'Tap a symbol, then the picture. Tap one on the picture to choose it.'}</div>`));
   const shapes = h('<div class="chips scrollx"></div>');
   for (const [k, v] of Object.entries(SYMBOLS)) {
     const b = h(`<button class="chip tr-shape${S.trPlace === k ? ' on' : ''}" data-k="${k}" title="${v.name}"><img src="${symbolThumb(k)}" alt="" width="22" height="22">${v.name}</button>`);
@@ -1661,22 +1673,33 @@ function renderTransfers() {
   const any = h(`<label class="chk">Any colour <input type="color" value="${t.hex}"></label>`);
   any.querySelector('input').oninput = (e) => { t.hex = e.target.value; t.metal = false; mark(); list.children[S.trSel].querySelector('.sw').style.background = t.hex; requestPaint(); saveSoon(); };
   box.appendChild(strip); box.appendChild(any); mark();
-  const mk = (key, label, min, max, step, fmt) => {
-    const row = h(`<div class="slider"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}" value="${t[key]}"><output>${fmt(t[key])}</output></div>`);
-    const inp = row.querySelector('input'); inp.oninput = () => { t[key] = +inp.value; row.querySelector('output').textContent = fmt(t[key]); requestPaint(); saveSoon(); };
+  // (map: slider position <-> value, for a slider that isn't linear)
+  const mk = (key, label, min, max, step, fmt, map) => {
+    const row = h(`<div class="slider"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}" value="${map ? map.from(t[key]) : t[key]}"><output>${fmt(t[key])}</output></div>`);
+    const inp = row.querySelector('input'); inp.oninput = () => { t[key] = map ? map.to(+inp.value) : +inp.value; row.querySelector('output').textContent = fmt(t[key]); requestPaint(); saveSoon(); };
     (box.querySelector('.sl2') || box).appendChild(row);
   };
   const sl2 = h('<div class="sl2"></div>'); box.appendChild(sl2);
-  mk('size', 'Size', 0.02, 0.5, 0.005, v => Math.round(v * 100) + '%');
-  mk('angle', 'Angle', -180, 180, 1, v => Math.round(v) + '°');
+  // v3.6: size from 0.8% to 50% of the photo, finer at the small end (each step of the slider is the same proportion)
+  mk('size', 'Size', 0, 1000, 1, v => (v < 0.1 ? Math.round(v * 1000) / 10 : Math.round(v * 100)) + '%',
+    { to: (p) => 0.008 * Math.pow(0.5 / 0.008, p / 1000), from: (v) => Math.round(1000 * Math.log(Math.max(0.008, v) / 0.008) / Math.log(0.5 / 0.008)) });
+  t.angle = ((Math.round(t.angle || 0) % 360) + 360) % 360; // (−180…180 before v3.6)
+  mk('angle', 'Angle', 0, 359, 1, v => Math.round(v) + '°');
   mk('curve', 'Follow surface', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
   mk('folds', 'Follow folds', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
-  const acts = h(`<span class="row"><button class="tr-move${S.trMove ? ' primary' : ''}" title="Then tap the picture where it should go">✥ Move</button><button class="danger tr-del" title="Remove this transfer">🗑</button></span>`);
-  acts.querySelector('.tr-move').onclick = () => { S.trMove = !S.trMove; S.trPlace = null; renderTransfers(); if (S.trMove) status('Tap the picture where it should go', 2500); };
-  acts.querySelector('.tr-del').onclick = () => { pushUndo(); T.splice(S.trSel, 1); S.trSel = -1; requestPaint(); saveSoon(); renderTransfers(); draw(); };
+  const acts = h(`<span class="row"><button class="tr-copy" title="Make another one just like it">⧉ Copy</button><button class="tr-move${S.trMove ? ' primary' : ''}" title="Then tap the picture where it should go, or drag anywhere on it to slide it">${S.trMove ? '✓ Done' : '✥ Move'}</button><button class="danger tr-del" title="Remove this transfer">🗑</button></span>`);
+  acts.querySelector('.tr-move').onclick = () => { S.trMove = !S.trMove; S.trPlace = null; renderTransfers(); if (S.trMove) status(MOVE_TIP, 3500); };
+  // ⧉ Copy: the same transfer a little to the side, chosen and ready to move
+  acts.querySelector('.tr-copy').onclick = () => { finishLast(); pushUndo();
+    const W = S.orig.width, H = S.orig.height, M = Math.max(W, H), c = { ...t };
+    c.x = t.x + t.size * M * 0.7 / W; if (c.x > 0.97) c.x = t.x - t.size * M * 0.7 / W; c.x = Math.max(0.01, Math.min(0.99, c.x));
+    T.push(c); S.trSel = T.length - 1; S.trMove = true; S.trPlace = null;
+    requestPaint(); saveSoon(); renderTransfers(); draw(); status('Copied. ' + MOVE_TIP, 3500); };
+  acts.querySelector('.tr-del').onclick = () => { pushUndo(); T.splice(S.trSel, 1); S.trSel = -1; S.trMove = false; requestPaint(); saveSoon(); renderTransfers(); draw(); };
   lrow.appendChild(acts);
 }
 // A tap in Transfers mode (nothing being placed): choose the transfer under it (the nearest whose circle holds the tap)
+const MOVE_TIP = 'Tap where it goes, or drag anywhere on the picture to slide it. ✓ Done when it\'s right.';
 function pickTransfer(x, y) {
   const T = S.mini.transfers || [], W = S.orig.width, H = S.orig.height, M = Math.max(W, H);
   let best = -1, bd = Infinity;
@@ -1691,7 +1714,7 @@ function placeTransfer(x, y) {
     m.transfers.push({ shape: S.trPlace, x, y, size: 0.08, angle: 0, curve: 1, folds: 0.5, hex: '#e8e2d0', metal: false });
     S.trSel = m.transfers.length - 1; S.trPlace = null;
     status('Placed: change its colour, size and angle below. ↶ undoes it.', 3000);
-  } else { const t = m.transfers[S.trSel]; if (t) { t.x = x; t.y = y; } S.trMove = false; }
+  } else { const t = m.transfers[S.trSel]; if (t) { t.x = x; t.y = y; } } // (Move stays on until ✓ Done: more taps or drags nudge it)
   requestPaint(); saveSoon(); renderTransfers(); draw();
 }
 
@@ -1789,12 +1812,14 @@ function openPaintEditor(role) {
       const inp = row.querySelector('input'), out = row.querySelector('output');
       row.sync = () => { const P = cur()?.pattern; if (!P) return;
         row.classList.toggle('hidden', !!kinds && !kinds.includes(P.kind));
-        const v = P[key] ?? (key === 'ratio' ? PATTERNS[P.kind].ratio : key === 'folds' ? 0.5 : 0); inp.value = v; out.textContent = fmt(v); };
+        let v = P[key] ?? (key === 'ratio' ? PATTERNS[P.kind].ratio : key === 'folds' ? 0.5 : 0);
+        if (key === 'angle') v = P.angle = ((Math.round(v) % 360) + 360) % 360; // (−90…90 before v3.6)
+        inp.value = v; out.textContent = fmt(v); };
       inp.oninput = () => { const P = cur()?.pattern; if (!P) return; P[key] = +inp.value; out.textContent = fmt(P[key]); requestPaint(); saveSoon(); };
       patOpts.appendChild(row); patRows.push(row);
     };
     mkP('size', 'Size', 0.008, 0.12, 0.001, v => Math.round(v * 1000) / 10 + '%');
-    mkP('angle', 'Angle', -90, 90, 1, v => Math.round(v) + '°');
+    mkP('angle', 'Angle', 0, 359, 1, v => Math.round(v) + '°');
     mkP('stretch', 'Stretch', 1, 3, 0.05, v => '×' + (+v).toFixed(1), ['diamond', 'checks', 'scales']);
     mkP('ratio', 'Width', 0.05, 0.95, 0.01, v => Math.round(v * 100) + '%', ['stripes', 'scales']);
     mkP('curve', 'Follow surface', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
@@ -2059,7 +2084,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p><b>1. Import</b> a photo. Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
     <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Its paint is underneath, in four tabs: <b>🎨 Colour</b> (the paint, or Mix… for any colour; its shade, wash and highlight colours start on auto, worked out from the base: tap Shade, Wash or Highlight to choose your own), <b>✨ Finish</b> (shading, wash, edge highlight, metallic), <b>◆ Pattern</b> (diamonds, checks, stripes or scales in a second colour) and <b>⋯ More</b> (save to my paints, rename, delete, outlines, schemes).</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
-    <p><b>⭐ Transfers</b> puts symbols (heart, skull, flames…) on the model: tap one, then the picture; tap a transfer on the picture to choose it and change its colour, size and angle.</p>
+    <p><b>⭐ Transfers</b> puts symbols (heart, skull, flames…) on the model: tap one, then the picture; tap a transfer on the picture to choose it and change its colour, size and angle. ⧉ Copy makes another; with ✥ Move on, tap where it goes or drag anywhere to slide it.</p>
     <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between those modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap (or scribble along) a part, <b>✨ Tidy edges</b> pulls all the outlines onto the edges in the photo, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it (a stroke takes over the part it starts on and areas in no part, never other parts, so you can carve a new part out of an old one), the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
     <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>

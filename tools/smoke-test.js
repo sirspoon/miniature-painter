@@ -303,7 +303,24 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     await page.touchscreen.tap(ex, ey); await page.waitForTimeout(300); const off = await page.evaluate(() => MP.S.trSel);
     await page.touchscreen.tap(tx, ty); await page.waitForTimeout(300); const on = await page.evaluate(() => MP.S.trSel);
     ok(off === -1 && on === 0 && await page.isVisible('.tr-del'), `v3.5: tapping a transfer on the picture chooses it, tapping elsewhere lets it go (${off}, ${on})`);
-    await page.click('#btn-undo'); await page.waitForTimeout(500);
+    // v3.6: ⧉ Copy makes a second one, ready to move; a drag that starts away from it slides it by the same amount; a tap puts it there
+    await page.click('.tr-copy'); await page.waitForTimeout(300);
+    const c0 = await page.evaluate(() => ({ n: MP.S.mini.transfers.length, sel: MP.S.trSel, mv: MP.S.trMove, x: MP.S.mini.transfers[1].x, y: MP.S.mini.transfers[1].y }));
+    ok(c0.n === 2 && c0.sel === 1 && c0.mv && await page.textContent('.tr-move') === '✓ Done', '⧉ Copy makes another one, chosen and ready to move');
+    const [dx0, dy0] = await scr(0.5, 0.15), [dx1, dy1] = await scr(0.6, 0.25);
+    await page.mouse.move(dx0, dy0); await page.mouse.down(); await page.mouse.move((dx0 + dx1) / 2, (dy0 + dy1) / 2, { steps: 4 }); await page.mouse.move(dx1, dy1, { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(400);
+    const c1 = await page.evaluate(() => MP.S.mini.transfers[1]);
+    ok(Math.abs(c1.x - c0.x - 0.1) < 0.01 && Math.abs(c1.y - c0.y - 0.1) < 0.01, `a drag anywhere slides it along with the finger (${(c1.x - c0.x).toFixed(3)}, ${(c1.y - c0.y).toFixed(3)})`);
+    const [qx, qy] = await scr(0.3, 0.6); await page.touchscreen.tap(qx, qy); await page.waitForTimeout(300);
+    const c2 = await page.evaluate(() => [MP.S.mini.transfers[1].x, MP.S.trMove]);
+    ok(Math.abs(c2[0] - 0.3) < 0.01 && c2[1], '...a tap puts it there (Move stays on)');
+    await page.click('.tr-move');
+    const lim = await page.evaluate(() => { const r = [...document.querySelectorAll('#tr .slider input')]; return [r[0].min, r[0].max, r[1].max]; });
+    await page.locator('#tr .slider input').first().evaluate(e => { e.value = 0; e.dispatchEvent(new Event('input')); });
+    const smin = await page.evaluate(() => MP.S.mini.transfers[1].size);
+    ok(smin < 0.01 && lim[2] === '359', `v3.6: smallest size ${(smin * 100).toFixed(1)}%, angle to 359°`);
+    for (let k = 0; k < 4; k++) { await page.click('#btn-undo'); await page.waitForTimeout(300); }
+    await page.waitForTimeout(300);
     ok(await page.evaluate(() => !(MP.S.mini.transfers || []).length) && await sum() === s0, '...and ↶ takes it away');
     await page.click('[data-mode="paint"]');
   }

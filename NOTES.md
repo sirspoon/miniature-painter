@@ -269,6 +269,13 @@
   transfer sliders sit in two columns (`.sl2`). At 400×840 the Colour, Finish, More and Transfers tabs fit without
   scrolling; Pattern still scrolls a little (8 sliders). Smoke test: 91 PASS (tab clicks added).
 
+- v3.6 (2026-12-04): transfers: size slider from 0.8% (was 2%) to 50%, non-linear (same proportion per step, so
+  small sizes are easy to set); angle 0–359° (it was already −180…180, but read as half a turn; pattern angle was
+  −90…90 and is now 0–359 too, which matters for scales; old values are wrapped). ⧉ Copy duplicates the chosen one
+  beside it and turns Move on. With ✥ Move on (button reads ✓ Done), a tap puts the transfer there and a one-finger
+  drag anywhere slides it by the finger's movement (gest.mode 'trmove'; one undo step per drag; a second finger
+  cancels the slide); Move stays on until ✓ Done. Smoke test: 95 PASS.
+
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

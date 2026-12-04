@@ -50,6 +50,16 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   const a1 = await page.evaluate(() => ({ ...MP.S.mini.paint.Armour.pattern })), hd1 = await page.evaluate(() => MP.blendHandles());
   ok(a1.angle !== a0.angle && await sum() !== q0 && Math.hypot(hd1.from[0] - hd.from[0], hd1.from[1] - hd.from[1]) < 25, `dragging To turns and moves the blend (angle ${a0.angle}° → ${a1.angle}°, to ${(+a0.to).toFixed(2)} → ${a1.to.toFixed(2)}), From stays`);
   ok(await page.evaluate((v) => +document.querySelector('#pe .patsec .slider input[min="0"][max="359"]').value === v, a1.angle), '...and the Angle slider follows');
+  // v5.1: linear From / To go where they're dragged, the other point stays; the middle handle slides both
+  const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  hd = await page.evaluate(() => MP.blendHandles());
+  await drag(hd.from, [hd.from[0] - 40, hd.from[1] + 20]); let hd2 = await page.evaluate(() => MP.blendHandles());
+  ok(dist(hd2.to, hd.to) < 4 && dist(hd2.from, [hd.from[0] - 40, hd.from[1] + 20]) < 6, `linear: dragging From moves just From (to moved ${dist(hd2.to, hd.to).toFixed(1)} px, from lands ${dist(hd2.from, [hd.from[0] - 40, hd.from[1] + 20]).toFixed(1)} px off)`);
+  const ang = await page.evaluate(() => MP.S.mini.paint.Armour.pattern.angle), q1 = await sum();
+  await drag(hd2.centre, [hd2.centre[0] + 30, hd2.centre[1] + 15]); const hd3 = await page.evaluate(() => MP.blendHandles());
+  ok(dist(hd3.from, [hd2.from[0] + 30, hd2.from[1] + 15]) < 6 && dist(hd3.to, [hd2.to[0] + 30, hd2.to[1] + 15]) < 6 && await page.evaluate(() => MP.S.mini.paint.Armour.pattern.angle) === ang && await sum() !== q1,
+    'linear: the middle handle slides the whole blend (same angle, both points move)');
+  await page.screenshot({ path: path.join(__dirname, 'out', 'blend-handles-free.png') });
   await page.click('#pe .blendrow .chip[data-type="radial"]'); await settle();
   hd = await page.evaluate(() => MP.blendHandles());
   const c0 = await page.evaluate(() => [MP.S.mini.paint.Armour.pattern.cx, MP.S.mini.paint.Armour.pattern.cy]);

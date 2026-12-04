@@ -380,6 +380,14 @@
   colour; when the part tapped shares it with others: "All N parts" or "Just this part", which goes through
   ownColour). ✎ Rename colour now renames the parts named after it too (before, the old name came back as a colour).
   Paint mode without parts (Tap fill etc.) is unchanged. Test: tools/paint-tap-test.js (11 checks); smoke updated.
+- v5.1 (2026-12-04): **linear blend points go where they're dragged; names listed A–Z**. Before, dragging a linear
+  blend's From or To turned the line round the box's middle, so the other point swung round too (owner). Only angle,
+  from and to affect the paint (t is a projection), so the line's sideways place is now stored just for the handles:
+  `P.lx` / `P.ly` (box fractions, default 0.5, set to the midpoint of From and To after a drag). Dragging one point
+  leaves the other where it is; a new middle handle (small square, shown when the points are far enough apart) slides
+  the whole blend without turning it. Lists of part names are sorted A–Z (`abc`: case aside, numbers in order): the
+  Paint colour chips (each group), the name sheet's sections, the project screen's "Part names and colours", and This
+  part:. blend-test: 13 checks.
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

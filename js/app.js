@@ -3,7 +3,7 @@ import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex, valueBoxes } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '5.0';
+export const VERSION = '5.1';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -895,6 +895,8 @@ function paintFollowsParts() {
   for (let id = 1; id < 256; id++) { let b = -1, bn = 0; for (let v = 0; v < 256; v++) { const c = cnt[(id << 8) | v]; if (c > bn) { bn = c; b = v; } } col[id] = b; }
   for (let i = 0; i < P.length; i++) { const id = P[i]; if (id && L[i] !== col[id]) L[i] = col[id]; }
 }
+// part names and colours are listed A–Z (v5.1), numbers in order (Colour 2 before Colour 10)
+const abc = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true });
 const partName = (id) => (id && S.mini.partNames && S.mini.partNames[id]) || '';
 
 // ---------- painting ----------
@@ -1279,6 +1281,7 @@ function openNameSheet(pid) {
       for (const n of names) { const k = projKey(P, n);
         const b = h(`<button class="chip">${k ? `<span class="sw" style="background:${P.paint[k].hex}"></span>` : ''}${esc(n)}</button>`); if (n === cur) b.classList.add('on'); b.onclick = () => done(n); chips.appendChild(b); }
       return chips; };
+    pnames.sort(abc); list.sort(abc);
     if (pnames.length) { body.appendChild(h(`<p class="small">In the project <b>${esc(P.name)}</b> (its colours go with them):</p>`)); body.appendChild(chipsOf(pnames)); }
     body.appendChild(h(`<p class="small">${pnames.length ? 'Other names:' : 'Or tap one:'}</p>`));
     body.appendChild(chipsOf(list));
@@ -1744,7 +1747,8 @@ function renderPalette() {
   for (const v of m.labels) used[v] = 1;
   const shown = shownRoles(m, used);
   if (!shown[S.active]) { const i = shown.findIndex(v => v === 1); if (i >= 0) S.active = i; else { const j = shown.findIndex(v => v); if (j >= 0) S.active = j; } }
-  const order = [...m.roles.keys()].filter(i => shown[i] === 1).concat([...m.roles.keys()].filter(i => shown[i] === 2));
+  const byName = (x, y) => abc(m.roles[x], m.roles[y]);
+  const order = [...m.roles.keys()].filter(i => shown[i] === 1).sort(byName).concat([...m.roles.keys()].filter(i => shown[i] === 2).sort(byName));
   let also = false;
   order.forEach((i) => { const r = m.roles[i];
     if (shown[i] === 2 && !also) { also = true; box.appendChild(h('<span class="small also" title="Colours on the model (or just added) that no part is named after">Other colours:</span>')); }
@@ -1904,9 +1908,12 @@ function blendPts(P, b) {
   if (P.type !== 'radial') {
     const an = (P.angle ?? 90) * Math.PI / 180, c = Math.cos(an), s = Math.sin(an);
     const a = (c >= 0 ? x0 : x1) * c + (s >= 0 ? y0 : y1) * s, e = (c >= 0 ? x1 : x0) * c + (s >= 0 ? y1 : y0) * s;
-    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, pm = mx * c + my * s;
+    // the handles' line runs through P.lx / P.ly (box fractions; the middle before v5.1). Only the angle, From and To
+    // change the paint: where the line sits sideways is just where its handles are drawn, so they go where they're put.
+    const mx = x0 + (P.lx ?? 0.5) * (x1 - x0), my = y0 + (P.ly ?? 0.5) * (y1 - y0), pm = mx * c + my * s;
     const at = (t) => { const q = a + t * (e - a) - pm; return [mx + c * q, my + s * q]; };
-    return { from: at(P.from ?? 0), to: at(P.to ?? 1), a, e, c, s };
+    const f = at(P.from ?? 0), t = at(P.to ?? 1);
+    return { from: f, to: t, centre: [(f[0] + t[0]) / 2, (f[1] + t[1]) / 2], a, e, c, s };
   }
   const hw = Math.max(1, (x1 - x0) / 2), hh = Math.max(1, (y1 - y0) / 2), cx = x0 + (P.cx ?? 0.5) * (x1 - x0), cy = y0 + (P.cy ?? 0.5) * (y1 - y0);
   const an = (P.angle ?? 90) * Math.PI / 180, c = Math.cos(an), s = Math.sin(an);
@@ -1926,11 +1933,16 @@ function dragBlend(k, X, Y) {
   const bc = blendCtx(); if (!bc) return;
   const P = bc.P, b = bc.box, [x0, y0, x1, y1] = b, pts = blendPts(P, b), clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   if (P.type !== 'radial') {
-    const F = k === 'from' ? [X, Y] : pts.from, T = k === 'to' ? [X, Y] : pts.to;
+    // v5.1: From and To each go where they're dragged (the other stays put); the middle handle slides the whole blend
+    let F = pts.from, T = pts.to;
+    if (k === 'from') F = [X, Y]; else if (k === 'to') T = [X, Y];
+    else { const dx = X - pts.centre[0], dy = Y - pts.centre[1]; F = [F[0] + dx, F[1] + dy]; T = [T[0] + dx, T[1] + dy]; }
     if (Math.hypot(T[0] - F[0], T[1] - F[1]) < 2) return;
-    P.angle = (Math.round(Math.atan2(T[1] - F[1], T[0] - F[0]) * 180 / Math.PI) + 360) % 360;
+    if (k !== 'centre') P.angle = (Math.round(Math.atan2(T[1] - F[1], T[0] - F[0]) * 180 / Math.PI) + 360) % 360;
     const q = blendPts(P, b), t = (pt) => (pt[0] * q.c + pt[1] * q.s - q.a) / ((q.e - q.a) || 1);
     P.from = clamp(t(F), -1, 2); P.to = clamp(t(T), -1, 2);
+    const bw = Math.max(1, x1 - x0), bh = Math.max(1, y1 - y0); // the line through the middle of the two
+    P.lx = clamp(((F[0] + T[0]) / 2 - x0) / bw, -1, 2); P.ly = clamp(((F[1] + T[1]) / 2 - y0) / bh, -1, 2);
   } else if (k === 'centre') { P.cx = clamp((X - x0) / Math.max(1, x1 - x0), -0.5, 1.5); P.cy = clamp((Y - y0) / Math.max(1, y1 - y0), -0.5, 1.5); }
   else { const dx = (X - pts.centre[0]) / pts.hw, dy = (Y - pts.centre[1]) / pts.hh;
     P[k] = clamp(Math.hypot(dx, dy), 0, 3); if (k === 'to' || P.from > 0.05) P.angle = (Math.round(Math.atan2(dy, dx) * 180 / Math.PI) + 360) % 360; }
@@ -1942,7 +1954,10 @@ function drawBlendHandles(ctx, bc, v, dpr) {
   const [bx0, by0] = S_([bc.box[0], bc.box[1]]), [bx1, by1] = S_([bc.box[2], bc.box[3]]);
   ctx.lineWidth = 1; ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.strokeRect(bx0, by0, bx1 - bx0, by1 - by0); ctx.setLineDash([]);
   const line = (draw) => { for (const [col, lw] of [['rgba(0,0,0,.55)', 4], ['rgba(255,255,255,.95)', 2]]) { ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); draw(); ctx.stroke(); } };
-  if (P.type !== 'radial') { const a = S_(pts.from), b = S_(pts.to); line(() => { ctx.moveTo(...a); ctx.lineTo(...b); }); }
+  if (P.type !== 'radial') { const a = S_(pts.from), b = S_(pts.to), c = S_(pts.centre); line(() => { ctx.moveTo(...a); ctx.lineTo(...b); });
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 3 * BLEND_HIT) { // the middle handle (slides the whole blend): a small square with arrows
+      ctx.fillStyle = 'rgba(20,22,28,.85)'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.rect(c[0] - 7, c[1] - 7, 14, 14); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(c[0] - 4, c[1]); ctx.lineTo(c[0] + 4, c[1]); ctx.moveTo(c[0], c[1] - 4); ctx.lineTo(c[0], c[1] + 4); ctx.lineWidth = 1.5; ctx.stroke(); } }
   else { const c = S_(pts.centre);
     for (const r of [P.from ?? 0, P.to ?? 1]) if (r > 0.01) { ctx.setLineDash([6, 5]); line(() => ctx.ellipse(c[0], c[1], r * pts.hw * v.s, r * pts.hh * v.s, 0, 0, Math.PI * 2)); ctx.setLineDash([]); }
     line(() => { ctx.moveTo(...S_(pts.centre)); ctx.lineTo(...S_(pts.to)); });
@@ -2186,7 +2201,7 @@ function openPaintEditor(role) {
   mkP('folds', 'Follow folds', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
   mkP('sx', 'Shift ↔', 0, 1, 0.01, v => Math.round(v * 100) + '%', PAT_ONLY);
   mkP('sy', 'Shift ↕', 0, 1, 0.01, v => Math.round(v * 100) + '%', PAT_ONLY);
-  patOpts.appendChild(h(`<div class="small">A blend runs from the paint (at From) into Colour 2 (at To): along the Angle (90° = top to bottom), or out from the Centre for Radial. Drag its points on the picture (From, To and, for Radial, the centre), or use the sliders. Follow surface bends it round each part as if rounded like a sleeve; Follow folds ripples it over the folds in the photo. Every part with this colour gets the pattern: for one part only, tap it and choose This part: ＋ A colour of its own.</div>`));
+  patOpts.appendChild(h(`<div class="small">A blend runs from the paint (at From) into Colour 2 (at To): along the Angle (90° = top to bottom), or out from the Centre for Radial. Drag its points on the picture (From and To go where you put them; the small square between them slides the whole blend; for Radial, the centre), or use the sliders. Follow surface bends it round each part as if rounded like a sleeve; Follow folds ripples it over the folds in the photo. Every part with this colour gets the pattern: for one part only, tap it and choose This part: ＋ A colour of its own.</div>`));
   const patView = () => { const p = cur(), P = p?.pattern;
     kinds.querySelectorAll('.chip').forEach(b => { b.classList.toggle('on', (P ? P.kind : '') === b.dataset.k); b.disabled = !p; });
     patOpts.classList.toggle('hidden', !P);
@@ -2291,7 +2306,7 @@ function peHead(role) {
   if (tp) {
     const row = el.querySelector('.pe-part'), sel = row.querySelector('select'); row.classList.remove('hidden');
     const used = new Uint8Array(256); for (const v of m.labels) used[v] = 1; const shown = shownRoles(m, used);
-    sel.innerHTML = m.roles.map((r, i) => shown[i] || i === k - 1 ? `<option value="${i}"${i === k - 1 ? ' selected' : ''}>${esc(r)}</option>` : '').join('')
+    sel.innerHTML = [...m.roles.keys()].filter(i => shown[i] || i === k - 1).sort((x, y) => abc(m.roles[x], m.roles[y])).map(i => `<option value="${i}"${i === k - 1 ? ' selected' : ''}>${esc(m.roles[i])}</option>`).join('')
       + (others ? '<option value="own">＋ A colour of its own (a copy of this one)</option>' : '');
     sel.onchange = () => { finishLast(); pushUndo();
       if (sel.value === 'own') { const r = ownColour(tp); if (r) done(`${nm ? '“' + nm + '”' : 'This part'} has its own colour now: “${r}”.`, m.roles.indexOf(r)); return; }
@@ -2494,7 +2509,7 @@ async function openHome(view = 'projects') {
   inner.appendChild(list);
   inner.appendChild(h(`<div class="sec">Part names and colours</div>`));
   const chips = h('<div class="chips proj-names"></div>');
-  const all = [...p.names]; Object.keys(p.paint).forEach(k => { if (!all.some(x => lc(x) === lc(k))) all.push(k); });
+  const all = [...p.names]; Object.keys(p.paint).forEach(k => { if (!all.some(x => lc(x) === lc(k))) all.push(k); }); all.sort(abc);
   if (!all.length) chips.appendChild(h('<div class="small">None yet. Names given to parts (🧩 Parts → 🏷 Name) and the colours painted on the models collect here.</div>'));
   all.forEach(n => { const k = projKey(p, n);
     const b = h(`<button class="chip" title="Remove from the project">${k ? `<span class="sw" style="background:${p.paint[k].hex}"></span>` : ''}${esc(n)}</button>`);

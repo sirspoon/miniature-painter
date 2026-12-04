@@ -3,7 +3,7 @@ import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex, valueBoxes } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '4.8';
+export const VERSION = '4.9';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -939,6 +939,7 @@ function paintNow() {
     BX.l = valueBoxes(m.labels, W, H, 256);
     BX.r = valueBoxes(S.warp.reg, W, H, 1300);
   }
+  S.blendBX = BX.l ? BX : null; S.blendRefKey = null; // (for the blend handles on the picture)
   // transfers: where on the picture, which area they sit on (they stay inside it), their paint, shaded like the paint under them
   const trs = S.warp ? TR.map(t => { const sm = symbolMask(t.shape), cx = t.x * W, cy = t.y * H;
     const ci = Math.max(0, Math.min(H - 1, Math.round(cy))) * W + Math.max(0, Math.min(W - 1, Math.round(cx))), r = areaRole[m.labels[ci]], an = (t.angle || 0) * Math.PI / 180;
@@ -1414,6 +1415,7 @@ function draw() {
     }
     ctx.setLineDash([]);
   }
+  const bc = blendCtx(); if (bc) { drawBlendHandles(ctx, bc, v, dpr); ctx.setTransform(dpr * v.s, 0, 0, dpr * v.s, dpr * v.x, dpr * v.y); }
   // brush outline while painting
   if (S.scribble && S.scribble.length > 1) { // the scribble being drawn
     ctx.lineWidth = 4 / v.s; ctx.lineCap = ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(224,166,58,.9)';
@@ -1456,6 +1458,8 @@ cv.addEventListener('pointerdown', (e) => {
     return;
   }
   if (ptrs.size > 2) return;
+  // v4.9: a blend's handle under the finger is dragged
+  const bh = blendHit(x, y); if (bh) { gest = { mode: 'blendh', h: bh, moved: false }; return; }
   // v4.4: with ◐ Original locked on, the picture only moves and zooms (taps and strokes do nothing)
   if (S.holdLock) { gest = { mode: 'tap', locked: true, x0: x, y0: y, moved: false, v: { ...S.view } }; return; }
   const [ix, iy] = toImg(x, y);
@@ -1489,6 +1493,7 @@ cv.addEventListener('pointermove', (e) => {
     S.view = { s, x: mx - (gest.mx - v0.x) * kk, y: my - (gest.my - v0.y) * kk, fit: false };
     draw(); return;
   }
+  if (gest.mode === 'blendh') { gest.moved = true; dragBlend(gest.h, ...toImg(x, y)); return; }
   if (gest.mode === 'swait' && !gest.moved) {
     if (Math.hypot(x - gest.x0, y - gest.y0) < 8) return;
     gest.moved = true; gest.mode = 'scribble'; S.scribble = [gest.last];
@@ -1526,6 +1531,7 @@ function endPtr(e) {
   if (gest.mode === 'pinch') { if (ptrs.size === 0) gest = null; else gest = { mode: 'none' }; return; }
   if (gest.mode === 'brush') { endStroke(); if (e.pointerType !== 'mouse') S.cursor = null; draw(); }
   if (gest.mode === 'scribble') { const path = S.scribble; S.scribble = null; draw(); if (e.type === 'pointerup') finishScribble(path); }
+  if (gest.mode === 'blendh') { if (gest.moved) saveSoon(); gest = ptrs.size ? { mode: 'none' } : null; return; }
   if (gest.mode === 'trmove' && gest.moved) { if (e.type === 'pointercancel') { gest.tr.x = gest.t0[0]; gest.tr.y = gest.t0[1]; } requestPaint(); draw(); saveSoon(); }
   if ((gest.mode === 'tap' || gest.mode === 'wait' || gest.mode === 'swait' || gest.mode === 'trmove') && !gest.moved && !gest.locked && e.type === 'pointerup') {
     const [ix, iy] = toImg(gest.x0, gest.y0);
@@ -1830,6 +1836,88 @@ function renderTransfers() {
     requestPaint(); saveSoon(); renderTransfers(); draw(); status('Copied. ' + MOVE_TIP, 3500); };
   acts.querySelector('.tr-del').onclick = () => { pushUndo(); T.splice(S.trSel, 1); S.trSel = -1; S.trMove = false; requestPaint(); saveSoon(); renderTransfers(); draw(); };
 }
+// ---------- blend handles (v4.9) ----------
+// While the chosen colour's ◆ Pattern tab shows a blend, its From and To points (linear) or its centre and From / To
+// rings (radial) are drawn on the picture and can be dragged. They sit on a reference box: the whole colour's (Whole
+// colour), or that of the part in this colour most in view (Each part); the other parts take the same proportions.
+const BLEND_HIT = 24; // (px on screen)
+function blendCtx() {
+  if (S.mode !== 'paint' || S.peTab !== 'pattern' || S.hold || !S.mini || !S.edRole || !S.blendBX || S.edMini !== S.mini) return null;
+  const P = S.mini.paint[S.edRole]?.pattern; if (!P || P.kind !== 'blend') return null;
+  const box = blendBox(P); return box ? { P, box, hex: S.mini.paint[S.edRole].hex } : null;
+}
+function blendBox(P) {
+  const m = S.mini, ri = m.roles.indexOf(S.edRole) + 1, BX = S.blendBX; if (ri < 1) return null;
+  if (P.across === 'colour') { const o = ri * 4, B = BX.l; return B[o + 2] >= B[o] ? [B[o], B[o + 1], B[o + 2], B[o + 3]] : null; }
+  const v = S.view, key = [ri, v.x, v.y, v.s].join();
+  if (S.blendRefKey !== key) { // the part of this colour with the most pixels on screen
+    S.blendRefKey = key; S.blendRef = 0;
+    const w = S.orig.width, h = S.orig.height, L = m.labels, R = S.warp && S.warp.reg; if (!R) return null;
+    const x0 = Math.max(0, Math.floor(-v.x / v.s)), y0 = Math.max(0, Math.floor(-v.y / v.s));
+    const x1 = Math.min(w, Math.ceil((cv.clientWidth - v.x) / v.s)), y1 = Math.min(h, Math.ceil((cv.clientHeight - v.y) / v.s));
+    const st = Math.max(1, Math.round(Math.sqrt((x1 - x0) * (y1 - y0) / 60000))), cnt = new Map(); let best = 0;
+    for (let y = y0; y < y1; y += st) for (let x = x0; x < x1; x += st) { const i = y * w + x; if (L[i] !== ri) continue;
+      const r = R[i], c = (cnt.get(r) || 0) + 1; cnt.set(r, c); if (c > best) { best = c; S.blendRef = r; } }
+  }
+  const o = S.blendRef * 4, B = BX.r; if (!S.blendRef || !(B[o + 2] >= B[o])) return null;
+  return [B[o], B[o + 1], B[o + 2], B[o + 3]];
+}
+// where the handles are, in picture pixels
+function blendPts(P, b) {
+  const [x0, y0, x1, y1] = b;
+  if (P.type !== 'radial') {
+    const an = (P.angle ?? 90) * Math.PI / 180, c = Math.cos(an), s = Math.sin(an);
+    const a = (c >= 0 ? x0 : x1) * c + (s >= 0 ? y0 : y1) * s, e = (c >= 0 ? x1 : x0) * c + (s >= 0 ? y1 : y0) * s;
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, pm = mx * c + my * s;
+    const at = (t) => { const q = a + t * (e - a) - pm; return [mx + c * q, my + s * q]; };
+    return { from: at(P.from ?? 0), to: at(P.to ?? 1), a, e, c, s };
+  }
+  const hw = Math.max(1, (x1 - x0) / 2), hh = Math.max(1, (y1 - y0) / 2), cx = x0 + (P.cx ?? 0.5) * (x1 - x0), cy = y0 + (P.cy ?? 0.5) * (y1 - y0);
+  const an = (P.angle ?? 90) * Math.PI / 180, c = Math.cos(an), s = Math.sin(an);
+  // (the From handle is kept a little out from the centre, so both can be grabbed)
+  const minR = Math.min(1, BLEND_HIT * 1.1 / S.view.s / Math.hypot(c * hw, s * hh));
+  const at = (r) => [cx + c * r * hw, cy + s * r * hh];
+  return { centre: [cx, cy], from: at(Math.max(P.from ?? 0, minR)), to: at(P.to ?? 1), hw, hh };
+}
+function blendHit(sx, sy) {
+  const bc = blendCtx(); if (!bc) return null;
+  const pts = blendPts(bc.P, bc.box), v = S.view; let best = null, bd = BLEND_HIT;
+  for (const k of ['to', 'from', 'centre']) { const q = pts[k]; if (!q) continue;
+    const d = Math.hypot(v.x + q[0] * v.s - sx, v.y + q[1] * v.s - sy); if (d < bd) { bd = d; best = k; } }
+  return best;
+}
+function dragBlend(k, X, Y) {
+  const bc = blendCtx(); if (!bc) return;
+  const P = bc.P, b = bc.box, [x0, y0, x1, y1] = b, pts = blendPts(P, b), clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  if (P.type !== 'radial') {
+    const F = k === 'from' ? [X, Y] : pts.from, T = k === 'to' ? [X, Y] : pts.to;
+    if (Math.hypot(T[0] - F[0], T[1] - F[1]) < 2) return;
+    P.angle = (Math.round(Math.atan2(T[1] - F[1], T[0] - F[0]) * 180 / Math.PI) + 360) % 360;
+    const q = blendPts(P, b), t = (pt) => (pt[0] * q.c + pt[1] * q.s - q.a) / ((q.e - q.a) || 1);
+    P.from = clamp(t(F), -1, 2); P.to = clamp(t(T), -1, 2);
+  } else if (k === 'centre') { P.cx = clamp((X - x0) / Math.max(1, x1 - x0), -0.5, 1.5); P.cy = clamp((Y - y0) / Math.max(1, y1 - y0), -0.5, 1.5); }
+  else { const dx = (X - pts.centre[0]) / pts.hw, dy = (Y - pts.centre[1]) / pts.hh;
+    P[k] = clamp(Math.hypot(dx, dy), 0, 3); if (k === 'to' || P.from > 0.05) P.angle = (Math.round(Math.atan2(dy, dx) * 180 / Math.PI) + 360) % 360; }
+  requestPaint(); if (S.patView) S.patView();
+}
+function drawBlendHandles(ctx, bc, v, dpr) {
+  const P = bc.P, pts = blendPts(P, bc.box), S_ = (q) => [v.x + q[0] * v.s, v.y + q[1] * v.s];
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const [bx0, by0] = S_([bc.box[0], bc.box[1]]), [bx1, by1] = S_([bc.box[2], bc.box[3]]);
+  ctx.lineWidth = 1; ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.strokeRect(bx0, by0, bx1 - bx0, by1 - by0); ctx.setLineDash([]);
+  const line = (draw) => { for (const [col, lw] of [['rgba(0,0,0,.55)', 4], ['rgba(255,255,255,.95)', 2]]) { ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath(); draw(); ctx.stroke(); } };
+  if (P.type !== 'radial') { const a = S_(pts.from), b = S_(pts.to); line(() => { ctx.moveTo(...a); ctx.lineTo(...b); }); }
+  else { const c = S_(pts.centre);
+    for (const r of [P.from ?? 0, P.to ?? 1]) if (r > 0.01) { ctx.setLineDash([6, 5]); line(() => ctx.ellipse(c[0], c[1], r * pts.hw * v.s, r * pts.hh * v.s, 0, 0, Math.PI * 2)); ctx.setLineDash([]); }
+    line(() => { ctx.moveTo(...S_(pts.centre)); ctx.lineTo(...S_(pts.to)); });
+    line(() => { ctx.moveTo(c[0] - 9, c[1]); ctx.lineTo(c[0] + 9, c[1]); ctx.moveTo(c[0], c[1] - 9); ctx.lineTo(c[0], c[1] + 9); }); }
+  ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  for (const [k, col, label] of [['from', bc.hex, 'From'], ['to', P.hex, 'To']]) { const [x, y] = S_(pts[k]);
+    ctx.fillStyle = col; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, 12, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = 'rgba(20,22,28,.8)'; const tw = ctx.measureText(label).width + 8; ctx.fillRect(x - tw / 2, y - 29, tw, 15);
+    ctx.fillStyle = '#fff'; ctx.fillText(label, x, y - 15.5); }
+}
 // a transfer's finish where it has none of its own
 const TR_DEFS = { shade: 1, wash: 0.5, highlight: 0.3, metal: false };
 // A tap in Transfers mode (nothing being placed): choose the transfer under it (the nearest whose circle holds the tap)
@@ -2003,7 +2091,7 @@ function openPaintEditor(role) {
   const TABS = [['colour', '🎨 Colour'], ['colour2', '🎨 Colour 2'], ['pattern', '◆ Pattern'], ['more', '⋯ More']];
   const tabs = h(`<div class="petabs">${TABS.map(([k, l]) => `<button data-t="${k}">${l}</button>`).join('')}</div>`);
   const pane = {}; for (const [k] of TABS) pane[k] = h(`<div class="pepane" data-t="${k}"></div>`);
-  const showTab = (t) => { if (t === 'colour2' && !cur()?.pattern) t = 'colour'; S.peTab = t;
+  const showTab = (t) => { if (t === 'colour2' && !cur()?.pattern) t = 'colour'; S.peTab = t; requestAnimationFrame(draw); // (the blend handles)
     tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
     for (const k in pane) pane[k].classList.toggle('hidden', k !== t); };
   tabs.querySelectorAll('button').forEach(b => b.onclick = () => showTab(b.dataset.t));
@@ -2062,7 +2150,7 @@ function openPaintEditor(role) {
   mkP('folds', 'Follow folds', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
   mkP('sx', 'Shift ↔', 0, 1, 0.01, v => Math.round(v * 100) + '%', PAT_ONLY);
   mkP('sy', 'Shift ↕', 0, 1, 0.01, v => Math.round(v * 100) + '%', PAT_ONLY);
-  patOpts.appendChild(h(`<div class="small">A blend runs from the paint (at From) into Colour 2 (at To): along the Angle (90° = top to bottom), or out from the Centre for Radial. Follow surface bends it round each part as if rounded like a sleeve; Follow folds ripples it over the folds in the photo. Every part with this colour gets the pattern: for one part only, give it its own colour (🏷 Name it in 🧩 Parts).</div>`));
+  patOpts.appendChild(h(`<div class="small">A blend runs from the paint (at From) into Colour 2 (at To): along the Angle (90° = top to bottom), or out from the Centre for Radial. Drag its points on the picture (From, To and, for Radial, the centre), or use the sliders. Follow surface bends it round each part as if rounded like a sleeve; Follow folds ripples it over the folds in the photo. Every part with this colour gets the pattern: for one part only, give it its own colour (🏷 Name it in 🧩 Parts).</div>`));
   const patView = () => { const p = cur(), P = p?.pattern;
     kinds.querySelectorAll('.chip').forEach(b => { b.classList.toggle('on', (P ? P.kind : '') === b.dataset.k); b.disabled = !p; });
     patOpts.classList.toggle('hidden', !P);
@@ -2075,7 +2163,7 @@ function openPaintEditor(role) {
     else if (!p.pattern) { const [hh, ss, ll] = hexToHsl(p.hex); // Colour 2 starts as the opposite colour
       p.pattern = { kind: k, hex: hslToHex((hh + 180) % 360, Math.max(ss, 40), ll < 50 ? Math.max(ll, 45) : Math.min(ll, 40)), name: '', size: D.size, angle: 0, stretch: D.stretch, ratio: D.ratio, curve: 1, folds: 0.5, sx: 0, sy: 0 };
       if (k === 'blend') Object.assign(p.pattern, BLEND_START);
-      status(k === 'blend' ? 'Blend added: choose the colour it blends into in 🎨 Colour 2' : 'Pattern added: choose its colour in 🎨 Colour 2', 2500); }
+      status(k === 'blend' ? 'Blend added: drag its From and To points on the picture; choose the colour it blends into in 🎨 Colour 2' : 'Pattern added: choose its colour in 🎨 Colour 2', 2500); }
     else if (p.pattern.kind !== k) { // (keeps its colour and the rest)
       if (k === 'blend') Object.assign(p.pattern, { kind: k }, BLEND_START);
       else Object.assign(p.pattern, { kind: k, size: D.size, stretch: D.stretch, ratio: D.ratio }, p.pattern.kind === 'blend' ? { angle: 0, curve: 1, folds: 0.5 } : {}); }
@@ -2122,7 +2210,7 @@ function openPaintEditor(role) {
     if (S.peTab === 'colour2' && !P) showTab('colour');
     main.view(); col2.view(); patView();
   };
-  S.edView = view;
+  S.edView = view; S.patView = patView;
   showTab(S.peTab === 'finish' ? 'colour' : S.peTab || 'colour');
   sync();
 }
@@ -2428,7 +2516,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
   add('How to use', () => openSheet('How to use', (b) => b.appendChild(h(`<div class="small" style="font-size:14px;color:var(--text)">
     <p><b>0. Projects</b> (☰, the title screen): a project holds the models of one army, team or game, grouped by its category. It keeps their part names and colours: a new model starts with them, naming a part offers them (with their colours), and a colour changed on one model is used on the others. ⇄ Transfer starts a new project with another's part names and colours.</p>
     <p><b>1. Import</b> a photo (＋ Add a model, in a project). Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
-    <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Its paint is underneath, in tabs: <b>🎨 Colour</b> (the paint, or Mix… for any colour; its shade, wash and highlight colours start on auto, worked out from the base: tap Shade, Wash or Highlight to choose your own; then the finish: shading, wash, edge highlight, metallic), <b>🎨 Colour 2</b> (a pattern's second colour, with the same options), <b>◆ Pattern</b> (◐ Blend: a transition into the second colour, linear or radial, across each part or the whole colour, with From / To, Angle or Centre; or diamonds, checks, stripes or scales in a second colour) and <b>⋯ More</b> (save to my paints, rename, delete, outlines, schemes).</p>
+    <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Its paint is underneath, in tabs: <b>🎨 Colour</b> (the paint, or Mix… for any colour; its shade, wash and highlight colours start on auto, worked out from the base: tap Shade, Wash or Highlight to choose your own; then the finish: shading, wash, edge highlight, metallic), <b>🎨 Colour 2</b> (a pattern's second colour, with the same options), <b>◆ Pattern</b> (◐ Blend: a transition into the second colour, linear or radial, across each part or the whole colour, with From / To, Angle or Centre, or drag its points on the picture; or diamonds, checks, stripes or scales in a second colour) and <b>⋯ More</b> (save to my paints, rename, delete, outlines, schemes).</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
     <p><b>⭐ Transfers</b> puts symbols (heart, skull, flames…) on the model: tap one, then the picture; tap a transfer on the picture to choose it: 🎨 Colour has the same options as a colour's paint, ✥ Place its size, angle and the rest. ⧉ Copy makes another; with ✥ Move on, tap where it goes or drag anywhere to slide it.</p>
     <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between those modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap (or scribble along) a part, <b>✨ Tidy edges</b> pulls all the outlines onto the edges in the photo, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it (a stroke takes over the part it starts on and areas in no part, never other parts, so you can carve a new part out of an old one), the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> (or a double tap on it with the Eraser) removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
@@ -2665,4 +2753,5 @@ async function start() {
   }
 }
 start();
-window.MP = { S, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini };
+window.MP = { S, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
+  blendHandles: () => { const bc = blendCtx(); if (!bc) return null; const q = blendPts(bc.P, bc.box), v = S.view, r = cv.getBoundingClientRect(), o = {}; for (const k of ["from", "to", "centre"]) if (q[k]) o[k] = [r.left + v.x + q[k][0] * v.s, r.top + v.y + q[k][1] * v.s]; return o; } };

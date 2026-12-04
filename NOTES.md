@@ -361,6 +361,14 @@
   stretch, ratio, sx, sy, opacity, curve, folds) when the model already has the same kind; otherwise (new model, or
   first time with that kind) it starts with the project's latest placement (the last saved model's). None on one
   model takes it off the project. projects-test: 15 checks.
+- v4.9 (2026-12-04): **blend handles on the picture**. With the chosen colour's ◆ Pattern tab open and a blend on
+  it, `drawBlendHandles` draws From (main colour) and To (Colour 2) points joined by a line (linear), or the centre
+  cross, dashed From / To rings and handles (radial), plus a faint dashed reference box. The box: the whole colour's
+  (Whole colour) or that of the part in this colour with the most pixels on screen (Each part; `blendBox`, cached
+  per view). Dragging (`blendHit` / `dragBlend`, gest 'blendh', 24 px hit radius) sets angle + from/to (linear: the
+  other point stays put), cx/cy (radial centre) or from/to + angle (radial rings; angle is the handles' direction,
+  unused by the render for radial). The radial From handle is drawn at least ~26 px out from the centre so both can be
+  grabbed. Values may go past 0…1 (−1…2; radial 0…3). Sliders follow (S.patView). blend-test: 11 checks.
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

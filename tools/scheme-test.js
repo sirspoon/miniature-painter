@@ -1,3 +1,4 @@
+// v6.2: each project has its own schemes (copy one to another project; old shared schemes are shared out).
 // v5.9: schemes don't wipe colours a model has and the scheme lacks: Apply / Apply to the whole project change only the
 // scheme's colours; Update keeps the scheme's other colours, and takes only the colours the model uses. No AI needed.
 // Needs the folder served on :8765:   node tools/scheme-test.js [photo]
@@ -40,7 +41,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   let a = await dbMini(A);
   ok(a.hex.Armour === '#a0a020' && a.hex.Gems === '#e01010' && a.gemsShown === 'Gems', `Apply to the whole project: the other model gets the new Armour and keeps its Gems (${JSON.stringify(a.hex).slice(0, 80)})`);
   // a scheme without Gems applied to A: Gems stays
-  await page.evaluate(async () => { const sc = { id: 'x' + Date.now(), name: 'Plain', roles: { Armour: { hex: '#101010', name: '', metal: false, wash: 0.5, highlight: 0.35, shade: 1 } }, updated: Date.now() };
+  await page.evaluate(async () => { const sc = { id: 'x' + Date.now(), projectId: MP.S.mini.projectId, name: 'Plain', roles: { Armour: { hex: '#101010', name: '', metal: false, wash: 0.5, highlight: 0.35, shade: 1 } }, updated: Date.now() };
     MP.S.schemes.push(sc); });
   await page.evaluate((id) => MP.openMini(id), A); await page.waitForTimeout(500);
   await openSchemes(); await page.click('#sheet .list .item:has-text("Plain") button.primary'); await page.waitForTimeout(300);
@@ -61,5 +62,41 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await page.click('#home .hp-schemes .sc-item:has-text("Plain") .hp-apply'); await page.waitForTimeout(1000);
   a = await dbMini(A); const bId = await page.evaluate(() => MP.S.mini.id);
   ok(a.hex.Armour === '#101010' && a.hex.Gems === '#e01010' && await page.evaluate(() => MP.S.mini.paint.Armour.hex === '#101010'), `“Apply to all models” there puts it on every model, keeping their other colours (${a.hex.Armour}, Gems ${a.hex.Gems})`);
+  // v6.2: schemes belong to a project. A second project with a model: its Schemes sheet doesn't show the first's
+  await page.evaluate(() => MP.closeHome());
+  const P1 = await page.evaluate(() => MP.S.mini.projectId);
+  const P2 = await page.evaluate(async () => (await MP.newProject('Second', '')).id);
+  await add(); await page.evaluate(async (P2) => { const m = MP.S.mini; m.projectId = P2; await MP.saveNow(); MP.closeHome(); await MP.openMini(m.id); }, P2); await page.waitForTimeout(500);
+  await page.click('[data-mode="parts"]'); await setup(['Armour'], {});
+  await page.evaluate(() => MP.closeSheet()); await openSchemes();
+  let names = await page.evaluate(() => [...document.querySelectorAll('#sheet .sc-item b')].map(e => e.textContent));
+  ok(!names.includes('Team') && !names.includes('Plain') && await page.evaluate(() => document.querySelector('#sheet h2, #sheet .sheet-title, #sheet')?.textContent.includes('Second')), `the other project’s Schemes don’t list the first’s (${JSON.stringify(names)})`);
+  // copy Team to Second, then change and delete the copy: the original doesn't change
+  const team = await page.evaluate((P1) => MP.S.schemes.find(s => s.name === 'Team' && s.projectId === P1).id, P1);
+  await page.evaluate((id) => MP.schemeMenu(MP.S.schemes.find(s => s.id === id)), team); await page.click('#sheet button:has-text("Copy to another project")');
+  await page.click('#sheet .menu button:has-text("Second")'); await page.waitForTimeout(500);
+  names = await page.evaluate(() => [...document.querySelectorAll('#sheet .sc-item b')].map(e => e.textContent));
+  const cp = await page.evaluate((P2) => MP.S.schemes.find(s => s.name === 'Team' && s.projectId === P2), P2);
+  ok(cp && cp.id !== team && names.includes('Team'), `⋯ Copy to another project makes the other project its own copy (${JSON.stringify(names)})`);
+  await page.click('#sheet .list .item:has-text("Team") button.primary'); await page.waitForTimeout(300);
+  await page.evaluate(async () => { MP.S.mini.paint.Armour.hex = '#ff00ff'; MP.partsChanged(); await MP.saveNow(); });
+  await openSchemes(); await page.click('#sheet button:has-text("Update")'); await page.waitForTimeout(500);
+  const both = await page.evaluate(([a, b]) => [a, b].map(id => MP.S.schemes.find(s => s.id === id)?.roles.Armour.hex), [team, cp.id]);
+  ok(both[1] === '#ff00ff' && both[0] === '#a0a020', `updating the copy leaves the first project’s scheme as it was (${both})`);
+  await page.evaluate((id) => MP.schemeMenu(MP.S.schemes.find(s => s.id === id)), cp.id); await page.click('#sheet button:has-text("Delete")'); await page.waitForTimeout(500);
+  ok(await page.evaluate(([a, b]) => !MP.S.schemes.some(s => s.id === b) && MP.S.schemes.some(s => s.id === a), [team, cp.id]), 'deleting the copy leaves the first project’s scheme');
+  // schemes from before v6.2 (no project): one used by models in both projects becomes a copy each, those models pointing at their own
+  const mig = await page.evaluate(async ([P1, P2]) => {
+    const minis = await new Promise(r => { const q = indexedDB.open('mini-painter'); q.onsuccess = () => { const t = q.result.transaction('minis').objectStore('minis').getAll(); t.onsuccess = () => r(t.result); }; });
+    const put = (store, v) => new Promise(r => { const q = indexedDB.open('mini-painter'); q.onsuccess = () => { const tx = q.result.transaction(store, 'readwrite'); tx.objectStore(store).put(v); tx.oncomplete = r; }; });
+    const old = { id: 'old1', name: 'Old', roles: { Armour: { hex: '#123456' } }, updated: 1 }, spare = { id: 'old2', name: 'Spare', roles: { Skin: { hex: '#654321' } }, updated: 1 };
+    await put('schemes', old); await put('schemes', spare);
+    for (const m of minis) { m.schemeId = 'old1'; await put('minis', m); } if (MP.S.mini) MP.S.mini.schemeId = 'old1';
+    await MP.loadLibraries();
+    const ms = await new Promise(r => { const q = indexedDB.open('mini-painter'); q.onsuccess = () => { const t = q.result.transaction('minis').objectStore('minis').getAll(); t.onsuccess = () => r(t.result); }; });
+    const olds = MP.S.schemes.filter(s => s.name === 'Old'), spares = MP.S.schemes.filter(s => s.name === 'Spare');
+    return { olds: olds.map(s => s.projectId).sort(), spares: spares.map(s => s.projectId).sort(), mapped: ms.every(m => olds.find(s => s.id === m.schemeId)?.projectId === m.projectId), all: [P1, P2].sort() };
+  }, [P1, P2]);
+  ok(JSON.stringify(mig.olds) === JSON.stringify(mig.all) && mig.mapped && JSON.stringify(mig.spares) === JSON.stringify(mig.all), `old shared schemes: a copy in each project using it, models point at their own; an unused one goes to every project (${JSON.stringify(mig)})`);
   await b.close(); process.exit(fails ? 1 : 0);
 })();

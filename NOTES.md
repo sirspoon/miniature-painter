@@ -504,6 +504,16 @@
   case-aside), and "💾 Save the project's colours as a scheme" moved there. Schemes sheet and project screen show a
   scheme as all its colours (`schemeDots(roles, true)`: wrapping swatches, each named in its title) with the buttons
   in one row underneath. Test: tools/scheme-test.js (10 checks).
+- v6.2 (2026-12-04): **Each project has its own schemes.** Owner wasn't sure whether editing or deleting a scheme on
+  one project changed another (it did: schemes were global). Now a scheme has `projectId`; `schemesOf(p)`. The Schemes
+  sheet (titled with the project) and the project screen list only that project's; new, saved-from-project and
+  imported (file, #scheme= link) schemes go into the open project. Scheme ⋯ menu (also on the project screen now):
+  "⇄ Copy to another project…" makes an independent copy (new id). Deleting a project deletes its schemes; moving a
+  model to another project drops its `schemeId` if that scheme isn't there; Transfer to a new project copies the
+  schemes (tick box). Old shared schemes (`adoptSchemes`, in `loadLibraries`, so also after restoring an old backup):
+  a copy in each project whose models use it (those models remapped to their copy), else the project its name holds
+  ("nobles black and purple" → Nobles; a trailing s ignored), else unused → every project. On backup5: the dragons
+  scheme → My models, the three nobles schemes → Nobles. Test: tools/scheme-test.js (15 checks).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

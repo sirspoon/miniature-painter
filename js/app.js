@@ -5,7 +5,7 @@ import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 
-export const VERSION = '6.1';
+export const VERSION = '6.2';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -2530,32 +2530,32 @@ function updateScheme(sc, m) {
   sc.updated = Date.now();
 }
 function openSchemes() {
-  openSheet('Colour schemes', async (body) => {
+  const P = S.mini ? projById(S.mini.projectId) : projectFor(), mine = schemesOf(P);
+  openSheet(P ? `Colour schemes in “${P.name}”` : 'Colour schemes', async (body) => {
     const m = S.mini;
     if (m) {
       const row = h(`<div class="row"><button id="sc-new" class="primary">Save current as new scheme</button></div>`);
-      if (m.schemeId && S.schemes.find(s => s.id === m.schemeId)) {
+      if (m.schemeId && mine.find(s => s.id === m.schemeId)) {
         const up = h(`<button>Update "${esc(m.schemeName)}"</button>`);
-        up.onclick = async () => { const sc = S.schemes.find(s => s.id === m.schemeId); updateScheme(sc, m); await DB.put('schemes', sc); status('Scheme updated (its other colours kept)', 2000); openSchemes(); };
+        up.onclick = async () => { const sc = mine.find(s => s.id === m.schemeId); updateScheme(sc, m); await DB.put('schemes', sc); status('Scheme updated (its other colours kept)', 2000); openSchemes(); };
         row.appendChild(up);
       }
       body.appendChild(row);
       row.querySelector('#sc-new').onclick = async () => {
         const name = (prompt('Scheme name:', m.schemeName ? m.schemeName + ' 2' : 'My scheme') || '').trim(); if (!name) return;
-        const up = usedPaint(m), sc = { id: DB.uid(), name, roles: Object.keys(up).length ? up : clone(m.paint), updated: Date.now() }; // (v5.9: the colours it uses)
+        const up = usedPaint(m), sc = { id: DB.uid(), name, roles: Object.keys(up).length ? up : clone(m.paint), updated: Date.now(), projectId: P?.id }; // (v5.9: the colours it uses)
         await DB.put('schemes', sc); S.schemes.push(sc);
         m.schemeId = sc.id; m.schemeName = name; saveSoon(); renderPalette(); openSchemes();
       };
     }
     body.appendChild(h(`<div class="sec">Saved schemes</div>`));
     const list = h(`<div class="list"></div>`);
-    if (!S.schemes.length) list.appendChild(h(`<div class="small">None yet. Paint a miniature, then save its colours here to reuse them on others.</div>`));
-    [...S.schemes].sort((a, b) => b.updated - a.updated).forEach(sc => {
+    if (!mine.length) list.appendChild(h(`<div class="small">None in this project yet. Paint a model, then save its colours here to reuse them on the project’s others (⋯ on a scheme copies it to another project).</div>`));
+    [...mine].sort((a, b) => b.updated - a.updated).forEach(sc => {
       const it = h(`<div class="item sc-item${m && m.schemeId === sc.id ? ' cur' : ''}"><div class="grow"><b>${esc(sc.name)}</b>${schemeDots(sc.roles, true)}</div></div>`);
       const btns = h(`<div class="row sc-btns"></div>`);
       const add = (label, fn, cls) => { const b = h(`<button${cls ? ` class="${cls}"` : ''}>${label}</button>`); b.onclick = fn; btns.appendChild(b); };
       if (m) add('Apply', () => { pushUndo(); applyScheme(m, sc); partsChanged(); closeSheet(); status(`Applied "${sc.name}"`, 1500); }, 'primary');
-      const P = S.project; // v4.6: to every model in the project (and the project's colours)
       if (P) add('Apply to the whole project', async () => {
         if (!confirm(`Apply "${sc.name}" to every model in “${P.name}”?`)) return;
         await applySchemeToProject(sc, P); status(`Applied to every model in “${P.name}”`, 2000); closeSheet();
@@ -2569,23 +2569,32 @@ function openSchemes() {
     body.appendChild(io);
   });
 }
-function schemeMenu(sc) {
+function schemeMenu(sc, back = openSchemes) {
   openSheet(sc.name, (body) => {
     const menu = h(`<div class="menu"></div>`);
     const add = (label, fn, cls) => { const b = h(`<button${cls ? ` class="${cls}"` : ''}>${label}</button>`); b.onclick = fn; menu.appendChild(b); };
-    add('Rename', async () => { const n = (prompt('Scheme name:', sc.name) || '').trim(); if (!n) return; sc.name = n; await DB.put('schemes', sc); openSchemes(); });
-    add('Duplicate', async () => { const c = { ...clone(sc), id: DB.uid(), name: sc.name + ' (copy)', updated: Date.now() }; await DB.put('schemes', c); S.schemes.push(c); openSchemes(); });
+    add('Rename', async () => { const n = (prompt('Scheme name:', sc.name) || '').trim(); if (!n) return; sc.name = n; await DB.put('schemes', sc); back(); });
+    add('Duplicate', async () => { const c = { ...clone(sc), id: DB.uid(), name: sc.name + ' (copy)', updated: Date.now() }; await DB.put('schemes', c); S.schemes.push(c); back(); });
+    if (S.projects.length > 1) add('⇄ Copy to another project…', () => openSheet(`Copy “${sc.name}” to`, (b2) => {
+      b2.appendChild(h('<p class="small">The copy is the other project’s own: changing or deleting either doesn’t touch the other.</p>'));
+      const l = h('<div class="menu"></div>');
+      S.projects.filter(q => q.id !== sc.projectId).forEach(q => { const b = h(`<button>${esc(q.name)}${q.category ? ` <span class="small">${esc(q.category)}</span>` : ''}</button>`);
+        b.onclick = async () => { const c = { ...clone(sc), id: DB.uid(), projectId: q.id, updated: Date.now() }; await DB.put('schemes', c); S.schemes.push(c);
+          status(`Copied “${sc.name}” to “${q.name}”`, 2500); back(); };
+        l.appendChild(b); });
+      b2.appendChild(l); b2.appendChild(h('<p></p>')).appendChild(Object.assign(h('<button>← Back</button>'), { onclick: () => schemeMenu(sc, back) }));
+    }));
     add('Share link (copies to clipboard)', async () => {
       const url = location.origin + location.pathname + '#scheme=' + b64url(JSON.stringify({ name: sc.name, roles: sc.roles }));
       try { await navigator.clipboard.writeText(url); status('Link copied', 1800); } catch (e) { prompt('Copy this link:', url); }
     });
     add('Export file', () => download(sc.name.replace(/[^\w -]+/g, '') + '.scheme.json', new Blob([JSON.stringify({ type: 'mini-painter-scheme', name: sc.name, roles: sc.roles }, null, 1)], { type: 'application/json' })));
-    add('Delete', async () => { if (!confirm(`Delete scheme "${sc.name}"?`)) return; await DB.del('schemes', sc.id); S.schemes = S.schemes.filter(s => s.id !== sc.id); openSchemes(); }, 'danger');
-    add('← Back', openSchemes);
+    add('Delete', async () => { if (!confirm(`Delete scheme "${sc.name}"${projById(sc.projectId) ? ` from “${projById(sc.projectId).name}”` : ''}?`)) return; await DB.del('schemes', sc.id); S.schemes = S.schemes.filter(s => s.id !== sc.id); back(); }, 'danger');
+    add('← Back', back);
     body.appendChild(menu);
   });
 }
-async function importScheme(obj) {
+async function importScheme(obj, P = S.mini ? projById(S.mini.projectId) : projectFor()) {
   if (!obj || typeof obj.roles !== 'object') throw new Error('not a scheme');
   const roles = {};
   for (const [k, v] of Object.entries(obj.roles)) {
@@ -2595,7 +2604,7 @@ async function importScheme(obj) {
     for (const k of ['shade', 'wash', 'hi']) if (/^#[0-9a-f]{6}$/i.test(v[k + 'Hex'] || '')) { spec[k + 'Hex'] = v[k + 'Hex']; spec[k + 'Name'] = String(v[k + 'Name'] || '').slice(0, 40); }
     roles[String(k).slice(0, 40)] = spec;
   }
-  const sc = { id: DB.uid(), name: String(obj.name || 'Imported scheme').slice(0, 60), roles, updated: Date.now() };
+  const sc = { id: DB.uid(), name: String(obj.name || 'Imported scheme').slice(0, 60), roles, updated: Date.now(), projectId: P?.id }; // (into the open project, v6.2)
   await DB.put('schemes', sc); S.schemes.push(sc);
   return sc;
 }
@@ -2753,6 +2762,28 @@ async function renameSheet(p, old, from = 'paint') {
     view();
   });
 }
+// v6.2: each scheme belongs to one project (scheme.projectId): the Schemes sheet and the project screen show that
+// project's only, and editing or deleting one changes no other project's. Schemes from before were shared by all:
+// each goes to every project whose models use it (a copy each), else to the project its name has, else (used by none)
+// to every project, so none goes missing; the owner deletes the ones not wanted.
+const schemesOf = (p) => p ? S.schemes.filter(sc => sc.projectId === p.id) : [];
+async function adoptSchemes() {
+  const loose = S.schemes.filter(sc => !projById(sc.projectId)); if (!loose.length || !S.projects.length) return;
+  const minis = await DB.all('minis');
+  for (const sc of loose) {
+    let to = [...new Set(minis.filter(m => m.schemeId === sc.id && projById(m.projectId)).map(m => m.projectId))];
+    if (!to.length) { // else the project it's named after ("Nobles black and purple" → Nobles), else all of them
+      const w = ` ${lc(sc.name).replace(/[^a-z0-9]+/g, ' ')} `, named = (p) => { const n = lc(p.name).replace(/[^a-z0-9]+/g, ' ').trim(); return n && w.includes(` ${n} `) || w.includes(` ${n.replace(/s$/, '')} `); };
+      const q = S.projects.find(p => lc(p.name) === lc(sc.name)) || S.projects.filter(named).sort((a, b) => b.name.length - a.name.length)[0];
+      to = q ? [q.id] : S.projects.map(p => p.id); }
+    for (const [k, pid] of to.entries()) {
+      if (k === 0) { sc.projectId = pid; await DB.put('schemes', sc); continue; }
+      const c = { ...clone(sc), id: DB.uid() + k, projectId: pid }; await DB.put('schemes', c); S.schemes.push(c);
+      for (const m of minis) if (m.schemeId === sc.id && m.projectId === pid) { m.schemeId = c.id; await DB.put('minis', m); }
+      if (S.mini && S.mini.schemeId === sc.id && S.mini.projectId === pid) S.mini.schemeId = c.id;
+    }
+  }
+}
 // models from before v4.6 go into a project "My models"
 async function adoptOrphans() {
   const minis = await DB.all('minis'), orphans = minis.filter(m => !projById(m.projectId)); if (!orphans.length) return;
@@ -2833,17 +2864,19 @@ async function openHome(view = 'projects') {
   inner.appendChild(h(`<div class="sec">Colour schemes</div>`));
   const used = new Map(); ms.forEach(mm => { if (mm.schemeId) used.set(mm.schemeId, (used.get(mm.schemeId) || 0) + 1); });
   const sl = h('<div class="list hp-schemes"></div>');
-  if (!S.schemes.length) sl.appendChild(h('<div class="small">No saved schemes yet: save this project’s colours as one, or a model’s colours from Schemes at the top.</div>'));
-  [...S.schemes].sort((a, b) => (used.get(b.id) || 0) - (used.get(a.id) || 0) || b.updated - a.updated).forEach(sc => { const u = used.get(sc.id) || 0;
+  const mine = schemesOf(p);
+  if (!mine.length) sl.appendChild(h('<div class="small">No schemes in this project yet: save its colours as one below, or a model’s colours from Schemes at the top.</div>'));
+  [...mine].sort((a, b) => (used.get(b.id) || 0) - (used.get(a.id) || 0) || b.updated - a.updated).forEach(sc => { const u = used.get(sc.id) || 0;
     const it = h(`<div class="item sc-item${u ? ' cur' : ''}"><div class="grow"><b>${esc(sc.name)}</b>${u ? ` <span class="small dim">On ${u} model${u > 1 ? 's' : ''} here</span>` : ''}${schemeDots(sc.roles, true)}
-      <div class="row sc-btns"><button class="hp-apply"${ms.length ? '' : ' disabled'}>Apply to all models</button></div></div></div>`);
+      <div class="row sc-btns"><button class="hp-apply"${ms.length ? '' : ' disabled'}>Apply to all models</button><button class="hp-scmenu" title="Rename, copy to another project, delete…">⋯</button></div></div></div>`);
+    it.querySelector('.hp-scmenu').onclick = () => schemeMenu(sc, () => { closeSheet(); openHome(p.id); });
     it.querySelector('.hp-apply').onclick = async () => { if (!confirm(`Apply "${sc.name}" to every model in “${p.name}”? (Their other colours stay.)`)) return;
       await applySchemeToProject(sc, p); status(`Applied “${sc.name}” to every model in “${p.name}”`, 2500); openHome(p.id); };
     sl.appendChild(it); });
   inner.appendChild(sl);
   const sv = h('<div class="row" style="margin-top:8px"><button class="hp-scheme" title="Keep the project’s colours as a saved scheme">💾 Save the project’s colours as a scheme</button></div>');
   sv.querySelector('.hp-scheme').onclick = async () => { if (!Object.keys(p.paint).length) { status('No colours yet', 1500); return; }
-    const sc = { id: DB.uid(), name: p.name, roles: clone(p.paint), updated: Date.now() }; await DB.put('schemes', sc); S.schemes.push(sc); status(`Saved as the scheme “${p.name}”`, 2000); openHome(p.id); };
+    const sc = { id: DB.uid(), name: p.name, roles: clone(p.paint), updated: Date.now(), projectId: p.id }; await DB.put('schemes', sc); S.schemes.push(sc); status(`Saved as the scheme “${p.name}”`, 2000); openHome(p.id); };
   inner.appendChild(sv);
 }
 const catChips = (inp) => { const cats = [...new Set(S.projects.map(q => q.category).filter(Boolean))].sort();
@@ -2872,7 +2905,7 @@ function transferSheet(from = null) {
     body.appendChild(h('<label class="small">Copy from</label>'));
     const sel = h(`<select class="tr-from">${S.projects.map(q => `<option value="${q.id}">${esc(q.name)}${q.category ? ' (' + esc(q.category) + ')' : ''}</option>`).join('')}</select>`);
     sel.value = (from || projectFor()).id; body.appendChild(sel);
-    const what = h('<div class="row" style="margin:8px 0"><label class="chk"><input type="checkbox" class="tw-names" checked> Part names</label><label class="chk"><input type="checkbox" class="tw-paint" checked> Colours (paint scheme)</label></div>');
+    const what = h('<div class="row" style="margin:8px 0"><label class="chk"><input type="checkbox" class="tw-names" checked> Part names</label><label class="chk"><input type="checkbox" class="tw-paint" checked> Colours (paint scheme)</label><label class="chk"><input type="checkbox" class="tw-schemes" checked> Saved schemes</label></div>');
     body.appendChild(what);
     const src = () => projById(sel.value);
     const { ni, ci } = projForm(body, { category: src()?.category || '' });
@@ -2880,6 +2913,7 @@ function transferSheet(from = null) {
     const go = h('<div class="row" style="margin-top:10px"><button class="primary pf-ok">Create project</button></div>'); body.appendChild(go);
     go.querySelector('button').onclick = async () => { if (!ni.value.trim()) { ni.focus(); return; }
       const p = await newProject(ni.value, ci.value, src(), { names: what.querySelector('.tw-names').checked, paint: what.querySelector('.tw-paint').checked });
+      if (what.querySelector('.tw-schemes').checked) for (const sc of schemesOf(src())) { const c = { ...clone(sc), id: DB.uid(), projectId: p.id, updated: Date.now() }; await DB.put('schemes', c); S.schemes.push(c); } // (copies, v6.2)
       closeSheet(); openHome(p.id); status(`“${p.name}” starts with ${p.names.length} part names and ${Object.keys(p.paint).length} colours`, 3000); };
   });
 }
@@ -2896,6 +2930,7 @@ function projectMenu(p, ms) {
     add(`🗑 Delete project${ms.length ? ` and its ${ms.length} model${ms.length === 1 ? '' : 's'}` : ''}`, async () => {
       if (!confirm(`Delete “${p.name}”${ms.length ? ` and its ${ms.length} model${ms.length === 1 ? '' : 's'}` : ''}? This can't be undone.`)) return;
       for (const m of ms) await DB.del('minis', m.id);
+      for (const sc of schemesOf(p)) await DB.del('schemes', sc.id); S.schemes = S.schemes.filter(sc => sc.projectId !== p.id); // (its schemes go with it, v6.2)
       await DB.del('projects', p.id); S.projects = S.projects.filter(q => q !== p);
       if (S.mini && S.mini.projectId === p.id) { S.mini = null; S.orig = null; S.project = null; localStorage.removeItem('mp-last'); showEmpty(true); }
       if (S.project === p) S.project = null;
@@ -2913,7 +2948,7 @@ function modelMenu(mm, p) {
     if (S.projects.length > 1) add('➜ Move to another project…', () => openSheet(`Move “${mm.name}” to`, (b2) => {
       const l = h('<div class="menu"></div>');
       S.projects.filter(q => q !== p).forEach(q => { const b = h(`<button>${esc(q.name)}${q.category ? ` <span class="small">${esc(q.category)}</span>` : ''}</button>`);
-        b.onclick = async () => { const m = cur(); m.projectId = q.id; applyProjectTo(m, q); syncProjectFrom(m, q); await DB.put('minis', m); await saveProject(q);
+        b.onclick = async () => { const m = cur(); m.projectId = q.id; if (m.schemeId && !schemesOf(q).some(sc => sc.id === m.schemeId)) delete m.schemeId; applyProjectTo(m, q); syncProjectFrom(m, q); await DB.put('minis', m); await saveProject(q);
           if (m === S.mini) { S.project = q; partsChanged(); } closeSheet(); openHome(q.id); status(`Moved to “${q.name}” (it takes that project's colours)`, 2500); };
         l.appendChild(b); });
       b2.appendChild(l);
@@ -3153,6 +3188,7 @@ async function loadLibraries() {
   S.schemes = await DB.all('schemes');
   S.projects = await DB.all('projects');
   await adoptOrphans();
+  await adoptSchemes();
 }
 window.addEventListener('resize', () => { if (S.orig) fitView(); else draw(); });
 async function importFromHash() {
@@ -3187,6 +3223,6 @@ async function start() {
   }
 }
 start();
-window.MP = { S, updateScheme, sideBySideSheet, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
+window.MP = { S, updateScheme, newProject, schemesOf, loadLibraries, schemeMenu, sideBySideSheet, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
   nameFromProject, applyNames, closeHome, closeSheet, setPartName,
   blendHandles: () => { const bc = blendCtx(); if (!bc) return null; const q = blendPts(bc.P, bc.box), v = S.view, r = cv.getBoundingClientRect(), o = {}; for (const k of ["from", "to", "centre"]) if (q[k]) o[k] = [r.left + v.x + q[k][0] * v.s, r.top + v.y + q[k][1] * v.s]; return o; } };

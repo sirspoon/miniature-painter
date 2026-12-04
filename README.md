@@ -106,7 +106,7 @@ deploy from `main`, root. (Pages on a private repo needs a paid GitHub plan; a p
 - `js/app.js`: UI, tools, the paint map (`mini.labels`: per pixel 0 = unpainted or the colour's index + 1, into
   `mini.roles`), schemes, storage (`js/store.js`). The snapping brush uses a crevice map (the darkest ~3% of the figure
   relative to its surroundings, short fragments dropped, thickened a pixel) and floods inside the brush circle without crossing it.
-- A **scheme** is just `colour name → paint settings`, so it carries over to any miniature using the same names.
+- A **scheme** is just `colour name → paint settings`, so it carries over to any miniature using the same names. Each scheme belongs to one project (`projectId`, v6.2); ⋯ → Copy to another project makes a separate copy.
 
 ## Tests
 `node tools/smoke-test.js <photo>` with the folder being served on port 8765 (needs Playwright). On a phone-sized
@@ -124,7 +124,7 @@ between its models, ⇄ Transfer, and older models going into "My models".
 
 `node tools/blend-test.js [photo]` (quick, no AI): ◐ Blend linear / radial / reversed / whole colour, dragging its points.
 `node tools/colsplit-test.js` (quick, no AI): Find parts' split by paint colour on made-up painted / unpainted pictures; `node tools/colsplit-eval.js` on the owner's saved parts (tools/out).
-`node tools/scheme-test.js [photo]` (quick, no AI): applying / updating schemes keeps colours a model has and the scheme lacks.
+`node tools/scheme-test.js [photo]` (quick, no AI): applying / updating schemes keeps colours a model has and the scheme lacks, and each project keeps its own schemes.
 `node tools/mixer-test.js [photo]` (quick, no AI): the any-colour button opens the Mix sliders at the current colour.
 `node tools/sidebyside-test.js` (quick, no AI): 🖼 Side by side on the project screen (photos on top, painted beneath).
 `node tools/rename-test.js [photo]` (quick, no AI): renaming a name on all the project's models, this model only, joining two names.

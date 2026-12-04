@@ -3,7 +3,7 @@ import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '4.1';
+export const VERSION = '4.2';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1197,6 +1197,14 @@ function partTap(ix, iy) {
   }
   if (S.ptool === 'name') { S.selPart = pid; updateOverlay(); draw(); openNameSheet(pid); return; }
   if (S.ptool === 'erase' || S.ptool === 'brush') { // a tap chooses the part to edit
+    // v4.2: with the Eraser, a double tap on the chosen part removes it (a quick double tap on a part that wasn't
+    // chosen only chooses it, so choosing can't remove a part by mistake)
+    if (S.ptool === 'erase' && pid === S.selPart) {
+      const now = performance.now(), lt = S.lastPartTap;
+      if (lt && lt.pid === pid && now - lt.t < 450) { S.lastPartTap = null; removePart(pid); return; }
+      S.lastPartTap = { pid, t: now }; status('Double-tap the chosen part to remove all of it (↶ undoes).', 1800); return;
+    }
+    S.lastPartTap = null;
     S.selPart = pid; updateSelRow(); updateOverlay(); draw(); return;
   }
   // join: the first part tapped is kept; each part tapped after it joins it
@@ -1208,11 +1216,12 @@ function partTap(ix, iy) {
   partsChanged(); status('Joined. Tap more parts to add them.', 2000);
 }
 $('sel-new').onclick = () => { const id = newPartId(); if (!id) { status('Too many parts: join or remove some first.', 2500); return; } S.selPart = id; if (S.ptool !== 'brush') setPtool('brush'); updateSelRow(); updateOverlay(); draw(); };
-$('sel-del').onclick = () => {
-  const id = S.selPart, P = S.mini.parts; if (!id || !P) return;
-  pushUndo(); for (let k = 0; k < P.length; k++) if (P[k] === id) P[k] = 0;
-  S.selPart = 0; partsChanged(); status('Part removed.', 1500);
-};
+$('sel-del').onclick = () => removePart(S.selPart);
+function removePart(id) {
+  const P = S.mini.parts; if (!id || !P) return;
+  finishLast(); pushUndo(); for (let k = 0; k < P.length; k++) if (P[k] === id) P[k] = 0;
+  S.selPart = 0; partsChanged(); status('Part removed. ↶ undoes it.', 1800);
+}
 // 🏷 Name: a sheet with a text box and suggestions (names used on this model, its colours, names used before)
 const NAME_EXTRA = ['Base rim', 'Face', 'Gloves', 'Boots', 'Cloak', 'Belt', 'Weapon', 'Shield', 'Gold', 'Silver', 'Wings', 'Pads'];
 function recentNames() { try { return JSON.parse(localStorage.getItem('mp-part-names') || '[]'); } catch { return []; } }
@@ -2177,7 +2186,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Its paint is underneath, in tabs: <b>🎨 Colour</b> (the paint, or Mix… for any colour; its shade, wash and highlight colours start on auto, worked out from the base: tap Shade, Wash or Highlight to choose your own; then the finish: shading, wash, edge highlight, metallic), <b>🎨 Colour 2</b> (a pattern's second colour, with the same options), <b>◆ Pattern</b> (diamonds, checks, stripes or scales in a second colour) and <b>⋯ More</b> (save to my paints, rename, delete, outlines, schemes).</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
     <p><b>⭐ Transfers</b> puts symbols (heart, skull, flames…) on the model: tap one, then the picture; tap a transfer on the picture to choose it: 🎨 Colour has the same options as a colour's paint, ✥ Place its size, angle and the rest. ⧉ Copy makes another; with ✥ Move on, tap where it goes or drag anywhere to slide it.</p>
-    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between those modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap (or scribble along) a part, <b>✨ Tidy edges</b> pulls all the outlines onto the edges in the photo, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it (a stroke takes over the part it starts on and areas in no part, never other parts, so you can carve a new part out of an old one), the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
+    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between those modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap (or scribble along) a part, <b>✨ Tidy edges</b> pulls all the outlines onto the edges in the photo, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it (a stroke takes over the part it starts on and areas in no part, never other parts, so you can carve a new part out of an old one), the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> (or a double tap on it with the Eraser) removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
     <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>
     <p><b>Snap to edges</b> keeps taps and Brush strokes inside the sculpt's lines (crevices, rims). <b>Keep other colours</b> stops taps and Brush strokes spreading over colours already there (only the colour you start on is replaced). Untick either for free painting. The Eraser always rubs out exactly what's under it.</p>

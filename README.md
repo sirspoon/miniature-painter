@@ -50,7 +50,7 @@ shading. Every area with the same colour takes the same paint.
    the picture, and in Paint, **🏷 Paint parts by their names** paints each named part with the colour of that name), **🖌 Brush** and **⌫ Eraser** edit the
    *chosen* part (tap a part to choose it: it's highlighted and the others dim): the Brush adds to it (a stroke takes over
    the part it starts on and areas in no part, never a third part, so a new part can be carved out of an old one), the Eraser rubs out of it only (with **Give to the part next to it**, on by default, the neighbouring
-   part takes over what you rub out); **＋ New part** starts a new one and **🗑** removes the chosen part. Stray specks
+   part takes over what you rub out); **＋ New part** starts a new one and **🗑** (or, with the Eraser, a double tap on the chosen part) removes it. Stray specks
    and small holes are tidied after each stroke. **Clear** removes them all (↶ undoes any of these). In
    **Paint**, a tap on a part paints exactly that part, and unpainted parts stay lightly tinted.
 4. **🖌 Brush** paints with the chosen colour; **⌫ Eraser**: tap a painted bit to remove that piece (− Less / + More),
@@ -104,7 +104,7 @@ CUT='[0.54,0.088,0.574,0.188]' EDGE='[0.60,0.25,-0.13,0.0]' INPART='[0.42,0.40,0
 Screenshots go to `tools/out/`.
 
 `node tools/spikes-test.js <photo>` (quick, no AI): a part drawn as several small pieces with the Parts Brush keeps
-them all, and rubbing across one with the Eraser leaves both halves.
+them all, and rubbing across one with the Eraser leaves both halves; a double tap with the Eraser removes the chosen part.
 
 `tools/model-compare.js` runs several segmentation models at the same tap points on one photo and saves a grid of
 their masks (see the top of the file; set `CONFIGS` and `POINTS`).

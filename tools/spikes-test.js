@@ -1,5 +1,5 @@
 // v3.7: a part made of several small pieces (armour spikes) keeps them all as they're drawn with the Parts Brush,
-// and rubbing across one with the Eraser leaves both halves. Needs the folder served on :8765 and a photo:
+// and rubbing across one with the Eraser leaves both halves; v4.2: a double tap with the Eraser removes the chosen part. Needs the folder served on :8765 and a photo:
 //   node tools/spikes-test.js <photo>
 const { chromium } = require('playwright');
 const photo = process.argv[2] || 'tools/out/elf.jpg';
@@ -36,5 +36,16 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await page.mouse.move(ex0, ey0); await page.mouse.down(); await page.mouse.move(ex1, ey1, { steps: 5 }); await page.mouse.up(); await page.waitForTimeout(200);
   const after = await size();
   ok(after[1] < sizes[3] && after[1] > sizes[3] - (sizes[3] - sizes[2]) * 0.8, `rubbing across a spike keeps both halves (${sizes[3]} → ${after[1]} px)`);
+  // v4.2: with the Eraser, a double tap on the chosen part removes it; on a part that wasn't chosen it only chooses it
+  const cnt = (id) => page.evaluate((id) => { let c = 0; for (const v of MP.S.mini.parts) if (v === id) c++; return c; }, id);
+  const [bx, by] = await scr(0.45, 0.45); // the big part
+  const tap2 = async () => { await page.touchscreen.tap(bx, by); await page.waitForTimeout(120); await page.touchscreen.tap(bx, by); await page.waitForTimeout(300); };
+  await tap2();
+  const chosen = await page.evaluate(() => MP.S.selPart), big0 = await cnt(1);
+  ok(chosen === 1 && big0 > 0, `a quick double tap on a part that isn't chosen only chooses it (part ${chosen}, ${big0} px)`);
+  await page.waitForTimeout(600); await tap2();
+  const big1 = await cnt(1), sel1 = await page.evaluate(() => MP.S.selPart);
+  await page.click('#btn-undo'); await page.waitForTimeout(300);
+  ok(big1 === 0 && sel1 === 0 && await cnt(1) === big0, `...and a double tap on the chosen part removes it (${big0} → ${big1} px), ↶ brings it back`);
   await b.close(); process.exit(fails ? 1 : 0);
 })();

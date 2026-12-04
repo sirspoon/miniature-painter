@@ -320,6 +320,9 @@
   download again. They now live in 'mini-painter-cdn', which updates keep. Also asks navigator.storage.persist()
   after a first download so Android doesn't evict the models when short of space. A packaged app would bundle all
   of this anyway (see the Play Store idea below).
+- v4.2 (2026-12-04): Parts → ⌫ Eraser: a double tap (within 450 ms) on the *chosen* part removes all of it, like 🗑
+  (`removePart`; ↶ undoes). A double tap on a part that isn't chosen only chooses it, so choosing can't delete by
+  mistake; a single tap on the chosen part shows the hint. Checked in tools/spikes-test.js.
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

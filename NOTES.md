@@ -304,6 +304,15 @@
   offset 3.6 px v Outline's 4.7. Folds still come from the photo's shading. Bug found on the way: the Pattern tab
   grabbed every .chip in .patsec (now only the kinds row). Not yet tried on the owner's phone (speed there unknown).
 
+- v4.0 (2026-12-04): one colour editor for everything (`colourPane(api)` in app.js: Base / Shade / Wash / Highlight
+  slots, ↺ Reset to auto, Mix…, the paints, the chosen colour's row, then the finish sliders Shading / Wash / Edge
+  highlight / Metallic in two columns). The ✨ Finish tab is gone (its sliders sit under the colours in 🎨 Colour, as
+  the owner asked) and so is the Pattern slot: a pattern's second colour has its own **🎨 Colour 2** tab (shown only
+  while there's a pattern; Pattern tab → Change… opens it) with its own shade / wash / highlight colours and finish,
+  stored on the pattern (`shadeHex`, `shade`, `metal`…; where unset the finish falls back to the main colour's, shade
+  colours to auto). Transfers likewise (`t.shadeHex`, `t.shade`… with TR_DEFS 1 / 0.5 / 0.3): the chosen transfer has
+  🎨 Colour and ✥ Place sub-tabs (S.trTab; Place = shape, size, angle, opacity, follow surface/folds).
+
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

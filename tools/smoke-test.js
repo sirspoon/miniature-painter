@@ -243,14 +243,24 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     const sum = () => page.evaluate(() => { const d = MP.S.outCv.getContext('2d').getImageData(0, 0, MP.S.outCv.width, MP.S.outCv.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] * 3 + d[i + 1] * 5 + d[i + 2] * 7; return s; });
     await page.waitForTimeout(300); const s0 = await sum();
     await page.click('#pe .petabs [data-t="pattern"]');
-    ok(await page.isVisible('#pe .patsec') && !(await page.isVisible('#pe .swatches.strip')) && !(await page.isVisible('#pe .slider >> text=Shading')), 'v3.5: the editor\'s ◆ Pattern tab shows the patterns only');
+    ok(await page.isVisible('#pe .patsec') && !(await page.isVisible('#pe .pepane:not(.hidden) .swatches.strip')) && !(await page.isVisible('#pe .pepane:not(.hidden) .slider >> text=Shading')), 'v3.5: the editor\'s ◆ Pattern tab shows the patterns only');
     await page.click('#pe .patsec .chip[data-k="diamond"]'); await page.waitForTimeout(500);
     const pt = await page.evaluate((r) => MP.S.mini.paint[r].pattern, role), s1 = await sum();
-    ok(pt && pt.kind === 'diamond' && await page.evaluate(() => !document.querySelector('.slot[data-slot="pat"]').classList.contains('hidden')) && await page.isVisible('#pe .pat2') && s1 !== s0, `◆ Diamonds adds a pattern in a second colour (${pt && pt.hex}) and the picture changes`);
+    ok(pt && pt.kind === 'diamond' && await page.isVisible('#pe .petabs [data-t="colour2"]') && await page.isVisible('#pe .pat2') && s1 !== s0, `◆ Diamonds adds a pattern in a second colour (${pt && pt.hex}) and the picture changes`);
     await page.click('#pe .pat2-change');
-    ok(await page.isVisible('#pe .swatch[title="Black"]') && await page.evaluate(() => /on/.test(document.querySelector('.slot[data-slot="pat"]').className)), 'v3.5: Second colour → Change… goes to the Colour tab with Pattern chosen');
-    await page.click('.swatch[title="Black"]');
-    ok(await page.evaluate((r) => MP.S.mini.paint[r].pattern.name === 'Black', role), '...the Pattern slot sets the second colour');
+    const C2 = '#pe .pepane[data-t="colour2"]';
+    ok(await page.isVisible(C2 + ' .swatch[title="Black"]') && await page.isVisible(C2 + ' .finish .slider >> text=Shading'), 'v4.0: Colour 2 → Change… goes to the 🎨 Colour 2 tab, with the same options as the main colour');
+    await page.click(C2 + ' .swatch[title="Black"]');
+    ok(await page.evaluate((r) => MP.S.mini.paint[r].pattern.name === 'Black' && MP.S.mini.paint[r].name !== 'Black', role), '...which sets the second colour (the main colour stays)');
+    // v4.0: Colour 2 has its own shade / wash / highlight and finish
+    await page.waitForTimeout(400); const c2a = await sum();
+    await page.click(C2 + ' .slot[data-slot="shade"]'); await page.click(C2 + ' .swatch[title="Deep Crimson"]'); await page.waitForTimeout(400);
+    const c2b = await sum(), P2 = await page.evaluate((r) => MP.S.mini.paint[r], role);
+    ok(P2.pattern.shadeHex && !P2.shadeHex && c2b !== c2a, `v4.0: Colour 2's own shade colour (${P2.pattern.shadeHex}) changes the picture`);
+    await page.locator(C2 + ' .finish .slider', { hasText: 'Shading' }).locator('input').evaluate(e => { e.value = 0.2; e.dispatchEvent(new Event('input')); });
+    await page.waitForTimeout(400);
+    ok(await page.evaluate((r) => MP.S.mini.paint[r].pattern.shade === 0.2 && MP.S.mini.paint[r].shade !== 0.2, role) && await sum() !== c2b, '...and its own Shading');
+    await page.click(C2 + ' .autoall button');
     await page.click('#pe .petabs [data-t="pattern"]');
     // v3.4: checks, stripes and scales draw differently (each changes the picture)
     const sums = [s1];
@@ -270,11 +280,11 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     ok(await page.evaluate((r) => MP.S.mini.paint[r].pattern.opacity === 0.4, role) && await sum() !== sc, 'v3.8: the pattern\'s Opacity lets the paint show through');
     await page.click('#pe .patsec .chip[data-k=""]'); await page.waitForTimeout(500);
     await page.click('#pe .petabs [data-t="colour"]');
-    ok(!(await page.evaluate((r) => MP.S.mini.paint[r].pattern, role)) && await sum() === s0 && !(await page.isVisible('.slot[data-slot="pat"]')), '...and None takes it off again');
+    ok(!(await page.evaluate((r) => MP.S.mini.paint[r].pattern, role)) && await sum() === s0 && !(await page.isVisible('#pe .petabs [data-t="colour2"]')), '...and None takes it off again (and the Colour 2 tab goes)');
   }
-  // v3.5: the ✨ Finish tab has the sliders; ⋯ More the colour's actions
-  await page.click('#pe .petabs [data-t="finish"]');
-  ok(await page.isVisible('#pe .slider >> text=Shading') && !(await page.isVisible('#pe .swatches.strip')), 'v3.5: ✨ Finish shows the shading sliders');
+  // v4.0: the finish sliders are in the Colour tab, under the colours; ⋯ More has the colour's actions
+  ok(await page.evaluate(() => { const p = document.querySelector('#pe .pepane[data-t="colour"]'), f = p.querySelector('.finish'), g = p.querySelector('.swatches.strip');
+    return !p.classList.contains('hidden') && f && /Shading/.test(f.textContent) && /Metallic/.test(f.textContent) && (g.compareDocumentPosition(f) & 4); }) && !(await page.isVisible('#pe .petabs [data-t="finish"]')), 'v4.0: the finish (Shading … Metallic) is in 🎨 Colour, under the colours');
   await page.click('#pe .petabs [data-t="more"]');
   ok(await page.isVisible('#pe-del') && await page.isVisible('#pe-ren') && !(await page.isVisible('#pe .slider')), 'v3.5: ⋯ More shows rename / delete');
   await page.click('#pe .petabs [data-t="colour"]');
@@ -327,14 +337,24 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     const c2 = await page.evaluate(() => [MP.S.mini.transfers[1].x, MP.S.trMove]);
     ok(Math.abs(c2[0] - 0.3) < 0.01 && c2[1], '...a tap puts it there (Move stays on)');
     await page.click('.tr-move');
-    const lim = await page.evaluate(() => { const r = [...document.querySelectorAll('#tr .slider input')]; return [r[0].min, r[0].max, r[1].max]; });
-    await page.locator('#tr .slider input').first().evaluate(e => { e.value = 0; e.dispatchEvent(new Event('input')); });
+    // v4.0: the chosen transfer's 🎨 Colour tab: Base / Shade / Wash / Highlight and its finish, like a colour's paint
+    await page.waitForTimeout(300); const tc0 = await sum();
+    await page.click('#tr .tr-colour .slot[data-slot="shade"]'); await page.click('#tr .tr-colour .swatch[title="Deep Crimson"]'); await page.waitForTimeout(400);
+    const tc1 = await sum();
+    await page.locator('#tr .tr-colour .slider', { hasText: 'Edge highlight' }).locator('input').evaluate(e => { e.value = 0.9; e.dispatchEvent(new Event('input')); });
+    await page.waitForTimeout(400);
+    const tsp = await page.evaluate(() => MP.S.mini.transfers[1]);
+    ok(tsp.shadeHex && tsp.highlight === 0.9 && tc1 !== tc0 && await sum() !== tc1, `v4.0: a transfer has its own shade colour (${tsp.shadeHex}) and finish`);
+    await page.click('#tr .trtabs [data-t="place"]');
+    ok(await page.isVisible('#tr .tr-place .slider >> text=Size') && !(await page.isVisible('#tr .tr-colour')), '...and ✥ Place has its size, angle and the rest');
+    const lim = await page.evaluate(() => { const r = [...document.querySelectorAll('#tr .tr-place .slider input')]; return [r[0].min, r[0].max, r[1].max]; });
+    await page.locator('#tr .tr-place .slider input').first().evaluate(e => { e.value = 0; e.dispatchEvent(new Event('input')); });
     const smin = await page.evaluate(() => MP.S.mini.transfers[1].size);
     ok(smin < 0.01 && lim[2] === '359', `v3.6: smallest size ${(smin * 100).toFixed(1)}%, angle to 359°`);
     // v3.8: Opacity lets the paint show through; ＋ Add opens the symbols (hidden otherwise)
-    await page.locator('#tr .slider input').first().evaluate(e => { e.value = 600; e.dispatchEvent(new Event('input')); });
+    await page.locator('#tr .tr-place .slider input').first().evaluate(e => { e.value = 600; e.dispatchEvent(new Event('input')); });
     await page.waitForTimeout(400); const o1 = await sum();
-    await page.locator('#tr .slider input').nth(2).evaluate(e => { e.value = 0.3; e.dispatchEvent(new Event('input')); });
+    await page.locator('#tr .tr-place .slider input').nth(2).evaluate(e => { e.value = 0.3; e.dispatchEvent(new Event('input')); });
     await page.waitForTimeout(400); const o2 = await sum();
     ok(await page.evaluate(() => MP.S.mini.transfers[1].opacity === 0.3) && o2 !== o1, 'v3.8: a transfer\'s Opacity changes how it\'s drawn');
     const shapesHidden = !(await page.isVisible('.tr-shape'));

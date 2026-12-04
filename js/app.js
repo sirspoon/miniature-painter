@@ -3,7 +3,7 @@ import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '3.9';
+export const VERSION = '4.0';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -893,9 +893,10 @@ function paintNow() {
   const paints = roles.map(r => { const p = m.paint[r]; if (!p) return null;
     const q = { ...p, lab: hexToLab(p.hex), shadeLab: lab(p.shadeHex), washLab: lab(p.washHex), hiLab: lab(p.hiHex) };
     const P = p.pattern;
-    if (P && PATTERNS[P.kind]) { // the pattern's second colour has the same shading, with auto shade / wash / highlight
+    if (P && PATTERNS[P.kind]) { // the pattern's second colour: its own shade / wash / highlight and finish (v4.0), else the main colour's finish
       const sz = Math.max(2, P.size * Math.max(W, H)), asp = P.stretch || 1, an = (P.angle || 0) * Math.PI / 180;
-      q.pat = { pt2: { ...q, lab: hexToLab(P.hex), shadeLab: null, washLab: null, hiLab: null }, size: sz, asp, c: Math.cos(an), s: Math.sin(an),
+      q.pat = { pt2: { lab: hexToLab(P.hex), shade: P.shade ?? q.shade, wash: P.wash ?? q.wash, highlight: P.highlight ?? q.highlight,
+        metal: P.metal ?? q.metal, shadeLab: lab(P.shadeHex), washLab: lab(P.washHex), hiLab: lab(P.hiHex) }, size: sz, asp, c: Math.cos(an), s: Math.sin(an),
         curve: P.curve ?? 1, folds: P.folds ?? 0.5, ox: P.sx || 0, oy: P.sy || 0, g: Math.hypot(1 / sz, 1 / (sz * asp)),
         kind: P.kind, ratio: P.ratio ?? PATTERNS[P.kind].ratio ?? 0.5, op: P.opacity ?? 1 };
     }
@@ -917,7 +918,8 @@ function paintNow() {
     const ci = Math.max(0, Math.min(H - 1, Math.round(cy))) * W + Math.max(0, Math.min(W - 1, Math.round(cx))), r = areaRole[m.labels[ci]], an = (t.angle || 0) * Math.PI / 180;
     return { mask: sm.mask, S: sm.S, cx, cy, wcIdx: ci, region: S.warp.reg[ci], size: Math.max(4, t.size * Math.max(W, H)), c: Math.cos(an), s: Math.sin(an),
       curve: t.curve ?? 1, folds: t.folds ?? 0.5, op: t.opacity ?? 1, ref: r >= 0 && S.refs[r] ? S.refs[r] : 60,
-      paint: { lab: hexToLab(t.hex), shade: 1, wash: 0.5, highlight: 0.3, metal: !!t.metal, shadeLab: null, washLab: null, hiLab: null } }; }) : [];
+      paint: { lab: hexToLab(t.hex), shade: t.shade ?? TR_DEFS.shade, wash: t.wash ?? TR_DEFS.wash, highlight: t.highlight ?? TR_DEFS.highlight, metal: !!t.metal,
+        shadeLab: lab(t.shadeHex), washLab: lab(t.washHex), hiLab: lab(t.hiHex) } }; }) : [];
   render(S.out, S.orig, S.prep, m.labels, areaRole, paints, S.refs, S.stroke || window.MP_NOBAND ? null : S.band, S.warp, trs); // (MP_NOBAND: for comparing in tests)
   S.outCv.getContext('2d').putImageData(S.out, 0, 0);
   draw();
@@ -1726,24 +1728,27 @@ function renderTransfers() {
   const t = T[S.trSel]; if (!t) { box.appendChild(h('<div class="small">Tap a transfer above, or on the picture, to change its colour, size or angle.</div>')); return; }
   const acts = h(`<div class="row tr-acts"><button class="tr-copy" title="Make another one just like it">⧉ Copy</button><button class="tr-move${S.trMove ? ' primary' : ''}" title="Then tap the picture where it should go, or drag anywhere on it to slide it">${S.trMove ? '✓ Done' : '✥ Move'}</button><span class="grow"></span><button class="danger tr-del" title="Remove this transfer">🗑 Remove</button></div>`);
   box.appendChild(acts);
-  const strip = h('<div class="swatches strip one"></div>');
-  const mark = () => strip.querySelectorAll('.swatch').forEach(b => b.classList.toggle('on', b.dataset.hex === t.hex));
-  S.paints.forEach(p => {
-    const b = h(`<button class="swatch" data-hex="${p.hex}" title="${esc(p.name)}" style="background:${p.hex}${p.metal ? ';background-image:linear-gradient(135deg,rgba(255,255,255,.45),transparent 45%,rgba(0,0,0,.3))' : ''}"><span>${esc(p.name)}</span></button>`);
-    b.onclick = () => { t.hex = p.hex; t.metal = !!p.metal; mark(); list.children[S.trSel].querySelector('.sw').style.background = t.hex; requestPaint(); saveSoon(); };
-    strip.appendChild(b);
-  });
-  const any = h(`<label class="chk">Any colour <input type="color" value="${t.hex}"></label>`);
-  any.querySelector('input').oninput = (e) => { t.hex = e.target.value; t.metal = false; mark(); list.children[S.trSel].querySelector('.sw').style.background = t.hex; requestPaint(); saveSoon(); };
-  box.appendChild(strip); box.appendChild(any); mark();
+  // v4.0: the chosen transfer's 🎨 Colour (Base / Shade / Wash / Highlight, the paints and its finish, as a colour's
+  // paint) and ✥ Place (shape, size, angle, opacity, following the surface) in two tabs
+  const tt = h(`<div class="petabs trtabs"><button data-t="colour">🎨 Colour</button><button data-t="place">✥ Place</button></div>`);
+  const pc = h('<div class="pepane tr-colour"></div>'), pp = h('<div class="pepane tr-place"></div>');
+  const showT = (k) => { S.trTab = k; tt.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === k));
+    pc.classList.toggle('hidden', k !== 'colour'); pp.classList.toggle('hidden', k !== 'place'); };
+  tt.querySelectorAll('button').forEach(b => b.onclick = () => showT(b.dataset.t));
+  box.append(tt, pc, pp);
+  const cp = colourPane({ get: () => t, defs: () => TR_DEFS,
+    base: (p) => { t.hex = p.hex; t.name = p.name || ''; t.metal = !!p.metal; },
+    changed: () => { list.children[S.trSel].querySelector('.sw').style.background = t.hex; requestPaint(); saveSoon(); } });
+  pc.appendChild(cp); cp.view();
   // (map: slider position <-> value, for a slider that isn't linear)
   const mk = (key, label, min, max, step, fmt, map) => {
     const row = h(`<div class="slider"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}" value="${map ? map.from(t[key]) : t[key]}"><output>${fmt(t[key])}</output></div>`);
     const inp = row.querySelector('input'); inp.oninput = () => { t[key] = map ? map.to(+inp.value) : +inp.value; row.querySelector('output').textContent = fmt(t[key]); requestPaint(); saveSoon(); };
-    (box.querySelector('.sl2') || box).appendChild(row);
+    sl2.appendChild(row);
   };
-  box.appendChild(shapeRow());
-  const sl2 = h('<div class="sl2"></div>'); box.appendChild(sl2);
+  pp.appendChild(shapeRow());
+  const sl2 = h('<div class="sl2"></div>'); pp.appendChild(sl2);
+  showT(S.trTab === 'place' ? 'place' : 'colour');
   // v3.6: size from 0.8% to 50% of the photo, finer at the small end (each step of the slider is the same proportion)
   mk('size', 'Size', 0, 1000, 1, v => (v < 0.1 ? Math.round(v * 1000) / 10 : Math.round(v * 100)) + '%',
     { to: (p) => 0.008 * Math.pow(0.5 / 0.008, p / 1000), from: (v) => Math.round(1000 * Math.log(Math.max(0.008, v) / 0.008) / Math.log(0.5 / 0.008)) });
@@ -1762,6 +1767,8 @@ function renderTransfers() {
     requestPaint(); saveSoon(); renderTransfers(); draw(); status('Copied. ' + MOVE_TIP, 3500); };
   acts.querySelector('.tr-del').onclick = () => { pushUndo(); T.splice(S.trSel, 1); S.trSel = -1; S.trMove = false; requestPaint(); saveSoon(); renderTransfers(); draw(); };
 }
+// a transfer's finish where it has none of its own
+const TR_DEFS = { shade: 1, wash: 0.5, highlight: 0.3, metal: false };
 // A tap in Transfers mode (nothing being placed): choose the transfer under it (the nearest whose circle holds the tap)
 const MOVE_TIP = 'Tap where it goes, or drag anywhere on the picture to slide it. ✓ Done when it\'s right.';
 function pickTransfer(x, y) {
@@ -1802,225 +1809,239 @@ function hexToHsl(hx) {
   if (d) { ss = d / (1 - Math.abs(2 * l - 1)); hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; hh = (hh * 60 + 360) % 360; }
   return [hh, ss * 100, l * 100];
 }
+// One colour's editor (v4.0): Base / Shade / Wash / Highlight, the paints (and Mix…), then its finish (shading, wash,
+// edge highlight, metallic). Used for a colour's paint, its pattern's second colour (Colour 2) and each transfer.
+// api: get() → the spec being edited ({hex, name, metal, shade, wash, highlight, shadeHex/Name, washHex/Name,
+// hiHex/Name}) or null (unpainted); base(paint) sets its base colour; changed() after every change; defs() → the
+// finish values to show where the spec has none of its own; photo() (optional) → 📷 Photo colour; ids: the main
+// colour's pane keeps the element ids (#pe-name …) it had before.
+function colourPane(api) {
+  const id = (k) => api.ids ? ` id="pe-${k}"` : '';
+  const el = h(`<div class="cpane"></div>`);
+  const SLOTS = [['base', 'Base'], ['shade', 'Shade'], ['wash', 'Wash'], ['hi', 'Highlight']];
+  let slot = 'base', mixing = false;
+  const colourOf = (k) => {
+    const p = api.get(); if (!p) return null;
+    if (k === 'base') return { hex: p.hex, name: p.name || '' };
+    if (p[k + 'Hex']) return { hex: p[k + 'Hex'], name: p[k + 'Name'] || '', custom: true };
+    return { hex: autoColours(p.hex)[k], name: '', auto: true };
+  };
+  const done = () => { el.view(); api.changed(); };
+  const setPaint = (pp) => {
+    const p = api.get();
+    if (slot !== 'base' && p) { p[slot + 'Hex'] = pp.hex; p[slot + 'Name'] = pp.name || ''; }
+    else api.base(pp);
+    done();
+  };
+  // Base / Shade / Wash / Highlight: the last three start as "auto" (worked out from the base, as before v1.2)
+  const slots = h(`<div class="slots"></div>`);
+  for (const [k, label] of SLOTS) {
+    const b = h(`<button class="slot" data-slot="${k}"><span class="sw"></span><span>${label}</span><small></small></button>`);
+    b.onclick = () => { slot = k; el.view(); };
+    slots.appendChild(b);
+  }
+  // v3.1: one tap puts shade / wash / highlight back on auto, so they follow the base colour again
+  const autoAll = h(`<div class="row small hidden autoall"${id('autoall-row')}><span class="grow">Shade, wash or highlight has its own colour (it stays put when the base changes).</span>
+    <button${id('autoall')} title="Shade, wash and highlight follow the base colour again">↺ Reset to auto</button></div>`);
+  autoAll.querySelector('button').onclick = () => { const p = api.get(); if (!p) return;
+    for (const k of ['shade', 'wash', 'hi']) { delete p[k + 'Hex']; delete p[k + 'Name']; }
+    slot = 'base'; done(); status('Shade, wash and highlight follow the base colour again', 2000); };
+  // all the paints in one strip, two rows high, scrolling sideways (starter paints, then my paints); Mix… first
+  const ranges = {}; S.paints.forEach(p => (ranges[p.range || 'My paints'] ||= []).push(p));
+  const grid = h(`<div class="swatches strip"></div>`);
+  for (const list of Object.values(ranges)) list.forEach(p => {
+    const b = h(`<button class="swatch" title="${esc(p.name)}" data-hex="${p.hex}" style="background:${p.hex}${p.metal ? ';background-image:linear-gradient(135deg,rgba(255,255,255,.45),transparent 45%,rgba(0,0,0,.3))' : ''}"><span>${esc(p.name)}</span></button>`);
+    b.onclick = () => setPaint(p); grid.appendChild(b);
+  });
+  const mixBtn = h(`<button class="swatch mix" title="Mix any colour"><span>Mix…</span></button>`); grid.prepend(mixBtn);
+  // 🎛 Mix: Colour (hue), Strength and Light sliders, or a hex code; the picture follows as you drag (v3.0)
+  const mix = h(`<div class="mixer${S.mixOpen ? '' : ' hidden'}">
+    <div class="slider"><span>Colour</span><input type="range" min="0" max="359" step="1"><output></output></div>
+    <div class="slider"><span>Strength</span><input type="range" min="0" max="100" step="1"><output></output></div>
+    <div class="slider"><span>Light</span><input type="range" min="0" max="100" step="1"><output></output></div>
+    <div class="row"><span class="sw mixsw"></span><input class="grow mixhex" maxlength="7" placeholder="#rrggbb" spellcheck="false" autocomplete="off">
+      <button class="mixdone">✓ Done</button></div></div>`);
+  const mixIn = [...mix.querySelectorAll('input[type=range]')], mixHex = mix.querySelector('.mixhex');
+  let hsl = [0, 0, 50];
+  const mixShow = () => {
+    const [hh, ss, ll] = hsl;
+    mixIn.forEach((inp, k) => { inp.value = Math.round(hsl[k]); inp.nextElementSibling.textContent = Math.round(hsl[k]) + (k ? '%' : '°'); });
+    mixIn[0].style.background = 'linear-gradient(90deg,' + [0, 60, 120, 180, 240, 300, 360].map(x => `hsl(${x},${Math.max(ss, 35)}%,${Math.min(Math.max(ll, 30), 70)}%)`).join(',') + ')';
+    mixIn[1].style.background = `linear-gradient(90deg,hsl(${hh},0%,${ll}%),hsl(${hh},100%,${ll}%))`;
+    mixIn[2].style.background = `linear-gradient(90deg,#000,hsl(${hh},${ss}%,50%),#fff)`;
+    const hx = hslToHex(hh, ss, ll); mix.querySelector('.mixsw').style.background = hx;
+    if (document.activeElement !== mixHex) mixHex.value = hx;
+  };
+  const mixFrom = () => { const c = colourOf(slot); hsl = hexToHsl(c ? c.hex : '#808080'); mixShow(); };
+  const metalOf = () => { const p = api.get(); return p ? p.metal ?? api.defs().metal : false; };
+  mixIn.forEach((inp, k) => inp.oninput = () => { hsl[k] = +inp.value; mixShow(); mixing = true; setPaint({ name: '', hex: hslToHex(...hsl), metal: metalOf() }); mixing = false; });
+  mixHex.oninput = () => { const m6 = /^#?([0-9a-f]{6})$/i.exec(mixHex.value.trim()); if (!m6) return;
+    hsl = hexToHsl('#' + m6[1]); mixing = true; setPaint({ name: '', hex: '#' + m6[1].toLowerCase(), metal: metalOf() }); mixing = false; mixShow(); };
+  mixBtn.onclick = () => { S.mixOpen = mix.classList.contains('hidden'); mix.classList.toggle('hidden', !S.mixOpen); mixBtn.classList.toggle('on', S.mixOpen); if (S.mixOpen) mixFrom(); };
+  mix.querySelector('.mixdone').onclick = () => { S.mixOpen = false; mix.classList.add('hidden'); mixBtn.classList.remove('on'); };
+  mixBtn.classList.toggle('on', !!S.mixOpen);
+  // the chosen slot's colour, with ↺ Auto, 📷 Photo colour and any colour
+  const top = h(`<div class="row"><span class="sw ce-sw"${id('sw')} style="width:44px;height:44px;border-radius:10px"></span>
+    <div class="grow"><b class="ce-name"${id('name')}></b><div class="small ce-hex"${id('hex')}></div></div>
+    <button class="ce-auto hidden"${id('auto')} title="Work this colour out from the base colour again">↺ Auto</button>
+    ${api.photo ? `<button class="ce-photo"${id('photo')} title="The colour of these parts in the photo">📷 Photo colour</button>` : ''}
+    <input type="color" class="ce-color"${id('color')} title="Any colour"></div>`);
+  top.querySelector('.ce-color').oninput = (e) => setPaint({ name: '', hex: e.target.value, metal: metalOf() });
+  top.querySelector('.ce-auto').onclick = () => { const p = api.get(); if (p && slot !== 'base') { delete p[slot + 'Hex']; delete p[slot + 'Name']; done(); } };
+  if (api.photo) top.querySelector('.ce-photo').onclick = () => { const pp = api.photo(); if (pp) { slot = 'base'; setPaint(pp); status(`Colour from the photo: ${pp.hex}`, 2000); } };
+  // the finish (v4.0: back under the colours, in two columns)
+  const fin = h(`<div class="sl2 finish"></div>`), sl = [];
+  const mk = (key, label, max) => {
+    const row = h(`<div class="slider"><span>${label}</span><input type="range" min="0" max="${max}" step="0.05"><output></output></div>`);
+    const inp = row.querySelector('input'), out = row.querySelector('output');
+    row.sync = () => { const p = api.get(), v = p ? p[key] ?? api.defs()[key] : 0; inp.disabled = !p; inp.value = v; out.textContent = p ? Math.round(v * 100) + '%' : ''; };
+    inp.oninput = () => { api.get()[key] = +inp.value; out.textContent = Math.round(inp.value * 100) + '%'; api.changed(); };
+    fin.appendChild(row); sl.push(row);
+  };
+  mk('shade', 'Shading', 1.5); mk('wash', 'Wash (recesses)', 1); mk('highlight', 'Edge highlight', 1);
+  const metal = h(`<label class="chk"><input type="checkbox"> Metallic</label>`);
+  metal.querySelector('input').onchange = (e) => { const p = api.get(); if (p) { p.metal = e.target.checked; done(); } };
+  fin.appendChild(metal);
+  el.append(slots, autoAll, mix, grid, top, fin);
+  el.view = () => {
+    const p = api.get();
+    const c = colourOf(slot), label = SLOTS.find(x => x[0] === slot)[1];
+    top.querySelector('.ce-sw').style.background = c ? c.hex : 'repeating-conic-gradient(#555 0 25%,#333 0 50%) 0/10px 10px';
+    top.querySelector('.ce-name').textContent = !c ? 'Unpainted' : slot === 'base' ? (c.name || 'Custom colour') : `${label}: ${c.auto ? 'auto' : (c.name || 'custom colour')}`;
+    top.querySelector('.ce-hex').textContent = !c ? 'shows the bare photo' : c.auto ? 'worked out from the base colour' : c.hex;
+    top.querySelector('.ce-color').value = c ? c.hex : '#888888';
+    top.querySelector('.ce-auto').classList.toggle('hidden', !(c && c.custom));
+    slots.querySelectorAll('.slot').forEach(b => {
+      const k = b.dataset.slot, cc = colourOf(k);
+      b.classList.toggle('on', k === slot); b.disabled = !p && k !== 'base';
+      b.querySelector('.sw').style.background = cc ? cc.hex : 'repeating-conic-gradient(#555 0 25%,#333 0 50%) 0/8px 8px';
+      b.querySelector('small').textContent = !cc ? '' : cc.auto ? 'auto' : (cc.name || cc.hex);
+    });
+    sl.forEach(s => s.sync());
+    metal.querySelector('input').checked = !!metalOf(); metal.querySelector('input').disabled = !p;
+    autoAll.classList.toggle('hidden', !(p && (p.shadeHex || p.washHex || p.hiHex)));
+    grid.querySelectorAll('.swatch:not(.mix)').forEach(s => s.classList.toggle('on', !!c && !c.auto && s.dataset.hex === c.hex && s.title === c.name));
+    if (!mixing && !mix.classList.contains('hidden')) mixFrom();
+  };
+  el.setSlot = (k) => { slot = k; el.view(); };
+  return el;
+}
 // The paint editor of the chosen colour (#pe, under the colours in Paint mode; v2.9: always shown, no separate sheet):
-// the picture stays in view and repaints as paints are tapped.
+// the picture stays in view and repaints as paints are tapped. Tabs (v4.0): 🎨 Colour (with its finish), 🎨 Colour 2
+// (the pattern's second colour, once there's a pattern), ◆ Pattern, ⋯ More.
 function openPaintEditor(role) {
   const m = S.mini;
   S.edRole = role; S.edMini = m;
-  { const body = $('pe'); body.innerHTML = '';
-    const cur = () => m.paint[role];
-    // Four colours per paint: the base, and the colours of its shadows, recesses (wash) and highlights. The last three
-    // start as "auto" (worked out from the base, as before v1.2); tap one, then pick from the paints below to set it.
-    const SLOTS = [['base', 'Base'], ['shade', 'Shade'], ['wash', 'Wash'], ['hi', 'Highlight'], ['pat', 'Pattern']];
-    let slot = 'base';
-    const colourOf = (k) => {
-      const p = cur(); if (!p) return null;
-      if (k === 'base') return { hex: p.hex, name: p.name || '' };
-      if (k === 'pat') return p.pattern ? { hex: p.pattern.hex, name: p.pattern.name || '' } : null;
-      if (p[k + 'Hex']) return { hex: p[k + 'Hex'], name: p[k + 'Name'] || '', custom: true };
-      return { hex: autoColours(p.hex)[k], name: '', auto: true };
-    };
-    const top = h(`<div class="row"><span class="sw" id="pe-sw" style="width:44px;height:44px;border-radius:10px"></span>
-      <div class="grow"><b id="pe-name"></b><div class="small" id="pe-hex"></div></div>
-      <button id="pe-auto" class="hidden" title="Work this colour out from the base colour again">↺ Auto</button>
-      <button id="pe-photo" title="The colour of these parts in the photo">📷 Photo colour</button>
-      <input type="color" id="pe-color" title="Any colour"></div>`);
-    // v3.5: the editor in four small tabs (Colour | Finish | Pattern | More), so each fits a phone without scrolling
-    const TABS = [['colour', '🎨 Colour'], ['finish', '✨ Finish'], ['pattern', '◆ Pattern'], ['more', '⋯ More']];
-    const tabs = h(`<div class="petabs">${TABS.map(([k, l]) => `<button data-t="${k}">${l}</button>`).join('')}</div>`);
-    const pane = {}; for (const [k] of TABS) pane[k] = h(`<div class="pepane" data-t="${k}"></div>`);
-    const showTab = (t) => { S.peTab = t;
-      tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
-      for (const k in pane) pane[k].classList.toggle('hidden', k !== t); };
-    tabs.querySelectorAll('button').forEach(b => b.onclick = () => showTab(b.dataset.t));
-    body.appendChild(tabs); for (const k in pane) body.appendChild(pane[k]);
-    const slots = h(`<div class="slots"></div>`);
-    for (const [k, label] of SLOTS) {
-      const b = h(`<button class="slot" data-slot="${k}"><span class="sw"></span><span>${label}</span><small></small></button>`);
-      b.onclick = () => { slot = k; sync(); };
-      slots.appendChild(b);
-    }
-    pane.colour.appendChild(slots);
-    // v3.1: once any of shade / wash / highlight has a colour of its own, one tap puts them all back on auto, so they
-    // follow the base colour again (until one is given its own colour again)
-    const autoAll = h(`<div class="row small hidden" id="pe-autoall-row"><span class="grow">Shade, wash or highlight has its own colour (it stays put when the base changes).</span>
-      <button id="pe-autoall" title="Shade, wash and highlight follow the base colour again">↺ Reset to auto</button></div>`);
-    autoAll.querySelector('button').onclick = () => { const p = cur(); if (!p) return;
-      for (const k of ['shade', 'wash', 'hi']) { delete p[k + 'Hex']; delete p[k + 'Name']; }
-      slot = 'base'; sync(); requestPaint(); saveSoon(); status('Shade, wash and highlight follow the base colour again', 2000); };
-    pane.colour.appendChild(autoAll);
-    const sliders = pane.finish;
-    const mk = (key, label, max) => {
-      const row = h(`<div class="slider"><span>${label}</span><input type="range" min="0" max="${max}" step="0.05"><output></output></div>`);
-      const inp = row.querySelector('input'), out = row.querySelector('output');
-      row.sync = () => { const p = cur(); inp.disabled = !p; inp.value = p ? p[key] : 0; out.textContent = p ? Math.round(p[key] * 100) + '%' : ''; };
-      inp.oninput = () => { cur()[key] = +inp.value; out.textContent = Math.round(inp.value * 100) + '%'; requestPaint(); saveSoon(); };
-      sliders.appendChild(row); return row;
-    };
-    const sl = [mk('shade', 'Shading', 1.5), mk('wash', 'Wash (recesses)', 1), mk('highlight', 'Edge highlight', 1)];
-    const metal = h(`<label class="chk" style="margin:4px 0"><input type="checkbox"> Metallic finish</label>`);
-    metal.querySelector('input').onchange = (e) => { if (cur()) { cur().metal = e.target.checked; requestPaint(); saveSoon(); renderPalette(); } };
-    sliders.appendChild(metal);
-    sliders.appendChild(h(`<div class="small">Shading darkens the folds, wash darkens the recesses, edge highlight lightens the raised edges.</div>`));
-
-    // Pattern (v3.3): ◆ Diamonds in a second colour (chosen with the Pattern button by Base / Shade / …), with its size,
-    // angle, stretch, shift, and how much it bends round the part (Follow surface: from each area's outline).
-    const pat = h(`<div class="patsec">
-      <div class="chips scrollx"><button class="chip" data-k="">None</button>${Object.entries(PATTERNS).map(([k, v]) => `<button class="chip" data-k="${k}">${v.label}</button>`).join('')}</div>
-      <div class="patopts sl2"><div class="row pat2"><span class="sw"></span><span class="grow small">Second colour: <b></b></span><button class="pat2-change">Change…</button></div></div></div>`);
-    const patOpts = pat.querySelector('.patopts'), patRows = [];
-    // the second colour is chosen like the others (Pattern among Base / Shade / … in the Colour tab): this goes there
-    pat.querySelector('.pat2-change').onclick = () => { slot = 'pat'; showTab('colour'); sync(); };
-    pat.querySelector('.pat2').after(shapeRow());
-    const mkP = (key, label, min, max, step, fmt, kinds) => {
-      const row = h(`<div class="slider"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}"><output></output></div>`);
-      const inp = row.querySelector('input'), out = row.querySelector('output');
-      row.sync = () => { const P = cur()?.pattern; if (!P) return;
-        row.classList.toggle('hidden', !!kinds && !kinds.includes(P.kind));
-        let v = P[key] ?? (key === 'ratio' ? PATTERNS[P.kind].ratio : key === 'opacity' ? 1 : key === 'folds' ? 0.5 : 0);
-        if (key === 'angle') v = P.angle = ((Math.round(v) % 360) + 360) % 360; // (−90…90 before v3.6)
-        inp.value = v; out.textContent = fmt(v); };
-      inp.oninput = () => { const P = cur()?.pattern; if (!P) return; P[key] = +inp.value; out.textContent = fmt(P[key]); requestPaint(); saveSoon(); };
-      patOpts.appendChild(row); patRows.push(row);
-    };
-    mkP('size', 'Size', 0.008, 0.12, 0.001, v => Math.round(v * 1000) / 10 + '%');
-    mkP('angle', 'Angle', 0, 359, 1, v => Math.round(v) + '°');
-    mkP('stretch', 'Stretch', 1, 3, 0.05, v => '×' + (+v).toFixed(1), ['diamond', 'checks', 'scales']);
-    mkP('ratio', 'Width', 0.05, 0.95, 0.01, v => Math.round(v * 100) + '%', ['stripes', 'scales']);
-    mkP('opacity', 'Opacity', 0.05, 1, 0.05, v => Math.round(v * 100) + '%');
-    mkP('curve', 'Follow surface', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
-    mkP('folds', 'Follow folds', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
-    mkP('sx', 'Shift ↔', 0, 1, 0.01, v => Math.round(v * 100) + '%');
-    mkP('sy', 'Shift ↕', 0, 1, 0.01, v => Math.round(v * 100) + '%');
-    patOpts.appendChild(h(`<div class="small">Follow surface bends it round each part as if rounded like a sleeve; Follow folds ripples it over the folds in the photo. Every part with this colour gets the pattern: for one part only, give it its own colour (🏷 Name it in 🧩 Parts).</div>`));
-    const patView = () => { const P = cur()?.pattern;
-      pat.firstElementChild.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', (P ? P.kind : '') === b.dataset.k));
-      patOpts.classList.toggle('hidden', !P); if (P) { patRows.forEach(r => r.sync());
-        pat.querySelector('.pat2 .sw').style.background = P.hex; pat.querySelector('.pat2 b').textContent = P.name || P.hex; } };
-    pat.firstElementChild.querySelectorAll('.chip').forEach(b => b.onclick = () => { const p = cur(); if (!p) return;
-      const k = b.dataset.k, D = PATTERNS[k];
-      if (!k) { delete p.pattern; slot = 'base'; }
-      else if (!p.pattern) { const [hh, ss, ll] = hexToHsl(p.hex); // the second colour starts as the opposite colour
-        p.pattern = { kind: k, hex: hslToHex((hh + 180) % 360, Math.max(ss, 40), ll < 50 ? Math.max(ll, 45) : Math.min(ll, 40)), name: '', size: D.size, angle: 0, stretch: D.stretch, ratio: D.ratio, curve: 1, folds: 0.5, sx: 0, sy: 0 };
-        slot = 'pat'; }
-      else if (p.pattern.kind !== k) Object.assign(p.pattern, { kind: k, size: D.size, stretch: D.stretch, ratio: D.ratio }); // (keeps its colour and the rest)
-      sync(); requestPaint(); saveSoon(); });
-
-    const view = () => {
-      const p = cur();
-      if (!p || (slot === 'pat' && !p.pattern)) slot = 'base';
-      const c = colourOf(slot), label = SLOTS.find(x => x[0] === slot)[1];
-      $('pe-sw').style.background = c ? c.hex : 'repeating-conic-gradient(#555 0 25%,#333 0 50%) 0/10px 10px';
-      $('pe-name').textContent = !c ? 'Unpainted' : slot === 'base' ? (c.name || 'Custom colour') : `${label}: ${c.auto ? 'auto' : (c.name || 'custom colour')}`;
-      $('pe-hex').textContent = !c ? 'shows the bare photo' : c.auto ? 'worked out from the base colour' : c.hex;
-      $('pe-color').value = c ? c.hex : '#888888';
-      $('pe-auto').classList.toggle('hidden', !(c && c.custom));
-      slots.querySelectorAll('.slot').forEach(b => {
-        const k = b.dataset.slot, cc = colourOf(k);
-        b.classList.toggle('on', k === slot); b.disabled = !p && k !== 'base';
-        if (k === 'pat') b.classList.toggle('hidden', !(p && p.pattern));
-        b.querySelector('.sw').style.background = cc ? cc.hex : 'repeating-conic-gradient(#555 0 25%,#333 0 50%) 0/8px 8px';
-        b.querySelector('small').textContent = !cc ? '' : cc.auto ? 'auto' : (cc.name || cc.hex);
-      });
-      sl.forEach(s => s.sync()); patView();
-      pat.firstElementChild.querySelectorAll('.chip').forEach(b => b.disabled = !p);
-      metal.querySelector('input').checked = !!(p && p.metal);
-      autoAll.classList.toggle('hidden', !(p && (p.shadeHex || p.washHex || p.hiHex)));
-      body.querySelectorAll('.swatch:not(.mix)').forEach(s => s.classList.toggle('on', !!c && !c.auto && s.dataset.hex === c.hex && s.title === c.name));
-      if (!mixing && !mix.classList.contains('hidden')) mixFrom();
-    };
-    S.edView = view;
-    const sync = () => { view(); renderPalette(); };
-    const setPaint = (pp) => {
-      const old = cur();
-      if (slot === 'pat' && old && old.pattern) { old.pattern.hex = pp.hex; old.pattern.name = pp.name || ''; }
-      else if (slot !== 'base' && old) { old[slot + 'Hex'] = pp.hex; old[slot + 'Name'] = pp.name || ''; }
-      else m.paint[role] = old ? { ...old, name: pp.name, hex: pp.hex, metal: !!pp.metal } : specFromPaint(pp);
-      sync(); requestPaint(); saveSoon();
-    };
-    top.querySelector('#pe-color').oninput = (e) => setPaint({ name: '', hex: e.target.value, metal: cur()?.metal });
-    top.querySelector('#pe-photo').onclick = () => { const pp = photoPaint(role);
-      if (!pp) { status(colourPhoto() ? 'Nothing to measure: name parts after this colour, or paint with it first.' : 'The photo looks grey, so there is no colour to take from it.', 3000); return; }
-      slot = 'base'; setPaint(pp); status(`Colour from the photo: ${pp.hex}`, 2000); };
-    top.querySelector('#pe-auto').onclick = () => { const p = cur(); if (p && slot !== 'base') { delete p[slot + 'Hex']; delete p[slot + 'Name']; sync(); requestPaint(); saveSoon(); } };
-
-    // all the paints in one strip, two rows high, scrolling sideways (by range: starter paints, then my paints)
-    const ranges = {};
-    S.paints.forEach(p => (ranges[p.range || 'My paints'] ||= []).push(p));
-    const grid = h(`<div class="swatches strip"></div>`);
-    for (const list of Object.values(ranges)) list.forEach(p => {
-      const b = h(`<button class="swatch" title="${esc(p.name)}" data-hex="${p.hex}" style="background:${p.hex}${p.metal ? ';background-image:linear-gradient(135deg,rgba(255,255,255,.45),transparent 45%,rgba(0,0,0,.3))' : ''}"><span>${esc(p.name)}</span></button>`);
-      b.onclick = () => setPaint(p);
-      grid.appendChild(b);
-    });
-    // 🎛 Mix: any colour, with Colour (hue), Strength and Light sliders; the picture follows as you drag (v3.0)
-    const mixBtn = h(`<button class="swatch mix" title="Mix any colour"><span>Mix…</span></button>`);
-    grid.prepend(mixBtn);
-    const mix = h(`<div class="mixer${S.mixOpen ? '' : ' hidden'}">
-      <div class="slider"><span>Colour</span><input type="range" min="0" max="359" step="1" data-k="0"><output></output></div>
-      <div class="slider"><span>Strength</span><input type="range" min="0" max="100" step="1" data-k="1"><output></output></div>
-      <div class="slider"><span>Light</span><input type="range" min="0" max="100" step="1" data-k="2"><output></output></div>
-      <div class="row"><span class="sw mixsw"></span><input class="grow mixhex" maxlength="7" placeholder="#rrggbb" spellcheck="false" autocomplete="off">
-        <button class="mixdone">✓ Done</button></div></div>`);
-    const mixIn = [...mix.querySelectorAll('input[type=range]')], mixHex = mix.querySelector('.mixhex');
-    let hsl = [0, 0, 50], mixing = false;
-    const mixShow = () => {
-      const [hh, ss, ll] = hsl;
-      mixIn.forEach((inp, k) => { inp.value = Math.round(hsl[k]); inp.nextElementSibling.textContent = Math.round(hsl[k]) + (k ? '%' : '°'); });
-      mixIn[0].style.background = 'linear-gradient(90deg,' + [0, 60, 120, 180, 240, 300, 360].map(x => `hsl(${x},${Math.max(ss, 35)}%,${Math.min(Math.max(ll, 30), 70)}%)`).join(',') + ')';
-      mixIn[1].style.background = `linear-gradient(90deg,hsl(${hh},0%,${ll}%),hsl(${hh},100%,${ll}%))`;
-      mixIn[2].style.background = `linear-gradient(90deg,#000,hsl(${hh},${ss}%,50%),#fff)`;
-      const hx = hslToHex(hh, ss, ll); mix.querySelector('.mixsw').style.background = hx;
-      if (document.activeElement !== mixHex) mixHex.value = hx;
-    };
-    const mixFrom = () => { const c = colourOf(slot); hsl = hexToHsl(c ? c.hex : '#808080'); mixShow(); };
-    mixIn.forEach((inp, k) => inp.oninput = () => { hsl[k] = +inp.value; mixShow(); mixing = true; setPaint({ name: '', hex: hslToHex(...hsl), metal: cur()?.metal }); mixing = false; });
-    mixHex.oninput = () => { const v = mixHex.value.trim(), m6 = /^#?([0-9a-f]{6})$/i.exec(v); if (!m6) return;
-      hsl = hexToHsl('#' + m6[1]); mixing = true; setPaint({ name: '', hex: '#' + m6[1].toLowerCase(), metal: cur()?.metal }); mixing = false; mixShow(); };
-    mixBtn.onclick = () => { S.mixOpen = mix.classList.contains('hidden'); mix.classList.toggle('hidden', !S.mixOpen); mixBtn.classList.toggle('on', S.mixOpen); if (S.mixOpen) mixFrom(); };
-    mix.querySelector('.mixdone').onclick = () => { S.mixOpen = false; mix.classList.add('hidden'); mixBtn.classList.remove('on'); };
-    mixBtn.classList.toggle('on', !!S.mixOpen);
-    pane.colour.appendChild(mix);
-    pane.colour.appendChild(grid);
-    pane.colour.appendChild(top);
-    pane.pattern.appendChild(pat);
-    const acts = h(`<div class="peacts">
-      <button id="pe-save">💾 Save to my paints</button><button id="pe-none">○ Make unpainted</button>
-      <button id="pe-ren">✎ Rename colour</button><button id="pe-del" class="danger">🗑 Delete colour</button></div>`);
-    pane.more.appendChild(acts);
-    const outl = h(`<label class="chk" title="Draw a line where colours meet"><input type="checkbox"> Outlines where colours meet</label>`);
-    outl.querySelector('input').checked = !!S.outlines;
-    outl.querySelector('input').onchange = (e) => { $('outlines').checked = e.target.checked; $('outlines').dispatchEvent(new Event('change')); };
-    pane.more.appendChild(outl);
-    const sch = h(`<div class="row"><span class="grow small">${m.schemeName ? 'Scheme: <b>' + esc(m.schemeName) + '</b>' : 'Save all the colours as a scheme to reuse them'}</span><button>Schemes…</button></div>`);
-    sch.querySelector('button').onclick = openSchemes; pane.more.appendChild(sch);
-    showTab(S.peTab || 'colour');
-    $('pe-save').onclick = async () => {
-      const p = cur(); if (!p) return;
-      const name = (prompt('Paint name:', p.name || '') || '').trim(); if (!name) return;
-      const np = { id: DB.uid(), name, hex: p.hex, metal: !!p.metal, range: 'My paints' };
-      await DB.put('paints', np); S.paints.push(np); p.name = name; openPaintEditor(role);
-    };
-    $('pe-none').onclick = () => { delete m.paint[role]; sync(); requestPaint(); saveSoon(); };
-    $('pe-ren').onclick = () => {
-      const n = (prompt('Rename colour:', role) || '').trim();
-      if (!n || n === role || m.roles.includes(n)) return;
-      m.roles[m.roles.indexOf(role)] = n;
-      if (m.paint[role]) { m.paint[n] = m.paint[role]; delete m.paint[role]; }
-      partsChanged(); openPaintEditor(n);
-    };
-    $('pe-del').onclick = () => {
-      const k = m.roles.indexOf(role) + 1, used = m.labels.includes(k);
-      if (used && !confirm(`Delete "${role}"? Where it's painted goes back to unpainted.`)) return;
-      finishLast(); pushUndo();
-      m.roles = m.roles.filter(r => r !== role); delete m.paint[role];
-      const L = m.labels;
-      for (let i = 0; i < L.length; i++) { const v = L[i]; if (v === k) L[i] = 0; else if (v > k) L[i] = v - 1; }
-      S.taps = [];
-      partsChanged();
-    };
-    sync();
-  }
+  const body = $('pe'); body.innerHTML = '';
+  const cur = () => m.paint[role];
+  const TABS = [['colour', '🎨 Colour'], ['colour2', '🎨 Colour 2'], ['pattern', '◆ Pattern'], ['more', '⋯ More']];
+  const tabs = h(`<div class="petabs">${TABS.map(([k, l]) => `<button data-t="${k}">${l}</button>`).join('')}</div>`);
+  const pane = {}; for (const [k] of TABS) pane[k] = h(`<div class="pepane" data-t="${k}"></div>`);
+  const showTab = (t) => { if (t === 'colour2' && !cur()?.pattern) t = 'colour'; S.peTab = t;
+    tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+    for (const k in pane) pane[k].classList.toggle('hidden', k !== t); };
+  tabs.querySelectorAll('button').forEach(b => b.onclick = () => showTab(b.dataset.t));
+  body.appendChild(tabs); for (const k in pane) body.appendChild(pane[k]);
+  const sync = () => { view(); renderPalette(); };
+  const changed = () => { renderPalette(); requestPaint(); saveSoon(); };
+  // 🎨 Colour: the paint itself
+  const main = colourPane({ ids: true, get: cur, changed, defs: () => specFromPaint({}),
+    base: (pp) => { const old = cur(); m.paint[role] = old ? { ...old, name: pp.name, hex: pp.hex, metal: !!pp.metal } : specFromPaint(pp); },
+    photo: () => { const pp = photoPaint(role);
+      if (!pp) status(colourPhoto() ? 'Nothing to measure: name parts after this colour, or paint with it first.' : 'The photo looks grey, so there is no colour to take from it.', 3000);
+      return pp; } });
+  pane.colour.appendChild(main);
+  // 🎨 Colour 2: the pattern's second colour, with its own shade / wash / highlight and finish (where it has none of
+  // its own, the finish is the main colour's)
+  const col2 = colourPane({ get: () => cur()?.pattern || null, changed: () => { patView(); changed(); },
+    defs: () => cur() || specFromPaint({}),
+    base: (pp) => { const P = cur()?.pattern; if (P) { P.hex = pp.hex; P.name = pp.name || ''; P.metal = !!pp.metal; } } });
+  pane.colour2.appendChild(col2);
+  // ◆ Pattern (v3.3/3.4): the kind, with its size, angle, stretch or width, opacity, shift, and how it bends round the part
+  const pat = h(`<div class="patsec">
+    <div class="chips scrollx"><button class="chip" data-k="">None</button>${Object.entries(PATTERNS).map(([k, v]) => `<button class="chip" data-k="${k}">${v.label}</button>`).join('')}</div>
+    <div class="patopts sl2"><div class="row pat2"><span class="sw"></span><span class="grow small">Colour 2: <b></b></span><button class="pat2-change">Change…</button></div></div></div>`);
+  const patOpts = pat.querySelector('.patopts'), patRows = [], kinds = pat.firstElementChild;
+  pat.querySelector('.pat2-change').onclick = () => showTab('colour2');
+  pat.querySelector('.pat2').after(shapeRow());
+  const mkP = (key, label, min, max, step, fmt, only) => {
+    const row = h(`<div class="slider"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}"><output></output></div>`);
+    const inp = row.querySelector('input'), out = row.querySelector('output');
+    row.sync = () => { const P = cur()?.pattern; if (!P) return;
+      row.classList.toggle('hidden', !!only && !only.includes(P.kind));
+      let v = P[key] ?? (key === 'ratio' ? PATTERNS[P.kind].ratio : key === 'opacity' ? 1 : key === 'folds' ? 0.5 : 0);
+      if (key === 'angle') v = P.angle = ((Math.round(v) % 360) + 360) % 360; // (−90…90 before v3.6)
+      inp.value = v; out.textContent = fmt(v); };
+    inp.oninput = () => { const P = cur()?.pattern; if (!P) return; P[key] = +inp.value; out.textContent = fmt(P[key]); requestPaint(); saveSoon(); };
+    patOpts.appendChild(row); patRows.push(row);
+  };
+  mkP('size', 'Size', 0.008, 0.12, 0.001, v => Math.round(v * 1000) / 10 + '%');
+  mkP('angle', 'Angle', 0, 359, 1, v => Math.round(v) + '°');
+  mkP('stretch', 'Stretch', 1, 3, 0.05, v => '×' + (+v).toFixed(1), ['diamond', 'checks', 'scales']);
+  mkP('ratio', 'Width', 0.05, 0.95, 0.01, v => Math.round(v * 100) + '%', ['stripes', 'scales']);
+  mkP('opacity', 'Opacity', 0.05, 1, 0.05, v => Math.round(v * 100) + '%');
+  mkP('curve', 'Follow surface', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
+  mkP('folds', 'Follow folds', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
+  mkP('sx', 'Shift ↔', 0, 1, 0.01, v => Math.round(v * 100) + '%');
+  mkP('sy', 'Shift ↕', 0, 1, 0.01, v => Math.round(v * 100) + '%');
+  patOpts.appendChild(h(`<div class="small">Follow surface bends it round each part as if rounded like a sleeve; Follow folds ripples it over the folds in the photo. Every part with this colour gets the pattern: for one part only, give it its own colour (🏷 Name it in 🧩 Parts).</div>`));
+  const patView = () => { const p = cur(), P = p?.pattern;
+    kinds.querySelectorAll('.chip').forEach(b => { b.classList.toggle('on', (P ? P.kind : '') === b.dataset.k); b.disabled = !p; });
+    patOpts.classList.toggle('hidden', !P);
+    if (P) { patRows.forEach(r => r.sync()); pat.querySelector('.pat2 .sw').style.background = P.hex; pat.querySelector('.pat2 b').textContent = P.name || P.hex; } };
+  kinds.querySelectorAll('.chip').forEach(b => b.onclick = () => { const p = cur(); if (!p) return;
+    const k = b.dataset.k, D = PATTERNS[k];
+    if (!k) delete p.pattern;
+    else if (!p.pattern) { const [hh, ss, ll] = hexToHsl(p.hex); // Colour 2 starts as the opposite colour
+      p.pattern = { kind: k, hex: hslToHex((hh + 180) % 360, Math.max(ss, 40), ll < 50 ? Math.max(ll, 45) : Math.min(ll, 40)), name: '', size: D.size, angle: 0, stretch: D.stretch, ratio: D.ratio, curve: 1, folds: 0.5, sx: 0, sy: 0 };
+      status('Pattern added: choose its colour in 🎨 Colour 2', 2500); }
+    else if (p.pattern.kind !== k) Object.assign(p.pattern, { kind: k, size: D.size, stretch: D.stretch, ratio: D.ratio }); // (keeps its colour and the rest)
+    sync(); requestPaint(); saveSoon(); });
+  pane.pattern.appendChild(pat);
+  // ⋯ More
+  const acts = h(`<div class="peacts">
+    <button id="pe-save">💾 Save to my paints</button><button id="pe-none">○ Make unpainted</button>
+    <button id="pe-ren">✎ Rename colour</button><button id="pe-del" class="danger">🗑 Delete colour</button></div>`);
+  pane.more.appendChild(acts);
+  const outl = h(`<label class="chk" title="Draw a line where colours meet"><input type="checkbox"> Outlines where colours meet</label>`);
+  outl.querySelector('input').checked = !!S.outlines;
+  outl.querySelector('input').onchange = (e) => { $('outlines').checked = e.target.checked; $('outlines').dispatchEvent(new Event('change')); };
+  pane.more.appendChild(outl);
+  const sch = h(`<div class="row"><span class="grow small">${m.schemeName ? 'Scheme: <b>' + esc(m.schemeName) + '</b>' : 'Save all the colours as a scheme to reuse them'}</span><button>Schemes…</button></div>`);
+  sch.querySelector('button').onclick = openSchemes; pane.more.appendChild(sch);
+  acts.querySelector('#pe-save').onclick = async () => {
+    const p = cur(); if (!p) return;
+    const name = (prompt('Paint name:', p.name || '') || '').trim(); if (!name) return;
+    const np = { id: DB.uid(), name, hex: p.hex, metal: !!p.metal, range: 'My paints' };
+    await DB.put('paints', np); S.paints.push(np); p.name = name; openPaintEditor(role);
+  };
+  acts.querySelector('#pe-none').onclick = () => { delete m.paint[role]; sync(); requestPaint(); saveSoon(); };
+  acts.querySelector('#pe-ren').onclick = () => {
+    const n = (prompt('Rename colour:', role) || '').trim();
+    if (!n || n === role || m.roles.includes(n)) return;
+    m.roles[m.roles.indexOf(role)] = n;
+    if (m.paint[role]) { m.paint[n] = m.paint[role]; delete m.paint[role]; }
+    partsChanged(); openPaintEditor(n);
+  };
+  acts.querySelector('#pe-del').onclick = () => {
+    const k = m.roles.indexOf(role) + 1, used = m.labels.includes(k);
+    if (used && !confirm(`Delete "${role}"? Where it's painted goes back to unpainted.`)) return;
+    finishLast(); pushUndo();
+    m.roles = m.roles.filter(r => r !== role); delete m.paint[role];
+    const L = m.labels;
+    for (let i = 0; i < L.length; i++) { const v = L[i]; if (v === k) L[i] = 0; else if (v > k) L[i] = v - 1; }
+    S.taps = [];
+    partsChanged();
+  };
+  const view = () => {
+    const P = cur()?.pattern;
+    tabs.querySelector('[data-t="colour2"]').classList.toggle('hidden', !P);
+    if (S.peTab === 'colour2' && !P) showTab('colour');
+    main.view(); col2.view(); patView();
+  };
+  S.edView = view;
+  showTab(S.peTab === 'finish' ? 'colour' : S.peTab || 'colour');
+  sync();
 }
 
 // ---------- schemes ----------
@@ -2148,9 +2169,9 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
   add('About, licence & credits', openAbout);
   add('How to use', () => openSheet('How to use', (b) => b.appendChild(h(`<div class="small" style="font-size:14px;color:var(--text)">
     <p><b>1. Import</b> a photo. Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
-    <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Its paint is underneath, in four tabs: <b>🎨 Colour</b> (the paint, or Mix… for any colour; its shade, wash and highlight colours start on auto, worked out from the base: tap Shade, Wash or Highlight to choose your own), <b>✨ Finish</b> (shading, wash, edge highlight, metallic), <b>◆ Pattern</b> (diamonds, checks, stripes or scales in a second colour) and <b>⋯ More</b> (save to my paints, rename, delete, outlines, schemes).</p>
+    <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Its paint is underneath, in tabs: <b>🎨 Colour</b> (the paint, or Mix… for any colour; its shade, wash and highlight colours start on auto, worked out from the base: tap Shade, Wash or Highlight to choose your own; then the finish: shading, wash, edge highlight, metallic), <b>🎨 Colour 2</b> (a pattern's second colour, with the same options), <b>◆ Pattern</b> (diamonds, checks, stripes or scales in a second colour) and <b>⋯ More</b> (save to my paints, rename, delete, outlines, schemes).</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
-    <p><b>⭐ Transfers</b> puts symbols (heart, skull, flames…) on the model: tap one, then the picture; tap a transfer on the picture to choose it and change its colour, size and angle. ⧉ Copy makes another; with ✥ Move on, tap where it goes or drag anywhere to slide it.</p>
+    <p><b>⭐ Transfers</b> puts symbols (heart, skull, flames…) on the model: tap one, then the picture; tap a transfer on the picture to choose it: 🎨 Colour has the same options as a colour's paint, ✥ Place its size, angle and the rest. ⧉ Copy makes another; with ✥ Move on, tap where it goes or drag anywhere to slide it.</p>
     <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between those modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap (or scribble along) a part, <b>✨ Tidy edges</b> pulls all the outlines onto the edges in the photo, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it (a stroke takes over the part it starts on and areas in no part, never other parts, so you can carve a new part out of an old one), the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
     <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>

@@ -104,12 +104,15 @@ main#main{flex:1;display:flex;flex-direction:column;min-height:0}
 #chips .also{flex-basis:auto;margin:0;align-self:center;width:min-content;line-height:1.2}
 .chip.pal.on::after{content:none}
 #pe{display:flex;flex-direction:column;gap:8px}
+.cpane{display:flex;flex-direction:column;gap:8px}
+.cpane .finish{margin-top:0}
+.cpane .finish .chk{margin-top:2px}
 #pe>*{margin:0}
 .swatches.strip{display:grid;grid-auto-flow:column;grid-template-rows:repeat(2,46px);grid-auto-columns:46px;grid-template-columns:none;overflow-x:auto;padding-bottom:4px}
-#pe .slots{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
-#pe .slot{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:2px 5px;padding:4px 2px;font-size:12px}
-#pe .slot .sw{width:20px;height:20px;border-radius:6px}
-#pe .slot small{flex-basis:100%;text-align:center}
+.cpane .slots{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+.cpane .slot{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:2px 5px;padding:4px 2px;font-size:12px}
+.cpane .slot .sw{width:20px;height:20px;border-radius:6px}
+.cpane .slot small{flex-basis:100%;text-align:center}
 #pe .slider{margin:2px 0}
 /* the colour mixer (v3.0) */
 .swatch.mix{background:conic-gradient(from 90deg,#f33,#ff3,#3f3,#3ff,#33f,#f3f,#f33);}

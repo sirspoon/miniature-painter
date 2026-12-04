@@ -247,6 +247,10 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     ok(pt && pt.kind === 'diamond' && await page.isVisible('.slot[data-slot="pat"]') && s1 !== s0, `◆ Diamonds adds a pattern in a second colour (${pt && pt.hex}) and the picture changes`);
     await page.click('.swatch[title="Black"]');
     ok(await page.evaluate((r) => MP.S.mini.paint[r].pattern.name === 'Black', role), '...the Pattern slot sets the second colour');
+    // v3.4: checks, stripes and scales draw differently (each changes the picture)
+    const sums = [s1];
+    for (const k of ['checks', 'stripes', 'scales']) { await page.click(`#pe .patsec .chip[data-k="${k}"]`); await page.waitForTimeout(400); sums.push(await sum()); }
+    ok(new Set(sums).size === 4 && await page.evaluate((r) => MP.S.mini.paint[r].pattern.kind === 'scales' && MP.S.mini.paint[r].pattern.name === 'Black', role), 'v3.4: ▦ Checks, ▥ Stripes and ⌓ Scales each draw differently (keeping the second colour)');
     await page.click('#pe .patsec .chip[data-k=""]'); await page.waitForTimeout(500);
     ok(!(await page.evaluate((r) => MP.S.mini.paint[r].pattern, role)) && await sum() === s0 && !(await page.isVisible('.slot[data-slot="pat"]')), '...and None takes it off again');
   }
@@ -271,6 +275,18 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     await page.click('#pe-auto'); await settle();
     ok(!(await page.evaluate((r) => MP.S.mini.paint[r].shadeHex, role)) && await px() === a, 'Auto puts the shade back');
     await page.click('.slot[data-slot="base"]');
+  }
+  // v3.4: a transfer: tap a symbol, then the picture; it's drawn there; ↶ takes it away
+  {
+    const sum = () => page.evaluate(() => { const d = MP.S.outCv.getContext('2d').getImageData(0, 0, MP.S.outCv.width, MP.S.outCv.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] * 3 + d[i + 1] * 5 + d[i + 2] * 7; return s; });
+    await page.waitForTimeout(300); const s0 = await sum();
+    await page.click('.tr-shape[data-k="skull"]');
+    const fx = FILLS.length ? FILLS[0] : [0.5, 0.5]; const [tx, ty] = await scr(fx[0], fx[1]);
+    await page.touchscreen.tap(tx, ty); await page.waitForTimeout(600);
+    const tr = await page.evaluate(() => MP.S.mini.transfers);
+    ok(tr && tr.length === 1 && tr[0].shape === 'skull' && Math.abs(tr[0].x - fx[0]) < 0.02 && await sum() !== s0 && await page.isVisible('.tr-del'), `a transfer is placed where the picture is tapped and drawn (${tr && tr[0] && tr[0].x.toFixed(2)},${tr && tr[0] && tr[0].y.toFixed(2)})`);
+    await page.click('#btn-undo'); await page.waitForTimeout(500);
+    ok(await page.evaluate(() => !(MP.S.mini.transfers || []).length) && await sum() === s0, '...and ↶ takes it away');
   }
   // choosing another colour shows its paint in the editor
   {

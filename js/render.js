@@ -178,7 +178,10 @@ export function edgeBand(orig, labels, isPainted, w, h, D) {
 // in the photo. A pattern drawn at (x, y) + outward × R·(asin − sin) therefore bunches up towards the edges, as it would
 // on a sleeve or a leg. Returns that offset per pixel (dx, dy). The areas are the parts where there are parts (a
 // leg and the base it stands on are separate shapes even in one colour), otherwise the colours' areas.
-export function surfaceWarp(labels, parts, w, h) {
+// Folds (v3.4): the photo's light and dark as well. Within each area, lighter than its average usually means raised
+// (a fold catching the light) and darker means sunk, so the pattern is also shifted by that difference (fx, fy), as a
+// pattern is "displaced" onto a photo of cloth: it ripples across the folds. Scaled by the area's own contrast.
+export function surfaceWarp(labels, parts, w, h, L) {
   const n = labels.length, INF = 1e9, S2 = Math.SQRT2;
   const chamfer = (Dm, same) => { // two-pass distance (within each colour's area)
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (Dm[i] === 0) continue; let d = Dm[i];
@@ -221,7 +224,16 @@ export function surfaceWarp(labels, parts, w, h) {
   for (let i = 0; i < n; i++) mask[i] = labels[i] ? 1 : 0;
   const bm = boxBlur(mask, w, h, r), bx = boxBlur(dx, w, h, r), by = boxBlur(dy, w, h, r);
   for (let i = 0; i < n; i++) { const k = bm[i] > 0.01 ? 1 / bm[i] : 0; bx[i] *= k; by[i] *= k; }
-  return { dx: bx, dy: by };
+  const fx = new Float32Array(n), fy = new Float32Array(n);
+  if (L) {
+    const Lb = boxBlur(L, w, h, Math.max(2, Math.round(Math.max(w, h) / 160)));
+    const sum = new Map(); // per area: count, sum, sum of squares
+    for (let i = 0; i < n; i++) { const a = labels[i]; if (!a) continue; let t = sum.get(a); if (!t) sum.set(a, t = [0, 0, 0]); t[0]++; t[1] += Lb[i]; t[2] += Lb[i] * Lb[i]; }
+    const A = Math.max(w, h) / 250;
+    for (let i = 0; i < n; i++) { const a = labels[i]; if (!a) continue; const t = sum.get(a), mu = t[1] / t[0], sd = Math.sqrt(Math.max(1, t[2] / t[0] - mu * mu));
+      const f = Math.max(-2.5, Math.min(2.5, (Lb[i] - mu) / sd)) * A; fx[i] = f * 0.6; fy[i] = f * 0.8; }
+  }
+  return { dx: bx, dy: by, fx, fy, reg: labels };
 }
 
 // A pixel's colour for a paint that may have a pattern: the diamond lattice is worked out at the pixel's position
@@ -231,14 +243,61 @@ function shadeAt(out, p, pt, ref, l0, d, i, wi, w, warp) {
   const P = pt.pat;
   if (!P) { paintPx(out, p, pt, ref, l0, d); return; }
   let X = i % w, Y = (i - X) / w;
-  if (warp && P.curve) { X += warp.dx[wi] * P.curve; Y += warp.dy[wi] * P.curve; }
+  if (warp) { X += warp.dx[wi] * P.curve + warp.fx[wi] * P.folds; Y += warp.dy[wi] * P.curve + warp.fy[wi] * P.folds; }
   const u = (X * P.c + Y * P.s) / P.size + P.ox, v = (-X * P.s + Y * P.c) / (P.size * P.asp) + P.oy;
-  const a = u + v, b = u - v, fa = Math.floor(a), fb = Math.floor(b), ea = a - fa, eb = b - fb;
-  const par = (fa + fb) & 1, e = Math.min(ea, 1 - ea, eb, 1 - eb) / P.g; // pixels to the nearest diamond edge
+  // which colour (0 = the paint, 1 = the second colour) and how many pixels to the nearest edge between them
+  let par, e;
+  if (P.kind === 'diamond') { // a checkerboard turned 45°
+    const a = u + v, b = u - v, fa = Math.floor(a), fb = Math.floor(b), ea = a - fa, eb = b - fb;
+    par = (fa + fb) & 1; e = Math.min(ea, 1 - ea, eb, 1 - eb) / P.g;
+  } else if (P.kind === 'checks') {
+    const fu = Math.floor(u), fv = Math.floor(v), eu = u - fu, ev = v - fv;
+    par = (fu + fv) & 1; e = Math.min(Math.min(eu, 1 - eu) * P.size, Math.min(ev, 1 - ev) * P.size * P.asp);
+  } else if (P.kind === 'stripes') { // the second colour takes `ratio` of each stripe pair
+    const eu = u - Math.floor(u);
+    par = eu < P.ratio ? 1 : 0; e = Math.min(eu, Math.abs(eu - P.ratio), 1 - eu) * P.size;
+  } else { // scales: rows of circles, each row half a circle lower and half a step along, the lower rows on top;
+    // the second colour is a rim round each scale's lower edge (`ratio` = its width)
+    const rv = v * 2, r0 = Math.floor(rv); let best = null;
+    for (let r = r0 + 1; r >= r0 - 1; r--) {
+      const cx = Math.floor(u - (r & 1) * 0.5) + 0.5 + (r & 1) * 0.5, cy = r * 0.5, dd = Math.hypot(u - cx, (v - cy));
+      if (dd < 0.5 && v >= cy - 0.5) { best = 0.5 - dd; break; }
+    }
+    if (best === null) best = 0;
+    const rim = P.ratio * 0.5;
+    par = best < rim ? 1 : 0; e = Math.abs(best - rim) * P.size;
+  }
   const A = par ? P.pt2 : pt, B = par ? pt : P.pt2, t = Math.min(1, 0.5 + e);
   if (t >= 1) { paintPx(out, p, A, ref, l0, d); return; }
   paintPx(T1, 0, A, ref, l0, d); paintPx(T2, 0, B, ref, l0, d);
   out[p] = T1[0] * t + T2[0] * (1 - t); out[p + 1] = T1[1] * t + T2[1] * (1 - t); out[p + 2] = T1[2] * t + T2[2] * (1 - t);
+}
+
+// Transfers (v3.4): single symbols on a part. Each: { mask (alpha, S×S), cx, cy (pixels), size (pixels), c, s, curve,
+// folds, wcIdx (the centre pixel), region (the area it sits on: only those pixels get it), paint, ref }. A pixel's place on the
+// symbol is its position shifted by the same surface warp as patterns (relative to the symbol's centre), so the
+// symbol bends round the part; it's shaded with the photo like paint.
+function drawTransfers(dst, prep, transfers, warp, w, h) {
+  const { L: L0, D } = prep;
+  for (const t of transfers) {
+    const m = t.mask, S = t.S, wc = t.wcIdx;
+    const w0x = warp.dx[wc] * t.curve + warp.fx[wc] * t.folds, w0y = warp.dy[wc] * t.curve + warp.fy[wc] * t.folds;
+    const R = t.size * (0.75 + 0.5 * t.curve) + 6 + Math.max(w, h) / 100 * t.folds;
+    const x0 = Math.max(0, Math.floor(t.cx - R)), x1 = Math.min(w - 1, Math.ceil(t.cx + R)), y0 = Math.max(0, Math.floor(t.cy - R)), y1 = Math.min(h - 1, Math.ceil(t.cy + R));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * w + x; if (warp.reg[i] !== t.region) continue;
+      let X = x - t.cx, Y = y - t.cy;
+      X += warp.dx[i] * t.curve + warp.fx[i] * t.folds - w0x; Y += warp.dy[i] * t.curve + warp.fy[i] * t.folds - w0y;
+      const u = (X * t.c + Y * t.s) / t.size + 0.5, v = (-X * t.s + Y * t.c) / t.size + 0.5; // 0..1 across the symbol
+      if (u < 0 || v < 0 || u >= 1 || v >= 1) continue;
+      const fx = u * S - 0.5, fy = v * S - 0.5, ix = Math.max(0, Math.min(S - 2, Math.floor(fx))), iy = Math.max(0, Math.min(S - 2, Math.floor(fy))), ax = fx - ix, ay = fy - iy, k = iy * S + ix;
+      const al = (m[k] * (1 - ax) + m[k + 1] * ax) * (1 - ay) + (m[k + S] * (1 - ax) + m[k + S + 1] * ax) * ay;
+      if (al < 0.01) continue;
+      paintPx(T1, 0, t.paint, t.ref, Math.min(L0[i], t.ref + 10), D[i]);
+      const p = i * 4;
+      dst[p] += (T1[0] - dst[p]) * al; dst[p + 1] += (T1[1] - dst[p + 1]) * al; dst[p + 2] += (T1[2] - dst[p + 2]) * al;
+    }
+  }
 }
 
 // One painted pixel's colour (photo lightness l0, local detail d) into out[p..p+2]
@@ -273,7 +332,7 @@ function paintPx(out, p, pt, ref, l0, d) {
   labTo(out, p, L, A * cf, B * cf);
 }
 
-export function render(out, orig, prep, labels, areaRole, paints, refs, band, warp) {
+export function render(out, orig, prep, labels, areaRole, paints, refs, band, warp, transfers) {
   const { L: L0, D, w } = prep;
   const src = orig.data, dst = out.data, n = labels.length, h = n / w;
   const paintOf = (a) => { const r = a ? areaRole[a] : -1; return r >= 0 ? paints[r] : null; };
@@ -314,9 +373,8 @@ export function render(out, orig, prep, labels, areaRole, paints, refs, band, wa
     }
     dst[p] = acc[0] / tw; dst[p + 1] = acc[1] / tw; dst[p + 2] = acc[2] / tw;
   }
-  if (!band) return;
-  const { idx, from, inner, alpha, bg } = band;
-  for (let k = 0; k < band.n; k++) {
+  const { idx, from, inner, alpha, bg } = band || {};
+  if (band) for (let k = 0; k < band.n; k++) {
     const al = alpha[k]; if (al <= 0.02) continue;
     const s = from[k], r = areaRole[labels[s]]; if (r < 0) continue;
     const pt = paints[r]; if (!pt) continue;
@@ -326,4 +384,5 @@ export function render(out, orig, prep, labels, areaRole, paints, refs, band, wa
     if (al >= 0.98) { dst[p] = tmp[0]; dst[p + 1] = tmp[1]; dst[p + 2] = tmp[2]; continue; }
     dst[p] = tmp[0] * al + bg[k * 3] * (1 - al); dst[p + 1] = tmp[1] * al + bg[k * 3 + 1] * (1 - al); dst[p + 2] = tmp[2] * al + bg[k * 3 + 2] * (1 - al);
   }
+  if (transfers && transfers.length && warp) drawTransfers(dst, prep, transfers, warp, w, h);
 }

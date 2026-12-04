@@ -1,8 +1,9 @@
 import * as DB from './store.js';
+import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '3.3';
+export const VERSION = '3.4';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -792,7 +793,7 @@ function endStroke() {
 // ---------- undo ----------
 function pushUndo() {
   const m = S.mini, labels = m.labels.slice();
-  S.undo.push({ labels, roles: clone(m.roles), paint: clone(m.paint), parts: m.parts ? m.parts.slice() : null, names: clone(m.partNames || {}) });
+  S.undo.push({ labels, roles: clone(m.roles), paint: clone(m.paint), parts: m.parts ? m.parts.slice() : null, names: clone(m.partNames || {}), tr: clone(m.transfers || []) });
   if (S.undo.length > 15) S.undo.shift();
   updateUndo();
   return labels;
@@ -808,6 +809,7 @@ function doUndo() {
   S.mini.labels = u.labels; S.mini.roles = u.roles; S.mini.paint = u.paint;
   if ('parts' in u) { S.mini.parts = u.parts; S.joinSel = 0; }
   if (u.names) S.mini.partNames = u.names;
+  if (u.tr) { S.mini.transfers = u.tr; S.trSel = Math.min(S.trSel ?? -1, u.tr.length - 1); renderTransfers(); }
   S.edRole = null; // the paint editor shows the restored paint
   S.active = Math.min(S.active, S.mini.roles.length - 1);
   partsChanged(); updateUndo();
@@ -855,10 +857,11 @@ function paintNow() {
   const paints = roles.map(r => { const p = m.paint[r]; if (!p) return null;
     const q = { ...p, lab: hexToLab(p.hex), shadeLab: lab(p.shadeHex), washLab: lab(p.washHex), hiLab: lab(p.hiHex) };
     const P = p.pattern;
-    if (P && P.kind === 'diamond') { // the pattern's second colour has the same shading, with auto shade / wash / highlight
+    if (P && PATTERNS[P.kind]) { // the pattern's second colour has the same shading, with auto shade / wash / highlight
       const sz = Math.max(2, P.size * Math.max(W, H)), asp = P.stretch || 1, an = (P.angle || 0) * Math.PI / 180;
       q.pat = { pt2: { ...q, lab: hexToLab(P.hex), shadeLab: null, washLab: null, hiLab: null }, size: sz, asp, c: Math.cos(an), s: Math.sin(an),
-        curve: P.curve ?? 1, ox: P.sx || 0, oy: P.sy || 0, g: Math.hypot(1 / sz, 1 / (sz * asp)) };
+        curve: P.curve ?? 1, folds: P.folds ?? 0.5, ox: P.sx || 0, oy: P.sy || 0, g: Math.hypot(1 / sz, 1 / (sz * asp)),
+        kind: P.kind, ratio: P.ratio ?? PATTERNS[P.kind].ratio ?? 0.5 };
     }
     return q; });
   // which colours are painted (a colour set to Unpainted shows the photo): the edge band depends on it too
@@ -870,8 +873,16 @@ function paintNow() {
     S.band = edgeBand(S.orig, m.labels, isP, w, h, Math.max(3, Math.round(Math.max(w, h) / 280))); S.bandKey = pk;
     S.warp = null;
   }
-  if (!S.warp && paints.some(p => p && p.pat && p.pat.curve)) S.warp = surfaceWarp(m.labels, m.parts && m.parts.length === m.labels.length ? m.parts : null, W, H); // (only once a pattern needs it)
-  render(S.out, S.orig, S.prep, m.labels, areaRole, paints, S.refs, S.stroke || window.MP_NOBAND ? null : S.band, S.warp); // (MP_NOBAND: for comparing in tests)
+  const TR = m.transfers || [];
+  if (!S.warp && (TR.length || paints.some(p => p && p.pat))) // (only once a pattern or transfer needs it)
+    S.warp = surfaceWarp(m.labels, m.parts && m.parts.length === m.labels.length ? m.parts : null, W, H, S.prep.L);
+  // transfers: where on the picture, which area they sit on (they stay inside it), their paint, shaded like the paint under them
+  const trs = S.warp ? TR.map(t => { const sm = symbolMask(t.shape), cx = t.x * W, cy = t.y * H;
+    const ci = Math.max(0, Math.min(H - 1, Math.round(cy))) * W + Math.max(0, Math.min(W - 1, Math.round(cx))), r = areaRole[m.labels[ci]], an = (t.angle || 0) * Math.PI / 180;
+    return { mask: sm.mask, S: sm.S, cx, cy, wcIdx: ci, region: S.warp.reg[ci], size: Math.max(4, t.size * Math.max(W, H)), c: Math.cos(an), s: Math.sin(an),
+      curve: t.curve ?? 1, folds: t.folds ?? 0.5, ref: r >= 0 && S.refs[r] ? S.refs[r] : 60,
+      paint: { lab: hexToLab(t.hex), shade: 1, wash: 0.5, highlight: 0.3, metal: !!t.metal, shadeLab: null, washLab: null, hiLab: null } }; }) : [];
+  render(S.out, S.orig, S.prep, m.labels, areaRole, paints, S.refs, S.stroke || window.MP_NOBAND ? null : S.band, S.warp, trs); // (MP_NOBAND: for comparing in tests)
   S.outCv.getContext('2d').putImageData(S.out, 0, 0);
   draw();
 }
@@ -1421,6 +1432,7 @@ cv.addEventListener('wheel', (e) => { e.preventDefault(); const [x, y] = localXY
 function onTap(ix, iy) {
   const w = S.orig.width, h = S.orig.height, x = (ix + 0.5) / w, y = (iy + 0.5) / h;
   if (S.mode === 'parts') { partTap(ix, iy); return; }
+  if (S.trPlace || S.trMove) { placeTransfer(x, y); return; }
   if (S.byParts) { paintPartAt(ix, iy); return; }
   if (S.tool === 'erase') {
     if (!S.mini.labels[iy * w + ix] && !S.tapQueue.length) { status('Nothing painted there. Drag to rub out, or tap a painted bit.', 2200); return; }
@@ -1573,6 +1585,7 @@ function renderPalette() {
   else if (S.edRole !== r || S.edMini !== m) openPaintEditor(r);
   else S.edView?.(); // (its paint may have changed elsewhere, e.g. a part's name took the photo's colour)
   $('btn-byname').classList.toggle('hidden', !namesToPaint(m));
+  if (S.trMini !== m || !$('tr').children.length) renderTransfers();
   updateByParts();
   $('scheme-name').textContent = m.schemeName ? `Scheme: ${m.schemeName}` : '';
 }
@@ -1600,6 +1613,73 @@ function h(html) { const t = document.createElement('template'); t.innerHTML = h
 
 // a picture that hasn't been moved or zoomed is fitted again once the panel has its new height
 const refitSoon = () => requestAnimationFrame(() => { if (S.orig && S.view.fit) fitView(); });
+// ---------- transfers (v3.4) ----------
+// Single symbols on the model (mini.transfers: {shape, x, y (fractions of the photo), size (fraction of its long side),
+// angle, curve, folds, hex, metal}). Tap a symbol, then the picture: it's placed there, inside the part under it, and
+// bends with that part like a pattern. The chosen one (S.trSel) can be recoloured, resized, turned, moved or removed.
+function renderTransfers() {
+  const box = $('tr'), m = S.mini; if (!box) return; box.innerHTML = ''; S.trMini = m; if (!m) return;
+  const T = m.transfers || [];
+  if (S.trSel >= T.length) S.trSel = -1;
+  box.appendChild(h(`<div class="row"><b class="grow">Transfers</b><span class="small">${S.trPlace ? 'Now tap the picture where it goes' : S.trMove ? 'Tap the picture where it should go' : 'Tap a symbol, then the picture'}</span></div>`));
+  const shapes = h('<div class="chips scrollx"></div>');
+  for (const [k, v] of Object.entries(SYMBOLS)) {
+    const b = h(`<button class="chip tr-shape${S.trPlace === k ? ' on' : ''}" data-k="${k}" title="${v.name}"><img src="${symbolThumb(k)}" alt="" width="22" height="22">${v.name}</button>`);
+    b.onclick = () => { S.trPlace = S.trPlace === k ? null : k; S.trMove = false; renderTransfers(); if (S.trPlace) status(`Tap the picture where the ${v.name.toLowerCase()} goes`, 2500); };
+    shapes.appendChild(b);
+  }
+  box.appendChild(shapes);
+  if (!T.length) return;
+  const list = h('<div class="chips scrollx tr-list"></div>'); // the placed ones: tap one to change it
+  T.forEach((t, i) => {
+    const b = h(`<button class="chip${i === S.trSel ? ' on' : ''}"><span class="sw" style="background:${t.hex}"></span><img src="${symbolThumb(t.shape)}" width="18" height="18" alt="">${i + 1}</button>`);
+    b.onclick = () => { S.trSel = i === S.trSel ? -1 : i; S.trMove = false; renderTransfers(); };
+    list.appendChild(b);
+  });
+  box.appendChild(list);
+  const t = T[S.trSel]; if (!t) { box.appendChild(h('<div class="small">Tap a transfer above to change its colour, size or angle.</div>')); return; }
+  const strip = h('<div class="swatches strip one"></div>');
+  const mark = () => strip.querySelectorAll('.swatch').forEach(b => b.classList.toggle('on', b.dataset.hex === t.hex));
+  S.paints.forEach(p => {
+    const b = h(`<button class="swatch" data-hex="${p.hex}" title="${esc(p.name)}" style="background:${p.hex}${p.metal ? ';background-image:linear-gradient(135deg,rgba(255,255,255,.45),transparent 45%,rgba(0,0,0,.3))' : ''}"><span>${esc(p.name)}</span></button>`);
+    b.onclick = () => { t.hex = p.hex; t.metal = !!p.metal; mark(); list.children[S.trSel].querySelector('.sw').style.background = t.hex; requestPaint(); saveSoon(); };
+    strip.appendChild(b);
+  });
+  const any = h(`<label class="chk">Any colour <input type="color" value="${t.hex}"></label>`);
+  any.querySelector('input').oninput = (e) => { t.hex = e.target.value; t.metal = false; mark(); list.children[S.trSel].querySelector('.sw').style.background = t.hex; requestPaint(); saveSoon(); };
+  box.appendChild(strip); box.appendChild(any); mark();
+  const mk = (key, label, min, max, step, fmt) => {
+    const row = h(`<div class="slider"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}" value="${t[key]}"><output>${fmt(t[key])}</output></div>`);
+    const inp = row.querySelector('input'); inp.oninput = () => { t[key] = +inp.value; row.querySelector('output').textContent = fmt(t[key]); requestPaint(); saveSoon(); };
+    box.appendChild(row);
+  };
+  mk('size', 'Size', 0.02, 0.5, 0.005, v => Math.round(v * 100) + '%');
+  mk('angle', 'Angle', -180, 180, 1, v => Math.round(v) + '°');
+  mk('curve', 'Follow surface', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
+  mk('folds', 'Follow folds', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
+  const acts = h(`<div class="row"><button class="tr-move${S.trMove ? ' primary' : ''}">✥ Move</button><span class="grow"></span><button class="danger tr-del">🗑 Remove</button></div>`);
+  acts.querySelector('.tr-move').onclick = () => { S.trMove = !S.trMove; S.trPlace = null; renderTransfers(); if (S.trMove) status('Tap the picture where it should go', 2500); };
+  acts.querySelector('.tr-del').onclick = () => { pushUndo(); T.splice(S.trSel, 1); S.trSel = -1; requestPaint(); saveSoon(); renderTransfers(); };
+  box.appendChild(acts);
+}
+function placeTransfer(x, y) {
+  const m = S.mini; m.transfers ||= [];
+  finishLast(); pushUndo();
+  if (S.trPlace) {
+    m.transfers.push({ shape: S.trPlace, x, y, size: 0.08, angle: 0, curve: 1, folds: 0.5, hex: '#e8e2d0', metal: false });
+    S.trSel = m.transfers.length - 1; S.trPlace = null;
+    status('Placed: change its colour, size and angle under Transfers (✥ Move, then a tap, moves it). ↶ undoes it.', 3500);
+  } else { const t = m.transfers[S.trSel]; if (t) { t.x = x; t.y = y; } S.trMove = false; }
+  requestPaint(); saveSoon(); renderTransfers();
+}
+
+// The patterns (v3.3/3.4) with their starting size (fraction of the photo's long side), stretch and width
+const PATTERNS = {
+  diamond: { label: '◆ Diamonds', size: 0.035, stretch: 1.6, ratio: 0.5 },
+  checks: { label: '▦ Checks', size: 0.03, stretch: 1, ratio: 0.5 },
+  stripes: { label: '▥ Stripes', size: 0.03, stretch: 1, ratio: 0.5 },
+  scales: { label: '⌓ Scales', size: 0.025, stretch: 1, ratio: 0.22 },
+};
 // HSL (degrees, %, %) <-> hex, for the colour mixer
 function hslToHex(hh, ss, ll) {
   ss /= 100; ll /= 100; const a = ss * Math.min(ll, 1 - ll);
@@ -1667,31 +1747,37 @@ function openPaintEditor(role) {
     // Pattern (v3.3): ◆ Diamonds in a second colour (chosen with the Pattern button by Base / Shade / …), with its size,
     // angle, stretch, shift, and how much it bends round the part (Follow surface: from each area's outline).
     const pat = h(`<div class="patsec"><div class="row"><b class="grow">Pattern</b>
-      <div class="chips"><button class="chip" data-k="">None</button><button class="chip" data-k="diamond">◆ Diamonds</button></div></div>
+      <div class="chips scrollx"><button class="chip" data-k="">None</button>${Object.entries(PATTERNS).map(([k, v]) => `<button class="chip" data-k="${k}">${v.label}</button>`).join('')}</div></div>
       <div class="patopts"></div></div>`);
     const patOpts = pat.querySelector('.patopts'), patRows = [];
-    const mkP = (key, label, min, max, step, fmt) => {
+    const mkP = (key, label, min, max, step, fmt, kinds) => {
       const row = h(`<div class="slider"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}"><output></output></div>`);
       const inp = row.querySelector('input'), out = row.querySelector('output');
-      row.sync = () => { const P = cur()?.pattern; if (!P) return; inp.value = P[key]; out.textContent = fmt(P[key]); };
+      row.sync = () => { const P = cur()?.pattern; if (!P) return;
+        row.classList.toggle('hidden', !!kinds && !kinds.includes(P.kind));
+        const v = P[key] ?? (key === 'ratio' ? PATTERNS[P.kind].ratio : key === 'folds' ? 0.5 : 0); inp.value = v; out.textContent = fmt(v); };
       inp.oninput = () => { const P = cur()?.pattern; if (!P) return; P[key] = +inp.value; out.textContent = fmt(P[key]); requestPaint(); saveSoon(); };
       patOpts.appendChild(row); patRows.push(row);
     };
     mkP('size', 'Size', 0.008, 0.12, 0.001, v => Math.round(v * 1000) / 10 + '%');
     mkP('angle', 'Angle', -90, 90, 1, v => Math.round(v) + '°');
-    mkP('stretch', 'Stretch', 1, 3, 0.05, v => '×' + (+v).toFixed(1));
+    mkP('stretch', 'Stretch', 1, 3, 0.05, v => '×' + (+v).toFixed(1), ['diamond', 'checks', 'scales']);
+    mkP('ratio', 'Width', 0.05, 0.95, 0.01, v => Math.round(v * 100) + '%', ['stripes', 'scales']);
     mkP('curve', 'Follow surface', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
+    mkP('folds', 'Follow folds', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
     mkP('sx', 'Shift ↔', 0, 1, 0.01, v => Math.round(v * 100) + '%');
     mkP('sy', 'Shift ↕', 0, 1, 0.01, v => Math.round(v * 100) + '%');
-    patOpts.appendChild(h(`<div class="small">Tap <b>Pattern</b> above to choose the second colour. Follow surface bends the diamonds round each area, worked out from its outline (as if it were rounded like a sleeve). For one part only, give that part its own colour (🏷 Name it in 🧩 Parts).</div>`));
+    patOpts.appendChild(h(`<div class="small">Tap <b>Pattern</b> above to choose the second colour. Follow surface bends the pattern round each part, worked out from its outline (as if rounded like a sleeve); Follow folds ripples it over the light and dark folds in the photo. For one part only, give that part its own colour (🏷 Name it in 🧩 Parts).</div>`));
     const patView = () => { const P = cur()?.pattern;
       pat.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', (P ? P.kind : '') === b.dataset.k));
       patOpts.classList.toggle('hidden', !P); if (P) patRows.forEach(r => r.sync()); };
     pat.querySelectorAll('.chip').forEach(b => b.onclick = () => { const p = cur(); if (!p) return;
-      if (!b.dataset.k) { delete p.pattern; slot = 'base'; }
+      const k = b.dataset.k, D = PATTERNS[k];
+      if (!k) { delete p.pattern; slot = 'base'; }
       else if (!p.pattern) { const [hh, ss, ll] = hexToHsl(p.hex); // the second colour starts as the opposite colour
-        p.pattern = { kind: 'diamond', hex: hslToHex((hh + 180) % 360, Math.max(ss, 40), ll < 50 ? Math.max(ll, 45) : Math.min(ll, 40)), name: '', size: 0.035, angle: 0, stretch: 1.6, curve: 1, sx: 0, sy: 0 };
+        p.pattern = { kind: k, hex: hslToHex((hh + 180) % 360, Math.max(ss, 40), ll < 50 ? Math.max(ll, 45) : Math.min(ll, 40)), name: '', size: D.size, angle: 0, stretch: D.stretch, ratio: D.ratio, curve: 1, folds: 0.5, sx: 0, sy: 0 };
         slot = 'pat'; }
+      else if (p.pattern.kind !== k) Object.assign(p.pattern, { kind: k, size: D.size, stretch: D.stretch, ratio: D.ratio }); // (keeps its colour and the rest)
       sync(); requestPaint(); saveSoon(); });
 
     const view = () => {
@@ -2056,7 +2142,7 @@ async function openMini(id) {
   migrate(m);
   S.mini = m; S.undo = []; $('btn-undo').disabled = true;
   S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; S.prefShift = 0; S.active = 0;
-  S.joinSel = 0; S.selPart = 0; S.edRole = null;
+  S.joinSel = 0; S.selPart = 0; S.edRole = null; S.trSel = -1; S.trPlace = null; S.trMove = false; S.warp = null;
   localStorage.setItem('mp-last', id);
   $('mini-name').textContent = m.name;
   const bmp = await createImageBitmap(m.photo);

@@ -124,3 +124,10 @@ main#main{flex:1;display:flex;flex-direction:column;min-height:0}
 .patsec .chips{flex-wrap:nowrap}
 .patopts{display:flex;flex-direction:column}
 .patsec .chip.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc);font-weight:600}
+.chips.scrollx{flex-wrap:nowrap;overflow-x:auto;flex-direction:row;height:auto}
+.chips.scrollx .chip{flex:none}
+.trsec{border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:6px}
+.trsec .chip img{display:block}
+.trsec .chip.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc);font-weight:600}
+.trsec .slider{margin:2px 0}
+.swatches.strip.one{grid-template-rows:40px;grid-auto-columns:40px}

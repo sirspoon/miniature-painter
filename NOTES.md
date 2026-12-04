@@ -246,9 +246,23 @@
   pattern can kink where two parts of the same colour meet (seen on the grey elf's base). Pattern applies to a whole
   colour: for one part, give it its own colour/name.
 
+- v3.4 (2026-12-04): the owner asked for the warp to use everything it can, checks/stripes/scales, and transfers.
+  - **Follow folds** (patterns and transfers): `surfaceWarp` also returns fx/fy = the photo's blurred lightness minus
+    the area's average, over its spread (±2.5), × long side/250 px, along (0.6, 0.8): the classic displacement-map
+    trick, so patterns ripple over the folds in the photo. Same areas as the outline warp (parts, else colours). The
+    warp is now computed whenever a pattern or transfer exists (it also gives each pixel's area, `warp.reg`).
+  - `PATTERNS` (app.js): diamond, checks, stripes (Width = the second colour's share), scales (rows of circles, lower
+    rows on top; Width = the rim in the second colour). Sliders show per kind. Switching kind keeps the colour.
+  - **Transfers**: `mini.transfers` [{shape, x, y, size, angle, curve, folds, hex, metal}], in undo snapshots (`tr`).
+    js/symbols.js: our own simple SVG paths (heart, lightning, skull, flames, star, crescent) rasterised to masks.
+    Paint mode, under the editor: tap a symbol then the picture (`S.trPlace` → `placeTransfer`); the placed ones are
+    chips; the chosen one (`S.trSel`) has colour swatches/any colour, Size, Angle, Follow surface, Follow folds,
+    ✥ Move (next tap moves it), 🗑 Remove. render.js `drawTransfers`: only on the area under its centre, the symbol
+    looked up at the warped position relative to the warped centre, shaded like paint, blended by its alpha.
+
 ## Ideas / to do (owner's wishes)
-- Patterns, next steps: more kinds (stripes, checks, scales); drag on the picture to move/rotate/scale the pattern;
-  use the photo's shading as well as the outline for the surface (shape from shading); per-part pattern placement.
+- Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
+  pattern placement; more symbols; a transfer across two parts.
 - **AI checks the parts** (level 2 of the v2.1 discussion, not built yet): flag parts that look wrong
   (low SAM agreement, ragged edges) for a quick look.
 - **Suggest names from a named model** (v2.3 discussion): match new parts to an earlier model's named parts by SAM

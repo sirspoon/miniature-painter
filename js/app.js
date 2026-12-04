@@ -4,7 +4,7 @@ import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 
-export const VERSION = '5.5';
+export const VERSION = '5.6';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -2258,14 +2258,7 @@ function openPaintEditor(role) {
     await DB.put('paints', np); S.paints.push(np); p.name = name; openPaintEditor(role);
   };
   acts.querySelector('#pe-none').onclick = () => { delete m.paint[role]; sync(); requestPaint(); saveSoon(); };
-  acts.querySelector('#pe-ren').onclick = () => {
-    const n = (prompt('Rename colour:', role) || '').trim();
-    if (!n || n === role || m.roles.includes(n)) return;
-    m.roles[m.roles.indexOf(role)] = n;
-    if (m.paint[role]) { m.paint[n] = m.paint[role]; delete m.paint[role]; }
-    for (const [id, pn] of Object.entries(m.partNames || {})) if (pn === role) nameAfterColour(+id, n); // (names are colours)
-    partsChanged(); openPaintEditor(n);
-  };
+  acts.querySelector('#pe-ren').onclick = () => renameSheet(projById(m.projectId), role, 'paint');
   acts.querySelector('#pe-del').onclick = () => {
     const k = m.roles.indexOf(role) + 1, used = m.labels.includes(k);
     if (used && !confirm(`Delete "${role}"? Where it's painted goes back to unpainted.`)) return;
@@ -2580,6 +2573,91 @@ function applyProjectTo(m, p) {
     if (src.pattern && mine && mine.kind === src.pattern.kind) for (const key of PLACE_KEYS) if (key in mine) src.pattern[key] = mine[key];
     m.paint[r] = src; }
 }
+// ---------- renaming a name (v5.6) ----------
+// Names are colours, so renaming one (✎ Rename colour in the paint editor, or tapping it on the project screen) renames
+// the colour and the parts named after it. By default on all the project's models and in the project's names and
+// colours, keeping the colour; "Face" → "Skin" tidies the project's words, it doesn't change the models. A new name
+// that's already used joins the two into one colour (the user picks which colour stays).
+const usesName = (m, n) => m.roles.some(r => lc(r) === lc(n)) || Object.values(m.partNames || {}).some(x => lc(x) === lc(n));
+const withPlace = (src, mine) => { src = clone(src); const a = mine?.pattern; // (a pattern's placement stays the model's own)
+  if (src.pattern && a && a.kind === src.pattern.kind) for (const key of PLACE_KEYS) if (key in a) src.pattern[key] = a[key]; return src; };
+// one model: its parts named old and its colour old become nu. keep: 'old' / 'new', whose colour stays when nu is
+// already a colour of the model; pspec: the project's colour for nu (the model takes it), or null
+function renameIn(m, old, nu, keep = 'old', pspec = null) {
+  const N = m.partNames || {}; for (const id of Object.keys(N)) if (lc(N[id]) === lc(old)) N[id] = nu;
+  const io = m.roles.findIndex(r => lc(r) === lc(old));
+  if (io >= 0) { const or = m.roles[io], inn = m.roles.findIndex((r, i) => i !== io && lc(r) === lc(nu)), so = m.paint[or];
+    let sp = so;
+    if (inn >= 0) { // two colours become one: what's painted in old is painted in nu
+      const nr = m.roles[inn], sn = m.paint[nr], L = m.labels, a = io + 1, b = inn + 1;
+      for (let i = 0; i < L.length; i++) { let v = L[i]; if (v === a) v = b; if (v > a) v--; L[i] = v; }
+      m.roles.splice(io, 1); m.roles[m.roles.indexOf(nr)] = nu; delete m.paint[nr];
+      sp = keep === 'new' ? (sn || so) : (so || sn);
+    } else m.roles[io] = nu;
+    delete m.paint[or]; if (sp) m.paint[nu] = sp;
+    if (m.photoPaint && m.photoPaint[or]) { delete m.photoPaint[or]; m.photoPaint[nu] = 1; } }
+  if (pspec && m.roles.includes(nu)) m.paint[nu] = withPlace(pspec, m.paint[nu]);
+}
+// the project: old's name and colour become nu's (joined with nu's, if it had one); returns the colour nu now has
+function renameInProject(p, old, nu, keep = 'old') {
+  const ko = projKey(p, old), kn = lc(nu) === lc(old) ? undefined : projKey(p, nu), so = ko && p.paint[ko], sn = kn && p.paint[kn];
+  const sp = keep === 'new' ? (sn || so) : (so || sn);
+  if (ko) delete p.paint[ko]; if (kn) delete p.paint[kn]; if (sp) p.paint[nu] = sp;
+  const at = p.names.findIndex(x => lc(x) === lc(old)); p.names = p.names.filter(x => lc(x) !== lc(old) && lc(x) !== lc(nu));
+  p.names.splice(at < 0 ? p.names.length : Math.min(at, p.names.length), 0, nu);
+  return sp || null;
+}
+// rename old → nu: on the open model (if it's in the project, or `all` is off) and, with `all`, on the project's other
+// models and in the project. Returns how many models changed. (↶ undoes it on the open model only.)
+async function renameName(p, old, nu, { all = true, keep = 'old' } = {}) {
+  nu = nu.trim().slice(0, 40); if (!nu || nu === old) return 0;
+  const m = S.mini && (!all || (p && S.mini.projectId === p.id)) && usesName(S.mini, old) ? S.mini : null;
+  if (S.mini) await saveNow(); // (the project has the open model's latest colours first)
+  const pspec = all && p ? renameInProject(p, old, nu, keep) : null;
+  let n = 0;
+  if (m) { finishLast(); pushUndo(); renameIn(m, old, nu, keep, pspec); n++; }
+  if (all && p) { for (const o of await DB.all('minis')) { if (o.projectId !== p.id || (S.mini && o.id === S.mini.id) || !usesName(o, old)) continue;
+      migrate(o); renameIn(o, old, nu, keep, pspec); o.updated = Date.now(); await DB.put('minis', o); n++; }
+    await saveProject(p); }
+  rememberName(nu);
+  if (m) { S.edRole = null; S.active = Math.max(0, Math.min(S.active, m.roles.length - 1)); partsChanged(); await saveNow(); }
+  return n;
+}
+// the sheet: from 'paint' (the open model's colour) or 'project' (a name on the project screen)
+async function renameSheet(p, old, from = 'paint') {
+  const m = S.mini && (from === 'paint' || (p && S.mini.projectId === p.id)) ? S.mini : null;
+  const others = p ? (await DB.all('minis')).filter(o => o.projectId === p.id && (!m || o.id !== m.id) && usesName(o, old)).length : 0;
+  const colOf = (n, all) => { const k = all && p && projKey(p, n), r = m && m.roles.find(x => lc(x) === lc(n)); return (k && p.paint[k]) || (r && m.paint[r]) || null; };
+  const named = (all) => [...(m ? [...m.roles, ...Object.values(m.partNames || {})] : []), ...(all && p ? [...p.names, ...Object.keys(p.paint)] : [])];
+  openSheet(`Rename “${old}”`, (body) => {
+    const row = h('<div class="row"><input type="text" class="grow" maxlength="40"><button class="primary">✓ Rename</button></div>'); body.appendChild(row);
+    const inp = row.querySelector('input'); inp.value = old;
+    const total = others + (m && usesName(m, old) ? 1 : 0);
+    const scope = from === 'paint' && others ? h(`<label class="chk small rn-all"><input type="checkbox" checked> Also on the other ${others} model${others > 1 ? 's' : ''} in “${esc(p.name)}”</label>`) : null;
+    body.appendChild(scope || h(`<p class="small dim">${p ? `Renames it ${total > 1 ? `on all ${total} models` : total ? 'on the model' : ''} in “${esc(p.name)}”${total ? ' and' : ''} in the project’s names` : 'Renames it on this model'}. The colour stays the same.</p>`));
+    const note = h('<div class="rn-join small"></div>'); body.appendChild(note);
+    let keep = 'old';
+    const all = () => !scope || scope.querySelector('input').checked;
+    const view = () => { const n = inp.value.trim(), a = all();
+      const hit = n && lc(n) !== lc(old) ? named(a).find(x => lc(x) === lc(n)) : null; note.innerHTML = '';
+      if (!hit) return;
+      const co = colOf(old, a), cn = colOf(hit, a);
+      note.appendChild(h(`<p>“${esc(hit)}” is already a name: the two become one.${co && cn && co.hex !== cn.hex ? ' Keep the colour of:' : ''}</p>`));
+      if (co && cn && co.hex !== cn.hex) { const ch = h(`<div class="chips"><button class="chip" data-k="old"><span class="sw" style="background:${co.hex}"></span>${esc(old)}</button><button class="chip" data-k="new"><span class="sw" style="background:${cn.hex}"></span>${esc(hit)}</button></div>`);
+        ch.querySelectorAll('.chip').forEach(b => { b.classList.toggle('on', b.dataset.k === keep); b.onclick = () => { keep = b.dataset.k; view(); }; }); note.appendChild(ch); } };
+    inp.addEventListener('input', view); if (scope) scope.querySelector('input').onchange = view;
+    const go = async () => { const n = inp.value.trim(); if (!n || n === old) { closeSheet(); return; }
+      const hit = lc(n) !== lc(old) ? named(all()).find(x => lc(x) === lc(n)) : null, nu = hit || n; // (joins keep the existing spelling)
+      closeSheet(); const k = await renameName(p, old, nu, { all: all(), keep });
+      status(`Renamed “${old}” to “${nu}”${k > 1 ? ` on ${k} models` : ''}`, 2500);
+      if (from === 'project') openHome(p.id); else if (S.mini && S.mini.roles.includes(nu)) openPaintEditor(nu); };
+    row.querySelector('button').onclick = go; inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    if (from === 'project') { const rm = h('<p><button class="danger">Take it out of the project</button></p>'); body.appendChild(rm);
+      rm.querySelector('button').onclick = async () => { if (!confirm(`Take “${old}” out of this project's names and colours? (Models keep theirs.)`)) return;
+        const k = projKey(p, old); p.names = p.names.filter(x => lc(x) !== lc(old)); if (k) delete p.paint[k]; await saveProject(p); closeSheet(); openHome(p.id); }; }
+    view();
+  });
+}
 // models from before v4.6 go into a project "My models"
 async function adoptOrphans() {
   const minis = await DB.all('minis'), orphans = minis.filter(m => !projById(m.projectId)); if (!orphans.length) return;
@@ -2647,11 +2725,11 @@ async function openHome(view = 'projects') {
   const all = [...p.names]; Object.keys(p.paint).forEach(k => { if (!all.some(x => lc(x) === lc(k))) all.push(k); }); all.sort(abc);
   if (!all.length) chips.appendChild(h('<div class="small">None yet. Names given to parts (🧩 Parts → 🏷 Name) and the colours painted on the models collect here.</div>'));
   all.forEach(n => { const k = projKey(p, n);
-    const b = h(`<button class="chip" title="Remove from the project">${k ? `<span class="sw" style="background:${p.paint[k].hex}"></span>` : ''}${esc(n)}</button>`);
-    b.onclick = async () => { if (!confirm(`Take “${n}” out of this project's names and colours? (Models keep theirs.)`)) return;
-      p.names = p.names.filter(x => lc(x) !== lc(n)); if (k) delete p.paint[k]; await saveProject(p); openHome(p.id); };
+    const b = h(`<button class="chip" title="Rename, or take it out of the project">${k ? `<span class="sw" style="background:${p.paint[k].hex}"></span>` : ''}${esc(n)}</button>`);
+    b.onclick = () => renameSheet(p, n, 'project');
     chips.appendChild(b); });
   inner.appendChild(chips);
+  if (all.length) inner.appendChild(h('<div class="small dim">Tap a name to rename it on all the models (their colours stay the same).</div>'));
   const more = h('<div class="row" style="margin-top:8px"><button class="hp-addname">＋ Add a name</button><button class="hp-scheme" title="Keep the colours as a saved scheme too">💾 Save colours as a scheme</button></div>');
   more.querySelector('.hp-addname').onclick = async () => { const n = (prompt('Part name (e.g. Cloak, Skin, Gems):') || '').trim().slice(0, 40); if (!n) return; addProjName(p, n); await saveProject(p); openHome(p.id); };
   more.querySelector('.hp-scheme').onclick = async () => { if (!Object.keys(p.paint).length) { status('No colours yet', 1500); return; }
@@ -2999,6 +3077,6 @@ async function start() {
   }
 }
 start();
-window.MP = { S, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
-  nameFromProject, applyNames, closeHome, closeSheet,
+window.MP = { S, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
+  nameFromProject, applyNames, closeHome, closeSheet, setPartName,
   blendHandles: () => { const bc = blendCtx(); if (!bc) return null; const q = blendPts(bc.P, bc.box), v = S.view, r = cv.getBoundingClientRect(), o = {}; for (const k of ["from", "to", "centre"]) if (q[k]) o[k] = [r.left + v.x + q[k][0] * v.s, r.top + v.y + q[k][1] * v.s]; return o; } };

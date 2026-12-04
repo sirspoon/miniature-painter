@@ -201,3 +201,6 @@ select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(
 .nrow select{padding:6px 8px}
 .nrow .dim{color:var(--dim);margin-top:2px}
 .nopts{display:flex;flex-direction:column;gap:4px;margin:6px 0 10px}
+.dim{color:var(--dim)}
+.rn-join p{margin:8px 0 4px}
+.rn-join .chip.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc);font-weight:600}

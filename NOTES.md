@@ -438,6 +438,17 @@
   too small to rank settings, but confident wrong ticks fell from 7 to 3. Not done: stopping many parts landing on one
   reference part (no clear need in the team test).
 
+- v5.6 (2026-12-04): **Rename a name across the project.** Owner asked whether renaming should reach the other models
+  and keep the colour. Agreed split: giving one part another name (🏷 Name) stays this model only and takes the new
+  name's colour (unchanged); renaming the name itself ("Face" → "Skin") is tidying the project's words, so ✎ Rename
+  colour (paint editor ⋯ More) now opens a sheet (`renameSheet`) with "Also on the other N models in <project>" (ticked)
+  and tapping a name on the project screen opens the same sheet (all models; "Take it out of the project" moved in there,
+  it used to be what a tap did). `renameName(p, old, nu, {all, keep})`: saves the open model first, renames in the
+  project (`renameInProject`: names list keeps the position, paint key moves), the open model (one ↶ step) and every
+  other model of the project in the DB (`renameIn`: part names, the colour / role, photoPaint flags). The colour stays;
+  a new name already in use joins the two (labels of old → nu's role, roles shifted), and when both have different
+  colours the sheet asks whose colour stays (chips); a join keeps the existing name's spelling. Other models aren't
+  undoable (↶ is the open model only). Test: tools/rename-test.js (13 checks).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

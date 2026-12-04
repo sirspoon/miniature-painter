@@ -209,6 +209,20 @@
     pixel next to unpainted photo ("rim", often half background) gets no highlight or edge detail, so no pale fringe.
     Growing the parts by a pixel wasn't needed.
 
+- v3.0 (2026-12-04), two asks from the owner:
+  - **🎛 Mix…** (first swatch of the paints strip) opens a mixer: Colour (hue), Strength and Light sliders with gradient
+    tracks plus a hex box; it sets whichever of Base / Shade / Wash / Highlight is chosen, live (`hslToHex`/`hexToHsl`,
+    `S.mixOpen` keeps it open across colours). The native colour input is still in the row under the strip.
+  - Halos of the old colour around parts (e.g. a light-blue rim outside a wing painted black; Tidy edges didn't fix it):
+    `edgeBand` in render.js takes the unpainted pixels up to D px (max side / 280, at least 3) outside the paint
+    (BFS from the paint's edge, 8-neighbours). Each gets alpha from how unlike the local background it is (Lab ΔE to
+    the average of two photo pixels D+3 and D+6 px further out, from the nearest painted pixel; 6..20 → 0..1), capped
+    by the pixel it was reached from (no specks out in the background); a notch (≥ 2 painted 4-neighbours) or a gap
+    between two painted parts gets 1. render() then shows alpha × paint (lightness from a pixel 2 px inside the part,
+    no highlight) + (1 − alpha) × that background colour. Cached with the refs in paintNow (recomputed when labels or
+    which colours are painted change; skipped during strokes). `window.MP_NOBAND = 1` turns it off for comparisons.
+    Tested on the owner's elf (blue wing edge against the grey background): the rim goes, no paint spills.
+
 ## Ideas / to do (owner's wishes)
 - **AI checks the parts** (level 2 of the v2.1 discussion, not built yet): flag parts that look wrong
   (low SAM agreement, ragged edges) for a quick look.

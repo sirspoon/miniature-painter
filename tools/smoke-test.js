@@ -231,6 +231,14 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
   }
   await page.click('.swatch[title="Emerald"]');
   ok(await page.evaluate((r) => MP.S.mini.paint[r].name === 'Emerald', role), 'paint editor sets a colour');
+  // v3.0: 🎛 Mix… opens Colour / Strength / Light sliders that set any colour (and the hex box)
+  await page.click('#pe .swatch.mix');
+  await page.locator('.mixer input[type=range]').first().evaluate(e => { e.value = 200; e.dispatchEvent(new Event('input')); });
+  const mixed = await page.evaluate((r) => MP.S.mini.paint[r].hex, role);
+  await page.fill('.mixer .mixhex', '#123456');
+  ok(mixed !== '#2e8b57' && /^#[0-9a-f]{6}$/.test(mixed) && await page.evaluate((r) => MP.S.mini.paint[r].hex === '#123456', role), `the colour mixer sets any colour (${mixed}, then #123456 typed)`);
+  await page.click('.mixer .mixdone');
+  await page.click('.swatch[title="Emerald"]');
   // v1.2: its shade colour can be chosen separately (changes the render) and set back to auto
   {
     const px = () => page.evaluate(() => { const c = MP.S.outCv, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] * 3 + d[i + 1] * 5 + d[i + 2] * 7; return s; });

@@ -110,3 +110,13 @@ main#main{flex:1;display:flex;flex-direction:column;min-height:0}
 #pe .slot .sw{width:20px;height:20px;border-radius:6px}
 #pe .slot small{flex-basis:100%;text-align:center}
 #pe .slider{margin:2px 0}
+/* the colour mixer (v3.0) */
+.swatch.mix{background:conic-gradient(from 90deg,#f33,#ff3,#3f3,#3ff,#33f,#f3f,#f33);}
+.swatch.mix.on{border-color:#fff}
+.mixer{display:flex;flex-direction:column;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 8px}
+.mixer .slider{margin:2px 0;grid-template-columns:64px 1fr 40px}
+.mixer input[type=range]{-webkit-appearance:none;appearance:none;height:22px;border-radius:11px;border:1px solid var(--line);margin:4px 0}
+.mixer input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;border-radius:50%;background:#fff;border:2px solid #222;box-shadow:0 0 0 1px #fff}
+.mixer input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:#fff;border:2px solid #222}
+.mixsw{width:30px;height:30px;border-radius:8px;flex:none}
+.mixhex{font-family:monospace;min-width:0}

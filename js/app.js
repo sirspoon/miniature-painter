@@ -1,8 +1,8 @@
 import * as DB from './store.js';
-import { prepare, roleRefs, render, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
+import { prepare, roleRefs, render, edgeBand, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '2.9';
+export const VERSION = '3.0';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -850,10 +850,17 @@ function paintNow() {
   const m = S.mini, roles = m.roles;
   const areaRole = new Int16Array(256).fill(-1);
   for (let i = 0; i < roles.length && i < 255; i++) areaRole[i + 1] = i;
-  if ((S.refsDirty && !S.stroke) || !S.refs) { S.refs = roleRefs(S.prep, m.labels, areaRole, roles.length); S.refsDirty = false; }
   const lab = (hx) => hx ? hexToLab(hx) : null;
   const paints = roles.map(r => { const p = m.paint[r]; return p ? { ...p, lab: hexToLab(p.hex), shadeLab: lab(p.shadeHex), washLab: lab(p.washHex), hiLab: lab(p.hiHex) } : null; });
-  render(S.out, S.orig, S.prep, m.labels, areaRole, paints, S.refs);
+  // which colours are painted (a colour set to Unpainted shows the photo): the edge band depends on it too
+  const isP = new Uint8Array(256); paints.forEach((p, r) => { if (p && r < 255) isP[r + 1] = 1; });
+  const pk = isP.join('');
+  if ((S.refsDirty && !S.stroke) || !S.refs || (pk !== S.bandKey && !S.stroke)) {
+    S.refs = roleRefs(S.prep, m.labels, areaRole, roles.length); S.refsDirty = false;
+    const w = S.orig.width, h = S.orig.height;
+    S.band = edgeBand(S.orig, m.labels, isP, w, h, Math.max(3, Math.round(Math.max(w, h) / 280))); S.bandKey = pk;
+  }
+  render(S.out, S.orig, S.prep, m.labels, areaRole, paints, S.refs, S.stroke || window.MP_NOBAND ? null : S.band); // (MP_NOBAND: for comparing in tests)
   S.outCv.getContext('2d').putImageData(S.out, 0, 0);
   draw();
 }
@@ -1582,6 +1589,19 @@ function h(html) { const t = document.createElement('template'); t.innerHTML = h
 
 // a picture that hasn't been moved or zoomed is fitted again once the panel has its new height
 const refitSoon = () => requestAnimationFrame(() => { if (S.orig && S.view.fit) fitView(); });
+// HSL (degrees, %, %) <-> hex, for the colour mixer
+function hslToHex(hh, ss, ll) {
+  ss /= 100; ll /= 100; const a = ss * Math.min(ll, 1 - ll);
+  const f = (n) => { const k = (n + hh / 30) % 12; return Math.round(255 * (ll - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+  return '#' + [f(0), f(8), f(4)].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+function hexToHsl(hx) {
+  const n = parseInt(hx.slice(1), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  let hh = 0, ss = 0;
+  if (d) { ss = d / (1 - Math.abs(2 * l - 1)); hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; hh = (hh * 60 + 360) % 360; }
+  return [hh, ss * 100, l * 100];
+}
 // The paint editor of the chosen colour (#pe, under the colours in Paint mode; v2.9: always shown, no separate sheet):
 // the picture stays in view and repaints as paints are tapped.
 function openPaintEditor(role) {
@@ -1641,7 +1661,8 @@ function openPaintEditor(role) {
       });
       sl.forEach(s => s.sync());
       metal.querySelector('input').checked = !!(p && p.metal);
-      body.querySelectorAll('.swatch').forEach(s => s.classList.toggle('on', !!c && !c.auto && s.dataset.hex === c.hex && s.title === c.name));
+      body.querySelectorAll('.swatch:not(.mix)').forEach(s => s.classList.toggle('on', !!c && !c.auto && s.dataset.hex === c.hex && s.title === c.name));
+      if (!mixing && !mix.classList.contains('hidden')) mixFrom();
     };
     S.edView = view;
     const sync = () => { view(); renderPalette(); };
@@ -1666,6 +1687,34 @@ function openPaintEditor(role) {
       b.onclick = () => setPaint(p);
       grid.appendChild(b);
     });
+    // 🎛 Mix: any colour, with Colour (hue), Strength and Light sliders; the picture follows as you drag (v3.0)
+    const mixBtn = h(`<button class="swatch mix" title="Mix any colour"><span>Mix…</span></button>`);
+    grid.prepend(mixBtn);
+    const mix = h(`<div class="mixer${S.mixOpen ? '' : ' hidden'}">
+      <div class="slider"><span>Colour</span><input type="range" min="0" max="359" step="1" data-k="0"><output></output></div>
+      <div class="slider"><span>Strength</span><input type="range" min="0" max="100" step="1" data-k="1"><output></output></div>
+      <div class="slider"><span>Light</span><input type="range" min="0" max="100" step="1" data-k="2"><output></output></div>
+      <div class="row"><span class="sw mixsw"></span><input class="grow mixhex" maxlength="7" placeholder="#rrggbb" spellcheck="false" autocomplete="off">
+        <button class="mixdone">✓ Done</button></div></div>`);
+    const mixIn = [...mix.querySelectorAll('input[type=range]')], mixHex = mix.querySelector('.mixhex');
+    let hsl = [0, 0, 50], mixing = false;
+    const mixShow = () => {
+      const [hh, ss, ll] = hsl;
+      mixIn.forEach((inp, k) => { inp.value = Math.round(hsl[k]); inp.nextElementSibling.textContent = Math.round(hsl[k]) + (k ? '%' : '°'); });
+      mixIn[0].style.background = 'linear-gradient(90deg,' + [0, 60, 120, 180, 240, 300, 360].map(x => `hsl(${x},${Math.max(ss, 35)}%,${Math.min(Math.max(ll, 30), 70)}%)`).join(',') + ')';
+      mixIn[1].style.background = `linear-gradient(90deg,hsl(${hh},0%,${ll}%),hsl(${hh},100%,${ll}%))`;
+      mixIn[2].style.background = `linear-gradient(90deg,#000,hsl(${hh},${ss}%,50%),#fff)`;
+      const hx = hslToHex(hh, ss, ll); mix.querySelector('.mixsw').style.background = hx;
+      if (document.activeElement !== mixHex) mixHex.value = hx;
+    };
+    const mixFrom = () => { const c = colourOf(slot); hsl = hexToHsl(c ? c.hex : '#808080'); mixShow(); };
+    mixIn.forEach((inp, k) => inp.oninput = () => { hsl[k] = +inp.value; mixShow(); mixing = true; setPaint({ name: '', hex: hslToHex(...hsl), metal: cur()?.metal }); mixing = false; });
+    mixHex.oninput = () => { const v = mixHex.value.trim(), m6 = /^#?([0-9a-f]{6})$/i.exec(v); if (!m6) return;
+      hsl = hexToHsl('#' + m6[1]); mixing = true; setPaint({ name: '', hex: '#' + m6[1].toLowerCase(), metal: cur()?.metal }); mixing = false; mixShow(); };
+    mixBtn.onclick = () => { S.mixOpen = mix.classList.contains('hidden'); mix.classList.toggle('hidden', !S.mixOpen); mixBtn.classList.toggle('on', S.mixOpen); if (S.mixOpen) mixFrom(); };
+    mix.querySelector('.mixdone').onclick = () => { S.mixOpen = false; mix.classList.add('hidden'); mixBtn.classList.remove('on'); };
+    mixBtn.classList.toggle('on', !!S.mixOpen);
+    body.appendChild(mix);
     body.appendChild(grid);
     body.appendChild(top);
     body.appendChild(h(`<div class="small">Tap a paint to try it on the picture. Shade, wash and highlight start on auto (from the base): tap one above first to give it a paint of its own.</div>`));

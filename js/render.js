@@ -107,7 +107,103 @@ export function autoColours(hex) {
 // Without those colours, shadows darken the base colour, the wash darkens recesses and highlights pale it towards white.
 // With them, shadows blend towards the shade colour, recesses towards the wash colour and highlights (and raised
 // edges) towards the highlight colour, by the same amounts.
-export function render(out, orig, prep, labels, areaRole, paints, refs) {
+// Edge band (v3.0): the unpainted pixels just outside the paint (up to D px). The photo there often still shows a thin
+// line of the part's old colour (the part's outline stops a pixel or two short, and edge pixels are a mix of part and
+// background). For each such pixel: the nearest painted pixel s, the part's photo colour F a little inside s, and the
+// background colour B a little further out; alpha = how far the pixel is from B towards F. render() then shows
+// alpha × paint + (1 − alpha) × B, so the paint reaches the edge and the old colour is gone. Where "further out" is
+// another painted part (a gap between parts), the gap is filled with the nearer part's paint.
+export function edgeBand(orig, labels, isPainted, w, h, D) {
+  const n = labels.length, dist = new Uint8Array(n).fill(255), src = new Int32Array(n), par = new Int32Array(n), al = new Float32Array(n);
+  const painted = (i) => isPainted[labels[i]];
+  let q = [];
+  for (let i = 0; i < n; i++) {
+    if (!painted(i)) continue;
+    const x = i % w;
+    if ((x > 0 && !painted(i - 1)) || (x < w - 1 && !painted(i + 1)) || (i >= w && !painted(i - w)) || (i + w < n && !painted(i + w))) { dist[i] = 0; src[i] = i; q.push(i); }
+  }
+  const band = [];
+  for (let d = 1; d <= D && q.length; d++) {
+    const nq = [];
+    for (const i of q) {
+      const x = i % w, y = (i / w) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy; if ((!dx && !dy) || xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        const j = yy * w + xx; if (dist[j] !== 255 || painted(j)) continue;
+        dist[j] = d; src[j] = src[i]; par[j] = i; nq.push(j); band.push(j);
+      }
+    }
+    q = nq;
+  }
+  const o = orig.data, m = band.length;
+  const idx = new Int32Array(m), from = new Int32Array(m), inner = new Int32Array(m), alpha = new Float32Array(m), bg = new Uint8ClampedArray(m * 3);
+  for (let k = 0; k < m; k++) {
+    const j = band[k], s = src[j], sx = s % w, sy = (s / w) | 0, jx = j % w, jy = (j / w) | 0;
+    let ux = jx - sx, uy = jy - sy; const len = Math.hypot(ux, uy) || 1; ux /= len; uy /= len;
+    idx[k] = j; from[k] = s;
+    const fx = Math.round(sx - ux * 2), fy = Math.round(sy - uy * 2);
+    const f = fx >= 0 && fy >= 0 && fx < w && fy < h && labels[fy * w + fx] === labels[s] ? fy * w + fx : s; inner[k] = f;
+    // the background: the average of two pixels a little further out than the band
+    let nb = 0, B = [0, 0, 0], gap = false;
+    for (const t of [D + 3, D + 6]) {
+      const bx = Math.round(sx + ux * t), by = Math.round(sy + uy * t);
+      if (bx < 0 || by < 0 || bx >= w || by >= h) continue;
+      const b = by * w + bx; if (painted(b)) { gap = true; break; }
+      B[0] += o[b * 4]; B[1] += o[b * 4 + 1]; B[2] += o[b * 4 + 2]; nb++;
+    }
+    let a, np = 0;
+    if (jx > 0 && painted(j - 1)) np++; if (jx < w - 1 && painted(j + 1)) np++; if (j >= w && painted(j - w)) np++; if (j + w < n && painted(j + w)) np++;
+    if (gap || np >= 2) a = 1; // a gap between two painted parts, or a notch in the paint's edge
+    else if (!nb) a = 0;
+    else {
+      B = B.map(v => v / nb);
+      bg[k * 3] = B[0]; bg[k * 3 + 1] = B[1]; bg[k * 3 + 2] = B[2];
+      // how unlike the background the pixel is (Lab distance): not background = part of the model (its edge, or a
+      // rim of light along it), so it takes the paint; fading in between
+      const Pl = rgbToLab(o[j * 4], o[j * 4 + 1], o[j * 4 + 2]), Bl = rgbToLab(B[0] | 0, B[1] | 0, B[2] | 0);
+      const dE = Math.hypot(Pl[0] - Bl[0], Pl[1] - Bl[1], Pl[2] - Bl[2]);
+      a = Math.max(0, Math.min(1, (dE - 6) / 14));
+    }
+    // never more than the pixel it was reached from (so no specks of paint out in the background)
+    const pa = dist[par[j]] === 0 ? 1 : al[par[j]];
+    al[j] = alpha[k] = Math.min(a, pa);
+  }
+  return { idx, from, inner, alpha, bg, n: m };
+}
+
+// One painted pixel's colour (photo lightness l0, local detail d) into out[p..p+2]
+function paintPx(out, p, pt, ref, l0, d) {
+  const Lt = pt.lab[0];
+  const s = pt.shade * (pt.metal ? 1.45 : 1), SL = pt.shadeLab, WL = pt.washLab, HL = pt.hiLab;
+  let L, A = pt.lab[1], B = pt.lab[2];
+  if (l0 < ref) {
+    const t = s * (1 - l0 / ref);
+    if (SL) { // towards the shade colour; past it (deep shadow) a little darker still
+      const k = Math.min(1, t * 1.3);
+      L = Lt + (SL[0] - Lt) * k; A += (SL[1] - A) * k; B += (SL[2] - B) * k;
+      if (t * 1.3 > 1) L *= Math.max(0, 1 - (t * 1.3 - 1) * 0.6);
+    } else L = Lt * Math.max(0, 1 - t);
+  } else {
+    const t = ((l0 - ref) / (100.5 - ref)) * s * (pt.metal ? 1.1 : 0.75);
+    if (HL) { const k = Math.min(1, t * 1.3); L = Lt + (HL[0] - Lt) * k; A += (HL[1] - A) * k; B += (HL[2] - B) * k; }
+    else L = Lt + (100 - Lt) * t;
+  }
+  if (d < 0) {
+    if (WL) { const k = Math.min(1, -d * pt.wash * 0.09); L += (WL[0] - L) * k; A += (WL[1] - A) * k; B += (WL[2] - B) * k; }
+    else L += d * pt.wash * 2.2;
+  } else {
+    if (HL) { const k = Math.min(1, d * pt.highlight * 0.09); L += (HL[0] - L) * k; A += (HL[1] - A) * k; B += (HL[2] - B) * k; }
+    else L += d * pt.highlight * 2.2;
+  }
+  if (pt.metal) L += d * 0.8;
+  L = L < 0 ? 0 : L > 100 ? 100 : L;
+  // Auto highlights: paler towards white (strongly for metal). A chosen highlight colour sets its own chroma.
+  let cf = 1;
+  if (!HL && L > Lt) cf = 1 - ((L - Lt) / (100.5 - Lt)) * (pt.metal ? 0.85 : 0.55);
+  labTo(out, p, L, A * cf, B * cf);
+}
+
+export function render(out, orig, prep, labels, areaRole, paints, refs, band) {
   const { L: L0, D, w } = prep;
   const src = orig.data, dst = out.data, n = labels.length;
   dst.set(src);
@@ -118,33 +214,19 @@ export function render(out, orig, prep, labels, areaRole, paints, refs) {
     // A pixel on the edge of the paint (next to unpainted photo) is often half background, so lighter than the part:
     // it gets no highlight (it would show as a pale rim) and no edge detail.
     const rim = (i % w && !labels[i - 1]) || ((i + 1) % w && !labels[i + 1]) || (i >= w && !labels[i - w]) || (i + w < n && !labels[i + w]);
-    const Lt = pt.lab[0], ref = refs[r], l0 = rim ? Math.min(L0[i], ref) : L0[i], d = rim ? Math.min(0, D[i]) * 0.3 : D[i];
-    const s = pt.shade * (pt.metal ? 1.45 : 1), SL = pt.shadeLab, WL = pt.washLab, HL = pt.hiLab;
-    let L, A = pt.lab[1], B = pt.lab[2];
-    if (l0 < ref) {
-      const t = s * (1 - l0 / ref);
-      if (SL) { // towards the shade colour; past it (deep shadow) a little darker still
-        const k = Math.min(1, t * 1.3);
-        L = Lt + (SL[0] - Lt) * k; A += (SL[1] - A) * k; B += (SL[2] - B) * k;
-        if (t * 1.3 > 1) L *= Math.max(0, 1 - (t * 1.3 - 1) * 0.6);
-      } else L = Lt * Math.max(0, 1 - t);
-    } else {
-      const t = ((l0 - ref) / (100.5 - ref)) * s * (pt.metal ? 1.1 : 0.75);
-      if (HL) { const k = Math.min(1, t * 1.3); L = Lt + (HL[0] - Lt) * k; A += (HL[1] - A) * k; B += (HL[2] - B) * k; }
-      else L = Lt + (100 - Lt) * t;
-    }
-    if (d < 0) {
-      if (WL) { const k = Math.min(1, -d * pt.wash * 0.09); L += (WL[0] - L) * k; A += (WL[1] - A) * k; B += (WL[2] - B) * k; }
-      else L += d * pt.wash * 2.2;
-    } else {
-      if (HL) { const k = Math.min(1, d * pt.highlight * 0.09); L += (HL[0] - L) * k; A += (HL[1] - A) * k; B += (HL[2] - B) * k; }
-      else L += d * pt.highlight * 2.2;
-    }
-    if (pt.metal) L += d * 0.8;
-    L = L < 0 ? 0 : L > 100 ? 100 : L;
-    // Auto highlights: paler towards white (strongly for metal). A chosen highlight colour sets its own chroma.
-    let cf = 1;
-    if (!HL && L > Lt) cf = 1 - ((L - Lt) / (100.5 - Lt)) * (pt.metal ? 0.85 : 0.55);
-    labTo(dst, p, L, A * cf, B * cf);
+    const ref = refs[r];
+    paintPx(dst, p, pt, ref, rim ? Math.min(L0[i], ref) : L0[i], rim ? Math.min(0, D[i]) * 0.3 : D[i]);
+  }
+  if (!band) return;
+  const tmp = [0, 0, 0], { idx, from, inner, alpha, bg } = band;
+  for (let k = 0; k < band.n; k++) {
+    const al = alpha[k]; if (al <= 0.02) continue;
+    const s = from[k], r = areaRole[labels[s]]; if (r < 0) continue;
+    const pt = paints[r]; if (!pt) continue;
+    const ref = refs[r];
+    paintPx(tmp, 0, pt, ref, Math.min(L0[inner[k]], ref), 0);
+    const p = idx[k] * 4;
+    if (al >= 0.98) { dst[p] = tmp[0]; dst[p + 1] = tmp[1]; dst[p + 2] = tmp[2]; continue; }
+    dst[p] = tmp[0] * al + bg[k * 3] * (1 - al); dst[p + 1] = tmp[1] * al + bg[k * 3 + 1] * (1 - al); dst[p + 2] = tmp[2] * al + bg[k * 3 + 2] * (1 - al);
   }
 }

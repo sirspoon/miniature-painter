@@ -326,6 +326,9 @@
 - v4.3 (2026-12-04): ◐ Original held for 1.5 s locks on ("🔒 Original", accent border; a bar fills along the button's
   bottom while holding). Tapping it again, any other pointerdown anywhere (capture listener on document, so the tap
   still does its job) or a key unlocks it. Short holds work as before.
+- v4.4 (2026-12-04): the lock now takes 0.8 s (1.5 s was too long), and while locked the picture can be panned and
+  pinch/wheel-zoomed (canvas pointerdowns don't unlock; taps and strokes on it do nothing). Anything else (the panel,
+  header, the button again, a key) unlocks it.
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

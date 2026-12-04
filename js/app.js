@@ -3,7 +3,7 @@ import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '4.3';
+export const VERSION = '4.4';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1424,6 +1424,8 @@ cv.addEventListener('pointerdown', (e) => {
     return;
   }
   if (ptrs.size > 2) return;
+  // v4.4: with ◐ Original locked on, the picture only moves and zooms (taps and strokes do nothing)
+  if (S.holdLock) { gest = { mode: 'tap', locked: true, x0: x, y0: y, moved: false, v: { ...S.view } }; return; }
   const [ix, iy] = toImg(x, y);
   const bt = brushTool();
   // The Eraser, and the Brush in Parts mode, wait to see if this is a tap (remove the piece / choose the part) or a drag
@@ -1493,7 +1495,7 @@ function endPtr(e) {
   if (gest.mode === 'brush') { endStroke(); if (e.pointerType !== 'mouse') S.cursor = null; draw(); }
   if (gest.mode === 'scribble') { const path = S.scribble; S.scribble = null; draw(); if (e.type === 'pointerup') finishScribble(path); }
   if (gest.mode === 'trmove' && gest.moved) { if (e.type === 'pointercancel') { gest.tr.x = gest.t0[0]; gest.tr.y = gest.t0[1]; } requestPaint(); draw(); saveSoon(); }
-  if ((gest.mode === 'tap' || gest.mode === 'wait' || gest.mode === 'swait' || gest.mode === 'trmove') && !gest.moved && e.type === 'pointerup') {
+  if ((gest.mode === 'tap' || gest.mode === 'wait' || gest.mode === 'swait' || gest.mode === 'trmove') && !gest.moved && !gest.locked && e.type === 'pointerup') {
     const [ix, iy] = toImg(gest.x0, gest.y0);
     if (inImg(ix, iy)) onTap(Math.floor(ix), Math.floor(iy));
   }
@@ -1616,22 +1618,22 @@ $('btn-undo').onclick = doUndo;
   }
 }
 const hold = $('btn-hold');
-// ◐ Original: hold to see the photo. v4.3: held for 1.5 s it locks on (🔒) until it's tapped again or anything else
-// is touched (the picture, the panel, a button) or a key is pressed.
-const HOLD_LOCK_MS = 1500;
+// ◐ Original: hold to see the photo. v4.3: held a moment (0.8 s since v4.4) it locks on (🔒) until it's tapped again,
+// anything below or above the picture is touched, or a key is pressed; v4.4: the picture can still be moved and zoomed.
+const HOLD_LOCK_MS = 800;
 function holdOff() { clearTimeout(S.holdTimer); S.holdLock = false; S.hold = false; hold.classList.remove('holding', 'locked'); hold.textContent = '◐ Original'; draw(); }
 hold.addEventListener('pointerdown', (e) => { e.preventDefault();
   if (S.holdLock) { S.holdTap = true; holdOff(); return; } // (the tap that unlocks it)
   S.hold = true; hold.classList.add('holding'); draw();
   clearTimeout(S.holdTimer);
   S.holdTimer = setTimeout(() => { if (!S.hold) return; S.holdLock = true; hold.classList.remove('holding'); hold.classList.add('locked');
-    hold.textContent = '🔒 Original'; status('Showing the original: tap 🔒 Original (or anything) to go back', 2500); }, HOLD_LOCK_MS);
+    hold.textContent = '🔒 Original'; status('Showing the original: move and zoom as you like; tap 🔒 Original (or anything below) to go back', 2500); }, HOLD_LOCK_MS);
 });
 for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) hold.addEventListener(ev, () => {
   if (S.holdTap) { S.holdTap = false; return; }
   if (S.hold && !S.holdLock) holdOff(); });
 // anything else unlocks it (and still does what it does)
-document.addEventListener('pointerdown', (e) => { if (S.holdLock && !hold.contains(e.target)) holdOff(); }, true);
+document.addEventListener('pointerdown', (e) => { if (S.holdLock && !hold.contains(e.target) && e.target !== cv) holdOff(); }, true);
 document.addEventListener('keydown', () => { if (S.holdLock) holdOff(); }, true);
 hold.addEventListener('contextmenu', e => e.preventDefault());
 
@@ -2206,7 +2208,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>
     <p><b>Snap to edges</b> keeps taps and Brush strokes inside the sculpt's lines (crevices, rims). <b>Keep other colours</b> stops taps and Brush strokes spreading over colours already there (only the colour you start on is replaced). Untick either for free painting. The Eraser always rubs out exactly what's under it.</p>
     <p><b>⛶</b> at the top goes full screen (once on, it comes back with your first tap after opening; 🗗 leaves it).</p>
-    <p><b>Outlines</b> (⋯ More) draws a line where colours meet. Hold ◐ Original to compare with the photo (hold it for 1.5 s and it stays on until you tap it again or touch anything else). ↶ undoes.</p>
+    <p><b>Outlines</b> (⋯ More) draws a line where colours meet. Hold ◐ Original to compare with the photo (hold it a moment and it stays on, so you can move and zoom, until you tap it again or anything below). ↶ undoes.</p>
     <p><b>Schemes</b> save the colours so you can apply them to other miniatures, or all of them at once, and share them as a link or file.</p>
     <p class="small">Version ${VERSION}. The AI select model (~14 MB) downloads the first time; after that the app works offline.</p></div>`))));
   body.appendChild(menu);

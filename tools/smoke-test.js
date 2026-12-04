@@ -407,15 +407,16 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
       const [pid] = [...cnt.entries()].sort((a, b) => b[1] - a[1])[0]; // the biggest unpainted part
       let i0 = -1, best = -1; // a pixel deep inside it
       for (let i = w; i < P.length - w; i++) if (P[i] === pid && P[i - 1] === pid && P[i + 1] === pid && P[i - w] === pid && P[i + w] === pid && !L[i]) { i0 = i; if (Math.random() < 0.02) break; }
-      MP.setActive(S.mini.roles.length - 1); const v = S.active + 1;
+      MP.setActive(0); const nr = S.mini.roles.length;
       const before = L.slice();
       MP.onTap(i0 % w, Math.floor(i0 / w));
       while (S.decoding || S.tapQueue.length) await new Promise(r => setTimeout(r, 30));
+      const v = S.active + 1, own = S.mini.roles.length === nr + 1 && v === nr + 1 && S.edRole === S.mini.roles[v - 1];
       let inPart = 0, outside = 0, partFree = 0;
       for (let i = 0; i < P.length; i++) { const ch = S.mini.labels[i] === v && before[i] !== v; if (P[i] === pid && !before[i]) partFree++; if (ch && P[i] === pid) inPart++; else if (ch) outside++; }
-      return { inPart, outside, partFree, nPart: P.filter(x => x === pid).length, all: P.every((x, i) => x !== pid || S.mini.labels[i] === v) };
+      return { own, inPart, outside, partFree, nPart: P.filter(x => x === pid).length, all: P.every((x, i) => x !== pid || S.mini.labels[i] === v) };
     });
-    ok(r.all && r.outside === 0, `tapping a part paints the whole part at once and nothing else (${r.inPart}/${r.partFree} unpainted px, ${r.nPart} in part, ${r.outside} outside)`);
+    ok(r.own && r.all && r.outside === 0, `v5.0: tapping an unpainted part gives it a colour of its own and opens it: the whole part, nothing else (${r.inPart}/${r.partFree} unpainted px, ${r.nPart} in part, ${r.outside} outside)`);
     await page.click('#btn-undo');
     // ✂ Split breaks the biggest part up (or says it can't); 🔗 Join puts two parts together; ↶ undoes
     const nParts = () => page.evaluate(() => { const s = new Set(MP.S.mini.parts); s.delete(0); return s.size; });
@@ -528,8 +529,8 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     ok(sp[0] === sp[1] && sp[1] > 0 && !(await page.isVisible('#btn-byname')), `v2.9: naming a part paints it in that name's colour (${sp[0]}/${sp[1]} px)`);
     // painted another colour, 🏷 Paint parts by their names shows and paints it back
     await page.evaluate((id) => { const S = MP.S, w = S.orig.width, P = S.mini.parts; MP.setActive(S.mini.roles.findIndex(r => r !== 'Spikes'));
-      const i = P.findIndex((v, i) => v === id && P[i + 1] === id && P[i - 1] === id && P[i + w] === id && P[i - w] === id); MP.onTap(i % w, Math.floor(i / w)); }, nk.id);
-    ok((await spk(nk.id))[0] === 0 && await page.isVisible('#btn-byname'), '...a tap paints it another colour, and 🏷 Paint parts by their names shows');
+      const i = P.findIndex((v, i) => v === id && P[i + 1] === id && P[i - 1] === id && P[i + w] === id && P[i - w] === id); const L = S.mini.labels, k = S.active + 1; for (let j = 0; j < P.length; j++) if (P[j] === id) L[j] = k; MP.partsChanged(); }, nk.id); // (v5.0: a tap no longer paints, and This part: renames a named part to match, so painted directly here)
+    ok((await spk(nk.id))[0] === 0 && await page.isVisible('#btn-byname'), '...painted another colour, 🏷 Paint parts by their names shows');
     await page.click('#btn-byname');
     sp = await spk(nk.id);
     ok(sp[0] === sp[1] && sp[1] > 0, `...and paints the named part with that colour again (${sp[0]}/${sp[1]} px)`);

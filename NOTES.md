@@ -369,6 +369,17 @@
   other point stays put), cx/cy (radial centre) or from/to + angle (radial rings; angle is the handles' direction,
   unused by the render for radial). The radial From handle is drawn at least ~26 px out from the centre so both can be
   grabbed. Values may go past 0…1 (−1…2; radial 0…3). Sliders follow (S.patView). blend-test: 11 checks.
+- v5.0 (2026-12-04): **a tap in Paint opens the part's colour; copy / paste colours**. Paint mode on a model with parts no
+  longer paints the tapped part with the chosen colour (owner's wish): `openPartAt` selects the colour the part is in
+  (`partRole`, the majority label) and outlines the part (dashed amber in `updateOverlay`, `S.tapPart`). An unpainted
+  part gets a new colour of its own ("Colour N", the photo's colour; or its name's colour if named). The editor's new top
+  (`peHead`): the part and its colour (+ how many other parts share it); **This part:** a select to move the part to
+  another colour (relabels it; a named part takes that colour's name, as names are colours) or "＋ A colour of its own"
+  (`ownColour`: a copy, named after the part, made unique); **⧉ Copy** (the colour's whole spec, blend/pattern and
+  Colour 2 included, in `S.clip` + localStorage 'mp-clip', so it works across models) and **📋 Paste** (onto the
+  colour; when the part tapped shares it with others: "All N parts" or "Just this part", which goes through
+  ownColour). ✎ Rename colour now renames the parts named after it too (before, the old name came back as a colour).
+  Paint mode without parts (Tap fill etc.) is unchanged. Test: tools/paint-tap-test.js (11 checks); smoke updated.
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

@@ -47,7 +47,10 @@ shading. Every area with the same colour takes the same paint.
    🎨 Colour (Base / Shade / Wash / Highlight and finish, as for a colour's paint), ✥ Place (Size, Angle, Opacity, Follow surface/folds), ⧉ Copy, ✥ Move (tap where it goes, or drag anywhere to slide it;
    ✓ Done ends it), 🗑 Remove.
    **🧩 Parts / 🎨 Paint / ⭐ Transfers** at the top of the panel switch between the modes (a model opens in Parts). Once the model
-   has parts, Paint mode is just the colours: a tap paints the whole part, and the drawing tools are left to Parts.
+   has parts, Paint mode is just the colours: a tap on a part opens its colour below (outlining the part; an unpainted
+   part gets a colour of its own), and the drawing tools are left to Parts. Above the colour's tabs: **This part:** moves
+   the part to another colour or gives it one of its own; **⧉ Copy** / **📋 Paste** copy a colour's whole set-up (paint,
+   shade, wash, highlight, pattern or blend) onto another colour, all its parts or just the part tapped.
    Paint follows the parts: each part is one colour, what's added to a part takes its colour, and naming a part
    paints it in that name's colour. Once parts
    have names, the Paint palette shows just their colours (in a colour photo each starts as the part's colour in the

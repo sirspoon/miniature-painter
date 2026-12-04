@@ -3,7 +3,7 @@ import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex, valueBoxes } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '4.9';
+export const VERSION = '5.0';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -976,11 +976,15 @@ function updateOverlay() {
   updatePartsCount();
   const P = S.mini.parts && S.mini.parts.length === L.length ? S.mini.parts : null, inParts = S.mode === 'parts';
   const sel = inParts && (S.ptool === 'brush' || S.ptool === 'erase' || S.ptool === 'name') ? S.selPart : 0;
+  const tp = !inParts && S.mode === 'paint' && S.byParts ? S.tapPart : 0;
+  const tr = Math.max(1, Math.round(Math.max(w, h) / 350)); // (its outline's width: thick enough to see on a phone)
   if (P) { // guessed parts: a tint each on what's still unpainted, and a light line between parts
     S.ovOn = true;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x, id = P[i]; if (!inParts && (L[i] || !id)) continue; // painting: a tint on unpainted parts only
-      const p = i * 4;
+      const i = y * w + x, id = P[i], p = i * 4;
+      if (tp && id === tp && ((x < w - tr && P[i + tr] !== id) || (y < h - tr && P[i + tr * w] !== id) || x < tr || y < tr || P[i - tr] !== id || P[i - tr * w] !== id)) { // the part tapped in Paint (v5.0)
+        const s = ((x + y) >> (2 + (tr >> 1))) & 1; d[p] = s ? 255 : 30; d[p + 1] = s ? 170 : 20; d[p + 2] = s ? 20 : 10; d[p + 3] = 255; continue; }
+      if (!inParts && (L[i] || !id)) continue; // painting: a tint on unpainted parts only
       if (inParts && ((x < w - 1 && P[i + 1] !== id) || (y < h - 1 && P[i + w] !== id) || (x > 0 && P[i - 1] !== id) || (y > 0 && P[i - w] !== id))) {
         if (sel && id === sel) { const s = ((x + y) >> 2) & 1; d[p] = s ? 255 : 30; d[p + 1] = s ? 170 : 20; d[p + 2] = s ? 20 : 10; d[p + 3] = 255; continue; }
         d[p] = d[p + 1] = d[p + 2] = 255; d[p + 3] = 150; continue;
@@ -1125,12 +1129,12 @@ function onParts(m) {
 }
 function foundParts(n) {
   const w = S.orig.width, h = S.orig.height, parts = S.mini.parts; if (!parts) return;
-  let msg = `Found ${n} parts. Split, join or pick parts to tidy them, then 🎨 Paint: a tap paints a whole part.`;
+  let msg = `Found ${n} parts. Split, join or pick parts to tidy them, then 🎨 Paint: tap a part to choose its colour.`;
   const bi = S.mini.roles.indexOf('Base'), base = findBase(parts, n, w, h);
   if (bi >= 0 && base.length) {
     const L = S.mini.labels, set = new Uint8Array(n + 1); for (const id of base) set[id] = 1;
     for (let i = 0; i < L.length; i++) if (set[parts[i]] && !L[i]) L[i] = bi + 1;
-    msg = `Found ${n} parts and painted the base. Split, join or pick parts to tidy them, then 🎨 Paint: a tap paints a whole part.`;
+    msg = `Found ${n} parts and painted the base. Split, join or pick parts to tidy them, then 🎨 Paint: tap a part to choose its colour.`;
   }
   partsChanged(); status(msg, 5000);
 }
@@ -1548,7 +1552,7 @@ function onTap(ix, iy) {
   const w = S.orig.width, h = S.orig.height, x = (ix + 0.5) / w, y = (iy + 0.5) / h;
   if (S.mode === 'parts') { partTap(ix, iy); return; }
   if (S.mode === 'transfers') { if (S.trPlace || S.trMove) placeTransfer(x, y); else pickTransfer(x, y); return; }
-  if (S.byParts) { paintPartAt(ix, iy); return; }
+  if (S.byParts) { openPartAt(ix, iy); return; }
   if (S.tool === 'erase') {
     if (!S.mini.labels[iy * w + ix] && !S.tapQueue.length) { status('Nothing painted there. Drag to rub out, or tap a painted bit.', 2200); return; }
     S.tapQueue = S.tapQueue.filter(q => q.kind !== 'more' || q.started);
@@ -1562,7 +1566,7 @@ function onTap(ix, iy) {
   runQueue();
 }
 
-// Paint mode on a model with parts: a tap paints the whole part with the chosen colour (no AI, no sizes). The drawing
+// Paint mode on a model with parts: a tap opens that part's colour (openPartAt; before v5.0 it painted the part). The drawing
 // tools (Tap fill, Brush, Eraser, Snap, Keep other colours) are hidden then: changing what's in a part is done in Parts.
 function hasParts() { const P = S.mini && S.mini.parts; if (!P || P.length !== S.mini.labels.length) return false; for (let i = 0; i < P.length; i++) if (P[i]) return true; return false; }
 function updateByParts() {
@@ -1571,24 +1575,56 @@ function updateByParts() {
   if (on !== !!S.byParts) { S.byParts = on; updateToolOpts(); updateHint(); }
   $('tools').classList.toggle('hidden', S.mode !== 'paint' || on);
 }
-function paintPartAt(ix, iy) {
-  const m = S.mini, w = S.orig.width, P = m.parts, id = P[iy * w + ix];
-  if (!m.roles.length) { status('Add a colour first', 2000); return; }
-  if (!id) { status('That isn\'t in a part. Make it one in 🧩 Parts (✦ Pick), then paint it here.', 3000); return; }
-  const v = S.active + 1, L = m.labels; let n = 0;
-  for (let i = 0; i < P.length; i++) if (P[i] === id && L[i] !== v) n++;
-  const nm = partName(id), what = nm ? `“${nm}”` : 'that part';
-  if (!n) { status(`${what} is already ${activeName()}`, 1500); return; }
-  finishLast(); pushUndo();
-  for (let i = 0; i < P.length; i++) if (P[i] === id) L[i] = v;
-  partsChanged(); status(`Painted ${what} ${activeName()}. ↶ undoes it.`, 1800);
+// v5.0: paint mode on a model with parts: a tap opens the tapped part's colour below (it no longer paints the part with
+// the chosen colour). An unpainted part gets a colour of its own first. The editor then offers "This part:" to move it to
+// another colour (or one of its own), and ⧉ Copy / 📋 Paste to copy a whole colour set-up between parts.
+function partRole(id) { // the colour (role index + 1) most of part id has, 0 = unpainted
+  const m = S.mini, P = m.parts, L = m.labels, c = new Uint32Array(256); if (!P || !id) return 0;
+  for (let i = 0; i < P.length; i++) if (P[i] === id) c[L[i]]++;
+  let b = 0, bn = 0; for (let v = 0; v < 256; v++) if (c[v] > bn) { bn = c[v]; b = v; } return b;
 }
+function partsIn(k) { // the part ids painted with colour k (role index + 1)
+  const m = S.mini, P = m.parts, L = m.labels; if (!P || !k) return [];
+  const c = new Uint32Array(65536); for (let i = 0; i < P.length; i++) if (P[i]) c[(P[i] << 8) | L[i]]++;
+  const out = [];
+  for (let id = 1; id < 256; id++) { let b = -1, bn = 0; for (let v = 0; v < 256; v++) { const n = c[(id << 8) | v]; if (n > bn) { bn = n; b = v; } } if (b === k) out.push(id); }
+  return out;
+}
+function uniqueRole(base) {
+  const has = (n) => S.mini.roles.some(r => r.toLowerCase() === n.toLowerCase());
+  if (!has(base)) return base; let i = 2; while (has(`${base} ${i}`)) i++; return `${base} ${i}`;
+}
+function relabelPart(id, k) { const m = S.mini, P = m.parts, L = m.labels; for (let i = 0; i < P.length; i++) if (P[i] === id) L[i] = k; }
+function nameAfterColour(id, n) { // names are colours: a named part moved to another colour takes that colour's name
+  if (!partName(id)) return; S.mini.partNames[id] = n; if (addProjName(S.project, n)) saveProject(S.project);
+}
+function openPartAt(ix, iy) {
+  const m = S.mini, w = S.orig.width, id = m.parts[iy * w + ix];
+  if (!id) { S.tapPart = 0; updateHint(); status('That isn\'t in a part. Make it one in 🧩 Parts (✦ Pick), then tap it here.', 3000); return; }
+  S.tapPart = id;
+  let k = partRole(id); const nm = partName(id), what = nm ? `“${nm}”` : 'That part';
+  if (!k) { // not painted yet: give it a colour (its name's, or a new one with the photo's colour)
+    if (m.roles.length >= 250) { status('That is the most colours a miniature can have.', 2500); return; }
+    finishLast(); pushUndo();
+    let i = nm ? ensureRole(nm) : -1;
+    if (i < 0) { const n = uniqueRole('Colour ' + (m.roles.length + 1)); m.roles.push(n); i = m.roles.length - 1; S.keepRole = n; }
+    k = i + 1; relabelPart(id, k);
+    const n = m.roles[i]; if (!m.paint[n] || !nm) m.paint[n] = photoPaint(n) || m.paint[n] || specFromPaint(S.paints[(i * 7 + 3) % S.paints.length]);
+    S.active = i; S.edRole = null; partsChanged(); updateHint();
+    status(`${what} wasn't painted: it's now “${n}”. Choose its paint below.`, 3000);
+  } else { S.active = k - 1; S.edRole = null; renderPalette(); updateHint();
+    status(`${what}: ${m.roles[k - 1]}`, 1200); }
+  updateOverlay(); requestAnimationFrame(draw);
+}
+// the colour clipboard (kept between models)
+function getClip() { if (S.clip === undefined) { try { S.clip = JSON.parse(localStorage.getItem('mp-clip') || 'null'); } catch { S.clip = null; } } return S.clip; }
+function setClip(c) { S.clip = c; try { localStorage.setItem('mp-clip', JSON.stringify(c)); } catch {} }
 
 // ---------- tools & panel UI ----------
 // Tapping the chosen tool again chooses nothing: then one finger moves the picture (instead of two).
 document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool === S.tool ? 'none' : b.dataset.tool)));
 const HINTS = {
-  part: () => `Tap a part to paint it <b>${esc(activeName())}</b>.`,
+  part: () => 'Tap a part to see and change its colour (below).',
   fill: () => `Tap a part to paint it <b>${esc(activeName())}</b>. Tapping a colour replaces it. Drag to move, pinch to zoom.`,
   brush: () => `Drag to paint <b>${esc(activeName())}</b>. Two fingers move and zoom.`,
   erase: () => 'Tap a painted bit to remove it, or drag to rub out. Two fingers move and zoom.',
@@ -1716,7 +1752,7 @@ function renderPalette() {
     const b = document.createElement('button');
     b.className = 'chip pal' + (i === S.active ? ' on' : '') + (used[i + 1] ? ' used' : '');
     b.innerHTML = `<span class="sw" style="background:${p ? p.hex : UNPAINTED_BG}"></span>${esc(r)}`;
-    b.title = i === S.active ? 'Its paint is below' : `Paint with ${r}`;
+    b.title = i === S.active ? 'Its paint is below' : S.byParts ? `Show ${r}'s paint` : `Paint with ${r}`;
     b.onclick = () => { if (i !== S.active) setActive(i); };
     box.appendChild(b);
   });
@@ -2095,7 +2131,7 @@ function openPaintEditor(role) {
     tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
     for (const k in pane) pane[k].classList.toggle('hidden', k !== t); };
   tabs.querySelectorAll('button').forEach(b => b.onclick = () => showTab(b.dataset.t));
-  body.appendChild(tabs); for (const k in pane) body.appendChild(pane[k]);
+  body.appendChild(peHead(role)); body.appendChild(tabs); for (const k in pane) body.appendChild(pane[k]);
   const sync = () => { view(); renderPalette(); };
   const changed = () => { renderPalette(); requestPaint(); saveSoon(); };
   // 🎨 Colour: the paint itself
@@ -2150,7 +2186,7 @@ function openPaintEditor(role) {
   mkP('folds', 'Follow folds', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
   mkP('sx', 'Shift ↔', 0, 1, 0.01, v => Math.round(v * 100) + '%', PAT_ONLY);
   mkP('sy', 'Shift ↕', 0, 1, 0.01, v => Math.round(v * 100) + '%', PAT_ONLY);
-  patOpts.appendChild(h(`<div class="small">A blend runs from the paint (at From) into Colour 2 (at To): along the Angle (90° = top to bottom), or out from the Centre for Radial. Drag its points on the picture (From, To and, for Radial, the centre), or use the sliders. Follow surface bends it round each part as if rounded like a sleeve; Follow folds ripples it over the folds in the photo. Every part with this colour gets the pattern: for one part only, give it its own colour (🏷 Name it in 🧩 Parts).</div>`));
+  patOpts.appendChild(h(`<div class="small">A blend runs from the paint (at From) into Colour 2 (at To): along the Angle (90° = top to bottom), or out from the Centre for Radial. Drag its points on the picture (From, To and, for Radial, the centre), or use the sliders. Follow surface bends it round each part as if rounded like a sleeve; Follow folds ripples it over the folds in the photo. Every part with this colour gets the pattern: for one part only, tap it and choose This part: ＋ A colour of its own.</div>`));
   const patView = () => { const p = cur(), P = p?.pattern;
     kinds.querySelectorAll('.chip').forEach(b => { b.classList.toggle('on', (P ? P.kind : '') === b.dataset.k); b.disabled = !p; });
     patOpts.classList.toggle('hidden', !P);
@@ -2192,6 +2228,7 @@ function openPaintEditor(role) {
     if (!n || n === role || m.roles.includes(n)) return;
     m.roles[m.roles.indexOf(role)] = n;
     if (m.paint[role]) { m.paint[n] = m.paint[role]; delete m.paint[role]; }
+    for (const [id, pn] of Object.entries(m.partNames || {})) if (pn === role) nameAfterColour(+id, n); // (names are colours)
     partsChanged(); openPaintEditor(n);
   };
   acts.querySelector('#pe-del').onclick = () => {
@@ -2213,6 +2250,64 @@ function openPaintEditor(role) {
   S.edView = view; S.patView = patView;
   showTab(S.peTab === 'finish' ? 'colour' : S.peTab || 'colour');
   sync();
+}
+
+// v5.0: the top of the paint editor: the part tapped (and which colour it's in, which it can move to: another colour or
+// one of its own), and ⧉ Copy / 📋 Paste, which copies a colour's whole set-up (paint, shade, wash, highlight, finish,
+// pattern or blend) onto another colour: all its parts, or just the part tapped.
+function peHead(role) {
+  const m = S.mini, k = m.roles.indexOf(role) + 1, parts = m.parts && m.parts.length === m.labels.length ? partsIn(k) : [];
+  const tp = S.byParts && S.tapPart && parts.includes(S.tapPart) ? S.tapPart : 0, nm = tp ? partName(tp) : '';
+  const others = parts.length - (tp ? 1 : 0);
+  const line = tp ? `${nm ? '“' + esc(nm) + '”' : 'This part'}${nm.toLowerCase() === role.toLowerCase() ? '' : ` · in <b>${esc(role)}</b>`}${others ? ` <span class="dim">(+ ${others} other part${others > 1 ? 's' : ''})</span>` : ''}`
+    : `<b>${esc(role)}</b>${parts.length ? ` <span class="dim">· ${parts.length} part${parts.length > 1 ? 's' : ''}</span>` : ''}`;
+  const el = h(`<div class="pehead"><div class="row"><span class="grow small pe-what">${line}</span>
+    <button class="pe-copy" title="Copy this colour's set-up">⧉ Copy</button><button class="pe-paste" title="Paste a copied colour set-up here">📋 Paste</button></div>
+    <div class="row small pe-part hidden"><span>This part:</span><select class="grow"></select></div>
+    <div class="row small pe-pastewhere hidden"><span class="grow">Paste <b class="pe-clipname"></b> onto:</span><button data-w="all"></button><button data-w="one"></button><button data-w="x" title="Cancel">✕</button></div></div>`);
+  const clip = getClip(), pb = el.querySelector('.pe-paste');
+  pb.disabled = !clip; if (clip) pb.title = `Paste “${clip.from}” here`;
+  el.querySelector('.pe-copy').onclick = () => { const p = m.paint[role];
+    if (!p) { status('Nothing to copy: this colour is unpainted.', 2000); return; }
+    setClip({ from: role, spec: clone(p) }); pb.disabled = false; pb.title = `Paste “${role}” here`;
+    status(`Copied “${role}”. Tap a part, then 📋 Paste.`, 2500); };
+  const done = (msg, r) => { S.edRole = null; if (r != null) S.active = r; partsChanged(); status(msg, 2500); };
+  const paste = (one) => { const c = getClip(); if (!c) return;
+    finishLast(); pushUndo();
+    let r = role;
+    if (one) r = ownColour(tp);
+    if (!r) return;
+    m.paint[r] = clone(c.spec);
+    done(`Pasted “${c.from}” onto ${one ? (nm ? '“' + nm + '”' : 'this part') : r === role && parts.length > 1 ? `all ${parts.length} parts in “${r}”` : `“${r}”`}. ↶ undoes it.`, m.roles.indexOf(r)); };
+  const where = el.querySelector('.pe-pastewhere');
+  pb.onclick = () => { const c = getClip(); if (!c) return;
+    if (!tp || !others) { paste(false); return; }
+    el.querySelector('.pe-clipname').textContent = `“${c.from}”`;
+    where.querySelector('[data-w="all"]').textContent = `All ${parts.length} parts`;
+    where.querySelector('[data-w="one"]').textContent = 'Just this part';
+    where.classList.toggle('hidden'); };
+  where.querySelectorAll('button').forEach(b => b.onclick = () => { where.classList.add('hidden'); if (b.dataset.w !== 'x') paste(b.dataset.w === 'one'); });
+  // This part: [colour ▾]: move the part tapped to another colour, or give it its own (a copy of this one to change)
+  if (tp) {
+    const row = el.querySelector('.pe-part'), sel = row.querySelector('select'); row.classList.remove('hidden');
+    const used = new Uint8Array(256); for (const v of m.labels) used[v] = 1; const shown = shownRoles(m, used);
+    sel.innerHTML = m.roles.map((r, i) => shown[i] || i === k - 1 ? `<option value="${i}"${i === k - 1 ? ' selected' : ''}>${esc(r)}</option>` : '').join('')
+      + (others ? '<option value="own">＋ A colour of its own (a copy of this one)</option>' : '');
+    sel.onchange = () => { finishLast(); pushUndo();
+      if (sel.value === 'own') { const r = ownColour(tp); if (r) done(`${nm ? '“' + nm + '”' : 'This part'} has its own colour now: “${r}”.`, m.roles.indexOf(r)); return; }
+      const i = +sel.value; relabelPart(tp, i + 1); nameAfterColour(tp, m.roles[i]);
+      done(`${nm ? '“' + nm + '”' : 'This part'} is ${m.roles[i]} now. ↶ undoes it.`, i); };
+  }
+  return el;
+}
+// Gives part id a colour of its own, a copy of its colour now (named after the part, or after the colour, made unique);
+// the part is relabelled (and, if named, renamed to it). Returns the new colour's name (null when there's no room).
+function ownColour(id) {
+  const m = S.mini, k = partRole(id), old = m.roles[k - 1]; if (m.roles.length >= 250) { status('That is the most colours a miniature can have.', 2500); return null; }
+  const n = uniqueRole(partName(id) || old || 'Colour');
+  m.roles.push(n); if (old && m.paint[old]) m.paint[n] = clone(m.paint[old]);
+  relabelPart(id, m.roles.length); nameAfterColour(id, n); S.keepRole = n;
+  return n;
 }
 
 // ---------- schemes ----------
@@ -2650,7 +2745,7 @@ async function openMini(id) {
   S.project = projById(m.projectId); applyProjectTo(m, S.project); closeHome();
   S.mini = m; S.undo = []; $('btn-undo').disabled = true;
   S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; S.prefShift = 0; S.active = 0;
-  S.joinSel = 0; S.selPart = 0; S.edRole = null; S.trSel = -1; S.trPlace = null; S.trMove = false; S.trAdd = false; S.warp = null;
+  S.joinSel = 0; S.selPart = 0; S.tapPart = 0; S.edRole = null; S.trSel = -1; S.trPlace = null; S.trMove = false; S.trAdd = false; S.warp = null;
   localStorage.setItem('mp-last', id);
   $('mini-name').textContent = m.name;
   const bmp = await createImageBitmap(m.photo);

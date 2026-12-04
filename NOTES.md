@@ -329,6 +329,9 @@
 - v4.4 (2026-12-04): the lock now takes 0.8 s (1.5 s was too long), and while locked the picture can be panned and
   pinch/wheel-zoomed (canvas pointerdowns don't unlock; taps and strokes on it do nothing). Anything else (the panel,
   header, the button again, a key) unlocks it.
+- v4.5 (2026-12-04): ⋮ → **Save before / after (PNG)** (`beforeAfter()`): the photo and the painted picture side by
+  side (one above the other when the photo is more than 1.3× wider than tall), a dark 2% gap, "Before" / "After"
+  labels top-left. Full resolution, like Save painted image (no outlines overlay).
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

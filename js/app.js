@@ -3,7 +3,7 @@ import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '4.4';
+export const VERSION = '4.5';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -41,6 +41,20 @@ function status(msg, ms) {
   el.textContent = msg; el.classList.remove('hidden');
   clearTimeout(status.t);
   if (ms) status.t = setTimeout(() => el.classList.add('hidden'), ms);
+}
+// v4.5: the photo and the painted picture side by side (one above the other for a wide photo), labelled
+function beforeAfter() {
+  const w = S.origCv.width, h = S.origCv.height, wide = w > h * 1.3, g = Math.round(Math.max(w, h) * 0.02);
+  const c = document.createElement('canvas'); c.width = wide ? w : w * 2 + g; c.height = wide ? h * 2 + g : h;
+  const x = c.getContext('2d'); x.fillStyle = '#15171c'; x.fillRect(0, 0, c.width, c.height);
+  const at = [[0, 0], wide ? [0, h + g] : [w + g, 0]];
+  x.drawImage(S.origCv, ...at[0]); x.drawImage(S.outCv, ...at[1]);
+  const fs = Math.max(12, Math.round(Math.min(w, h) * 0.045)), pad = Math.round(fs * 0.4);
+  x.font = `600 ${fs}px system-ui, sans-serif`; x.textBaseline = 'top';
+  ['Before', 'After'].forEach((t, k) => { const [ox, oy] = at[k], tw = x.measureText(t).width;
+    x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(ox + pad, oy + pad, tw + pad * 2, fs + pad * 1.4);
+    x.fillStyle = '#fff'; x.fillText(t, ox + pad * 2, oy + pad * 1.7); });
+  return c;
 }
 function download(name, blobOrUrl) {
   const a = document.createElement('a');
@@ -2186,6 +2200,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
   const add = (label, fn) => { const b = h(`<button>${label}</button>`); b.onclick = () => { fn(); }; menu.appendChild(b); };
   add('Import photo', () => { closeSheet(); $('file-photo').click(); });
   if (S.mini) add('Save painted image (PNG)', () => { S.outCv.toBlob(b => download((S.mini.name || 'mini') + '.png', b)); closeSheet(); });
+  if (S.mini) add('Save before / after (PNG)', () => { beforeAfter().toBlob(b => download((S.mini.name || 'mini') + '-before-after.png', b)); closeSheet(); });
   if (S.mini) add('Crop photo', () => { closeSheet(); setTool('crop'); status('Drag a box around the miniature', 2500); });
   add('Fit to screen', () => { fitView(); closeSheet(); });
   add(`AI select engine: ${aiEngine() === 'gpu' ? 'Graphics chip (experimental)' : 'CPU (reliable)'} – change`, () => {

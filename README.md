@@ -63,7 +63,7 @@ shading. Every area with the same colour takes the same paint.
    **Outlines** draws a line where colours meet.
 6. **Schemes** save the colours: apply one to another miniature or to *all* of them, duplicate it to try
    variations, share it as a link or file.
-7. **⋮ More**: save the painted image as a PNG, manage your paints, back up / restore everything as one file.
+7. **⋮ More**: save the painted image as a PNG (or before / after side by side), manage your paints, back up / restore everything as one file.
 
 ## Offline and storage
 - Everything runs on the device. The first time, the AI model (SlimSAM, ~14 MB) and the

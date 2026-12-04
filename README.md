@@ -123,6 +123,7 @@ Screenshots go to `tools/out/`.
 between its models, ⇄ Transfer, and older models going into "My models".
 
 `node tools/blend-test.js [photo]` (quick, no AI): ◐ Blend linear / radial / reversed / whole colour, dragging its points.
+`node tools/sidebyside-test.js` (quick, no AI): 🖼 Side by side on the project screen (photos on top, painted beneath).
 `node tools/rename-test.js [photo]` (quick, no AI): renaming a name on all the project's models, this model only, joining two names.
 `node tools/namefrom-test.js [photo]` (quick, no AI): ✨ Name from project's sheet and applying it.
 `node tools/namer-team-eval.js [--reuse]` (the main test: four painted models of one team), `node tools/namer-eval.js`, `node tools/namer-backup-eval.js <back-up.json>` (real AI, minutes): how well it names parts.

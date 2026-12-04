@@ -4,7 +4,7 @@ import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 
-export const VERSION = '5.6';
+export const VERSION = '5.7';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -56,6 +56,42 @@ function beforeAfter() {
   ['Before', 'After'].forEach((t, k) => { const [ox, oy] = at[k], tw = x.measureText(t).width;
     x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(ox + pad, oy + pad, tw + pad * 2, fs + pad * 1.4);
     x.fillStyle = '#fff'; x.fillText(t, ox + pad * 2, oy + pad * 1.7); });
+  return c;
+}
+// v5.7: a model's photo and painted picture (canvases), for the project's side-by-side image. The open model as it is;
+// another is painted off-screen: its data is swapped into S just for the paint, which is synchronous, so nothing else
+// ever sees the swap. It's painted in the project's colours, as it would be when opened.
+const SWAP = ['mini', 'orig', 'prep', 'refs', 'refsDirty', 'band', 'bandKey', 'warp', 'blendBX', 'blendRefKey', 'out', 'outCv', 'cleanPrep', 'cleanFor', 'cleanKey', 'partsVer', 'stroke'];
+const newCv = (w, hh) => { const c = document.createElement('canvas'); c.width = w; c.height = hh; return c; };
+async function paintedOf(m, p) {
+  const copy = (src) => { const c = newCv(src.width, src.height); c.getContext('2d').drawImage(src, 0, 0); return c; };
+  if (S.mini && S.orig && m.id === S.mini.id) { paintNow(true); return [copy(S.origCv), copy(S.outCv)]; }
+  migrate(m); applyProjectTo(m, p);
+  const bmp = await createImageBitmap(m.photo), w = bmp.width, hh = bmp.height, a = newCv(w, hh), g = a.getContext('2d', { willReadFrequently: true });
+  g.drawImage(bmp, 0, 0); if (!m.labels || m.labels.length !== w * hh) return [a, copy(a)];
+  const orig = g.getImageData(0, 0, w, hh), b = newCv(w, hh), keep = {};
+  for (const k of SWAP) keep[k] = S[k];
+  try { Object.assign(S, { mini: m, orig, prep: prepare(orig), refs: null, refsDirty: true, band: null, bandKey: null, warp: null, out: new ImageData(w, hh), outCv: b,
+      cleanPrep: null, cleanFor: null, cleanKey: null, partsVer: -1, stroke: null }); paintNow(true); }
+  finally { Object.assign(S, keep); }
+  return [a, b];
+}
+// the photos side by side along the top, the painted models beneath (each pair lined up), all at one height
+function sideBySide(pairs, names, showNames = true) {
+  const n = pairs.length, ar = pairs.map(([a]) => a.width / a.height), sumAr = ar.reduce((s, x) => s + x, 0);
+  let H = Math.min(1200, Math.max(...pairs.map(([a]) => a.height)));
+  const fit = (H) => H * sumAr + Math.round(H * 0.03) * (n + 1); // (the width: under 12,000 px and 40 M pixels, for phones)
+  while (H > 100 && (fit(H) > 12000 || fit(H) * H * 2.1 > 4e7)) H = Math.floor(H * 0.9);
+  const g = Math.round(H * 0.03), ws = ar.map(x => Math.round(H * x)), c = newCv(ws.reduce((s, x) => s + x, 0) + g * (n + 1), H * 2 + g * 3);
+  const x = c.getContext('2d'); x.fillStyle = '#15171c'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high';
+  const fs = Math.max(12, Math.round(H * 0.04)), pad = Math.round(fs * 0.4);
+  x.font = `600 ${fs}px system-ui, sans-serif`; x.textBaseline = 'top';
+  const tag = (t, ox, oy, maxW) => { while (t.length > 1 && x.measureText(t).width > maxW - pad * 4) t = t.slice(0, -2) + '…';
+    const tw = x.measureText(t).width; x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(ox + pad, oy + pad, tw + pad * 2, fs + pad * 1.4);
+    x.fillStyle = '#fff'; x.fillText(t, ox + pad * 2, oy + pad * 1.7); };
+  let ox = g;
+  pairs.forEach(([a, b], i) => { x.drawImage(a, ox, g, ws[i], H); x.drawImage(b, ox, g * 2 + H, ws[i], H);
+    if (showNames && names[i]) tag(names[i], ox, g, ws[i]); ox += ws[i] + g; });
   return c;
 }
 function download(name, blobOrUrl) {
@@ -920,7 +956,7 @@ function requestPaint() {
   if (paintQueued) return; paintQueued = true;
   requestAnimationFrame(() => { paintQueued = false; paintNow(); });
 }
-function paintNow() {
+function paintNow(noDraw = false) {
   if (!S.mini || !S.orig) return;
   const m = S.mini, roles = m.roles;
   const areaRole = new Int16Array(256).fill(-1);
@@ -966,7 +1002,7 @@ function paintNow() {
         shadeLab: lab(t.shadeHex), washLab: lab(t.washHex), hiLab: lab(t.hiHex) } }; }) : [];
   render(S.out, S.orig, paintPrep(), m.labels, areaRole, paints, S.refs, S.stroke || window.MP_NOBAND ? null : S.band, S.warp, trs); // (MP_NOBAND: for comparing in tests)
   S.outCv.getContext('2d').putImageData(S.out, 0, 0);
-  draw();
+  if (!noDraw) draw();
 }
 
 // ---------- overlay ----------
@@ -2573,6 +2609,36 @@ function applyProjectTo(m, p) {
     if (src.pattern && mine && mine.kind === src.pattern.kind) for (const key of PLACE_KEYS) if (key in mine) src.pattern[key] = mine[key];
     m.paint[r] = src; }
 }
+// ---------- 🖼 Side by side (v5.7): the project's models, photos along the top and painted beneath, as one image ----------
+async function sideBySideSheet(p, ms) {
+  const added = (m) => parseInt(m.id.slice(0, -5), 36) || 0; // (ids start with the time they were made: in the order added)
+  let order = ms.slice().sort((a, b) => added(a) - added(b)).map(m => m.id), on = new Set(order), names = true, tok = 0;
+  const byId = new Map(ms.map(m => [m.id, m])), done = new Map(); // (id → [photo, painted] canvases, painted once)
+  openSheet('🖼 Side by side', (body) => {
+    body.appendChild(h('<p class="small">The photos along the top and the painted models beneath, as one image. Untick models to leave them out; ↑ moves one left.</p>'));
+    const list = h('<div class="sbs-list"></div>'), prev = h('<div class="sbs-prev small dim">Painting the models…</div>');
+    const opts = h('<label class="chk small"><input type="checkbox" checked> Names on the photos</label>');
+    const save = h('<p><button class="primary sbs-save" disabled>⬇ Save image</button></p>');
+    body.append(list, opts, prev, save);
+    let img = null;
+    const rows = () => { list.innerHTML = '';
+      order.forEach((id, i) => { const m = byId.get(id), r = h(`<div class="sbs-row"><label class="chk"><input type="checkbox"${on.has(id) ? ' checked' : ''}></label><img src="${m.thumb}" alt=""><span class="grow">${esc(m.name)}</span><button class="sbs-up" title="Move left"${i ? '' : ' disabled'}>↑</button></div>`);
+        r.querySelector('input').onchange = (e) => { e.target.checked ? on.add(id) : on.delete(id); build(); };
+        r.querySelector('.sbs-up').onclick = () => { order.splice(i - 1, 0, order.splice(i, 1)[0]); rows(); build(); };
+        list.appendChild(r); }); };
+    const build = async () => { const t = ++tok, ids = order.filter(id => on.has(id)); save.firstChild.disabled = true;
+      if (!ids.length) { prev.textContent = 'Tick at least one model.'; img = null; return; }
+      for (const id of ids) if (!done.has(id)) { prev.textContent = `Painting ${byId.get(id).name}…`; await new Promise(r => setTimeout(r, 20));
+        const m = id === S.mini?.id ? S.mini : await DB.get('minis', id); done.set(id, await paintedOf(m, p)); if (t !== tok) return; }
+      img = sideBySide(ids.map(id => done.get(id)), ids.map(id => byId.get(id).name), names);
+      prev.innerHTML = ''; const pv = newCv(1, 1), k = Math.min(1, 1600 / img.width); pv.width = Math.round(img.width * k); pv.height = Math.round(img.height * k);
+      pv.getContext('2d').drawImage(img, 0, 0, pv.width, pv.height); prev.appendChild(pv);
+      prev.appendChild(h(`<div class="small dim">${img.width} × ${img.height} pixels</div>`)); save.firstChild.disabled = false; };
+    opts.querySelector('input').onchange = (e) => { names = e.target.checked; build(); };
+    save.firstChild.onclick = () => { if (img) img.toBlob(b => download(`${(p.name || 'project').replace(/[^\w -]+/g, '')}-side-by-side.jpg`, b), 'image/jpeg', 0.92); };
+    rows(); build();
+  });
+}
 // ---------- renaming a name (v5.6) ----------
 // Names are colours, so renaming one (✎ Rename colour in the paint editor, or tapping it on the project screen) renames
 // the colour and the parts named after it. By default on all the project's models and in the project's names and
@@ -2705,8 +2771,9 @@ async function openHome(view = 'projects') {
   const title = h(`<div class="row proj-title"><div class="grow"><h2>${esc(p.name)}</h2><div class="small">${p.category ? esc(p.category) : 'No category'}</div></div><button class="hp-menu" title="Rename, category, delete">⋯</button></div>`);
   title.querySelector('.hp-menu').onclick = () => projectMenu(p, ms);
   inner.appendChild(title);
-  const imp = h('<div class="row"><button class="primary hp-import">＋ Add a model (photo)</button></div>');
-  imp.querySelector('button').onclick = () => { S.importTo = p; $('file-photo').click(); };
+  const imp = h(`<div class="row"><button class="primary hp-import">＋ Add a model (photo)</button>${ms.length ? '<button class="hp-sbs" title="All the models, photos along the top and painted beneath, as one image">🖼 Side by side</button>' : ''}</div>`);
+  imp.querySelector('.hp-import').onclick = () => { S.importTo = p; $('file-photo').click(); };
+  if (ms.length) imp.querySelector('.hp-sbs').onclick = () => sideBySideSheet(p, ms);
   inner.appendChild(imp);
   inner.appendChild(h(`<div class="sec">Models</div>`));
   const list = h('<div class="list"></div>');
@@ -3077,6 +3144,6 @@ async function start() {
   }
 }
 start();
-window.MP = { S, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
+window.MP = { S, sideBySideSheet, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
   nameFromProject, applyNames, closeHome, closeSheet, setPartName,
   blendHandles: () => { const bc = blendCtx(); if (!bc) return null; const q = blendPts(bc.P, bc.box), v = S.view, r = cv.getBoundingClientRect(), o = {}; for (const k of ["from", "to", "centre"]) if (q[k]) o[k] = [r.left + v.x + q[k][0] * v.s, r.top + v.y + q[k][1] * v.s]; return o; } };

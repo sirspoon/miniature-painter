@@ -449,6 +449,14 @@
   a new name already in use joins the two (labels of old → nu's role, roles shifted), and when both have different
   colours the sheet asks whose colour stays (chips); a join keeps the existing name's spelling. Other models aren't
   undoable (↶ is the open model only). Test: tools/rename-test.js (13 checks).
+- v5.7 (2026-12-04): **🖼 Side by side** (project screen, next to ＋ Add a model): one image with the project's models'
+  photos along the top and their painted pictures beneath, each pair lined up, all scaled to one height (≤ 1200 px;
+  shrunk to stay under 12,000 px wide and 40 M pixels for phones). Sheet `sideBySideSheet`: tick models, ↑ moves one
+  left (starts in the order added: ids begin with the time), "Names on the photos", a preview, ⬇ Save image (JPEG 0.92,
+  `<project>-side-by-side.jpg`). Other models' painted pictures aren't stored, so `paintedOf(m, p)` paints each
+  off-screen: it swaps the model's data into S (`SWAP` keys) for `paintNow(true)` (no draw) and puts it back; that
+  part is synchronous, so nothing else sees it. Painted in the project's colours (`applyProjectTo`, as on opening),
+  not saved. The open model is copied as it is. Test: tools/sidebyside-test.js (7 checks).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

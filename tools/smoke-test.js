@@ -278,7 +278,8 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     ok(g.n >= 4 && g.shown, `✨ Parts finds parts and shows them (${g.n})`);
     ok(g.base > 0, `...and the base is painted (${g.base} px)`);
     await page.click('[data-mode="paint"]');
-    ok(await page.evaluate(() => MP.S.mode === 'paint' && MP.S.tool === 'fill'), '🎨 Paint mode brings the paint tools back');
+    ok(await page.evaluate(() => MP.S.mode === 'paint' && MP.S.tool === 'fill' && MP.S.byParts), '🎨 Paint mode brings the palette back');
+    ok(await page.evaluate(() => ['tools', 'tool-opts'].every(id => document.getElementById(id).classList.contains('hidden'))), 'v2.8: with parts, Paint hides the drawing tools (Tap fill, Brush, Eraser, Snap, Keep other colours)');
     const r = await page.evaluate(async () => {
       const S = MP.S, w = S.orig.width, P = S.mini.parts, L = S.mini.labels, cnt = new Map();
       for (let i = 0; i < P.length; i++) if (P[i] && !L[i]) cnt.set(P[i], (cnt.get(P[i]) || 0) + 1);
@@ -291,10 +292,10 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
       while (S.decoding || S.tapQueue.length) await new Promise(r => setTimeout(r, 30));
       let inPart = 0, outside = 0, partFree = 0;
       for (let i = 0; i < P.length; i++) { const ch = S.mini.labels[i] === v && before[i] !== v; if (P[i] === pid && !before[i]) partFree++; if (ch && P[i] === pid) inPart++; else if (ch) outside++; }
-      return { inPart, outside, partFree, part: !!(S.last && S.last.part) };
+      return { inPart, outside, partFree, nPart: P.filter(x => x === pid).length, all: P.every((x, i) => x !== pid || S.mini.labels[i] === v) };
     });
-    ok(r.part && r.inPart >= 0.99 * r.partFree && r.outside === 0, `tapping a guessed part paints that part and nothing else (specks aside) (${r.inPart}/${r.partFree} px, ${r.outside} outside)`);
-    await page.click('#last-undo');
+    ok(r.all && r.outside === 0, `tapping a part paints the whole part at once and nothing else (${r.inPart}/${r.partFree} unpainted px, ${r.nPart} in part, ${r.outside} outside)`);
+    await page.click('#btn-undo');
     // ✂ Split breaks the biggest part up (or says it can't); 🔗 Join puts two parts together; ↶ undoes
     const nParts = () => page.evaluate(() => { const s = new Set(MP.S.mini.parts); s.delete(0); return s.size; });
     const big = () => page.evaluate(() => { const S = MP.S, P = S.mini.parts, w = S.orig.width, cnt = new Map(); for (const v of P) if (v) cnt.set(v, (cnt.get(v) || 0) + 1);

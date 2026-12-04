@@ -22,7 +22,8 @@ shading. Every area with the same colour takes the same paint.
    any of it is off-screen. Tapping something that already has a colour repaints it.
    Tapping the chosen colour again (or 🎨 Paint…) opens its paint editor in the panel under the picture, so the
    picture changes as you tap paints; its top row switches to your other colours, and ✓ Done goes back.
-   **🧩 Parts / 🎨 Paint** at the top of the panel switch between two modes (a model opens in Parts). Once parts
+   **🧩 Parts / 🎨 Paint** at the top of the panel switch between two modes (a model opens in Parts). Once the model
+   has parts, Paint mode is just the colours: a tap paints the whole part, and the drawing tools are left to Parts. Once parts
    have names, the Paint palette shows just their colours (in a colour photo each starts as the part's colour in the
    photo; 📷 Photo colour in a colour's paint editor takes it again) (and, under "Other colours", any others in use). **Parts** (optional) is for marking out
    the parts first: **✨ Find parts** lets the AI find them all (it outlines the whole model first, so the background is left out and

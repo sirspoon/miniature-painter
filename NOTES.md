@@ -189,6 +189,14 @@
   headings). ✓ Done closes it; switching mode or opening a model closes it too. Opening/closing refits a picture that
   hasn't been moved (`refitSoon`). Other sheets (name, schemes, menu) are still the modal `#sheet`.
 
+- v2.8 (2026-12-04): the owner found Paint mode cluttered with things that belong to Parts. Once the model has parts
+  (`hasParts`), Paint mode (`S.byParts`, set by `updateByParts`, run from renderPalette and setMode) hides Tap fill /
+  Brush / Eraser and the Snap / Keep other colours row; a tap paints the whole tapped part with the chosen colour at
+  once (`paintPartAt`: no AI, no sizes bar, ↶ undoes; outside any part it says to make one in Parts). Without parts,
+  Paint mode keeps its tools as before. **🏷 Paint parts by their names** shows only while a named part isn't all
+  painted in its name's colour (`namesToPaint`). Note: labels (paint) and parts are still separate layers, so reshaping
+  a part in Parts after painting doesn't move its paint; tapping the part again repaints it.
+
 ## Ideas / to do (owner's wishes)
 - **AI checks the parts** (level 2 of the v2.1 discussion, not built yet): flag parts that look wrong
   (low SAM agreement, ragged edges) for a quick look.

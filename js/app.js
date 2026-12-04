@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '2.7';
+export const VERSION = '2.8';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1062,7 +1062,7 @@ function setMode(mode) {
   if (mode === 'parts') { S.paintTool = S.tool === 'none' ? S.paintTool : S.tool; S.mode = 'parts'; setTool('none'); }
   else { S.mode = 'paint'; S.joinSel = 0; setTool(S.paintTool || 'fill'); }
   document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
-  for (const id of ['tools', 'palette']) $(id).classList.toggle('hidden', S.mode !== 'paint');
+  $('palette').classList.toggle('hidden', S.mode !== 'paint'); updateByParts();
   for (const id of ['ptools', 'parts-opts']) $(id).classList.toggle('hidden', S.mode !== 'parts');
   updateSelRow(); if (S.mode === 'paint') renderPalette();
   setPtool(S.mode === 'parts' ? S.ptool : S.ptool, true);
@@ -1081,7 +1081,7 @@ function setPtool(t, keep) {
 function updateToolOpts() {
   const parts = S.mode === 'parts', t = parts ? S.ptool : S.tool;
   $('brush-opt').classList.toggle('hidden', !brushTool());
-  $('tool-opts').classList.toggle('hidden', S.tool === 'crop' || (parts && !(t === 'brush' || t === 'erase' || t === 'pick')));
+  $('tool-opts').classList.toggle('hidden', S.tool === 'crop' || (parts ? !(t === 'brush' || t === 'erase' || t === 'pick') : !!S.byParts));
   $('protect-opt').classList.toggle('hidden', parts);
   $('give-opt').classList.toggle('hidden', !(parts && t === 'erase'));
 }
@@ -1390,6 +1390,7 @@ cv.addEventListener('wheel', (e) => { e.preventDefault(); const [x, y] = localXY
 function onTap(ix, iy) {
   const w = S.orig.width, h = S.orig.height, x = (ix + 0.5) / w, y = (iy + 0.5) / h;
   if (S.mode === 'parts') { partTap(ix, iy); return; }
+  if (S.byParts) { paintPartAt(ix, iy); return; }
   if (S.tool === 'erase') {
     if (!S.mini.labels[iy * w + ix] && !S.tapQueue.length) { status('Nothing painted there. Drag to rub out, or tap a painted bit.', 2200); return; }
     S.tapQueue = S.tapQueue.filter(q => q.kind !== 'more' || q.started);
@@ -1403,10 +1404,33 @@ function onTap(ix, iy) {
   runQueue();
 }
 
+// Paint mode on a model with parts: a tap paints the whole part with the chosen colour (no AI, no sizes). The drawing
+// tools (Tap fill, Brush, Eraser, Snap, Keep other colours) are hidden then: changing what's in a part is done in Parts.
+function hasParts() { const P = S.mini && S.mini.parts; if (!P || P.length !== S.mini.labels.length) return false; for (let i = 0; i < P.length; i++) if (P[i]) return true; return false; }
+function updateByParts() {
+  const on = !!S.mini && S.mode === 'paint' && hasParts();
+  if (on && S.tool !== 'fill' && S.tool !== 'crop') setTool('fill');
+  if (on !== !!S.byParts) { S.byParts = on; updateToolOpts(); updateHint(); }
+  $('tools').classList.toggle('hidden', S.mode !== 'paint' || on);
+}
+function paintPartAt(ix, iy) {
+  const m = S.mini, w = S.orig.width, P = m.parts, id = P[iy * w + ix];
+  if (!m.roles.length) { status('Add a colour first', 2000); return; }
+  if (!id) { status('That isn\'t in a part. Make it one in 🧩 Parts (✦ Pick), then paint it here.', 3000); return; }
+  const v = S.active + 1, L = m.labels; let n = 0;
+  for (let i = 0; i < P.length; i++) if (P[i] === id && L[i] !== v) n++;
+  const nm = partName(id), what = nm ? `“${nm}”` : 'that part';
+  if (!n) { status(`${what} is already ${activeName()}`, 1500); return; }
+  finishLast(); pushUndo();
+  for (let i = 0; i < P.length; i++) if (P[i] === id) L[i] = v;
+  partsChanged(); status(`Painted ${what} ${activeName()}. ↶ undoes it.`, 1800);
+}
+
 // ---------- tools & panel UI ----------
 // Tapping the chosen tool again chooses nothing: then one finger moves the picture (instead of two).
 document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool === S.tool ? 'none' : b.dataset.tool)));
 const HINTS = {
+  part: () => `Tap a part to paint it <b>${esc(activeName())}</b> (tap the chosen colour again to change its paint). To change the parts themselves, go to 🧩 Parts.`,
   fill: () => `Tap a part to paint it <b>${esc(activeName())}</b>. Tapping a colour replaces it. Drag to move, pinch to zoom.`,
   brush: () => `Drag to paint <b>${esc(activeName())}</b>. Two fingers move and zoom.`,
   erase: () => 'Tap a painted bit to remove it, or drag to rub out. Two fingers move and zoom.',
@@ -1437,7 +1461,7 @@ function setTool(t) {
   updateHint();
 }
 function updateHint() {
-  $('hint').innerHTML = S.mode === 'parts' ? (PHINTS[S.ptool] || '') : (HINTS[S.tool] || (() => ''))();
+  $('hint').innerHTML = S.mode === 'parts' ? (PHINTS[S.ptool] || '') : (HINTS[S.byParts && S.tool === 'fill' ? 'part' : S.tool] || (() => ''))();
 }
 function updateLastBar() {
   const t = S.last;
@@ -1515,8 +1539,17 @@ function renderPalette() {
   const r = m.roles[S.active], p = r && m.paint[r];
   $('active-info').innerHTML = r ? `<b>${esc(r)}</b> · ${p ? esc(p.name || p.hex) + (p.metal ? ' · metallic' : '') : 'not painted (shows the photo)'}` : 'Add a colour to start';
   $('btn-paint').disabled = !r;
-  $('btn-byname').classList.toggle('hidden', !(m.parts && m.partNames && Object.keys(m.partNames).length));
+  $('btn-byname').classList.toggle('hidden', !namesToPaint(m));
+  updateByParts();
   $('scheme-name').textContent = m.schemeName ? `Scheme: ${m.schemeName}` : '';
+}
+// 🏷 Paint parts by their names is offered only while a named part isn't all painted with its name's colour
+function namesToPaint(m) {
+  const P = m.parts, N = m.partNames; if (!P || !N || P.length !== m.labels.length) return false;
+  const want = new Int16Array(256);
+  for (const [id, n] of Object.entries(N)) want[id] = m.roles.findIndex(r => r.toLowerCase() === n.toLowerCase()) + 1 || -1;
+  const L = m.labels; for (let i = 0; i < P.length; i++) { const w = want[P[i]]; if (w && L[i] !== w) return true; }
+  return false;
 }
 $('btn-paint').onclick = () => { const r = S.mini && S.mini.roles[S.active]; if (r) openPaintEditor(r); };
 

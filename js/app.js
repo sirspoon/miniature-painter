@@ -3,7 +3,7 @@ import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '3.8';
+export const VERSION = '3.9';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -56,6 +56,37 @@ const protectOn = () => $('protect').checked;
 const UNPAINTED_BG = 'repeating-conic-gradient(#555 0 25%,#333 0 50%) 0/10px 10px';
 
 // ---------- AI select (worker) ----------
+// AI 3D shape (v3.9, experimental): the depth map comes from depth-worker.js, once per photo (kept in mini.depth);
+// mini.shape 'ai' makes patterns and transfers follow it instead of the parts' outlines.
+function depthWorker() {
+  if (S.depthW) return S.depthW;
+  const w = S.depthW = new Worker(new URL('./depth-worker.js', import.meta.url), { type: 'module' }), files = {};
+  w.onmessage = (ev) => { const m = ev.data;
+    if (m.type === 'progress') { files[m.file] = [m.loaded, m.total]; let a = 0, b = 0; for (const k in files) { a += files[k][0]; b += files[k][1]; }
+      status(`Downloading the AI 3D model ${Math.round(100 * a / b)}% (first time only, ~27 MB)`); }
+    else if (m.type === 'working') status('Working out the 3D shape… (a few seconds)');
+    else if (m.type === 'depth' || m.type === 'error') { const q = S.depthWant; S.depthWant = null;
+      if (!q || q.token !== m.token) return;
+      if (m.type === 'error') { status('The AI 3D shape failed: ' + m.message, 4000); return; }
+      q.mini.depth = { w: m.w, h: m.h, data: new Uint16Array(m.data) }; saveSoon();
+      if (q.mini === S.mini) { S.warp = null; requestPaint(); status(`3D shape ready (${(m.ms / 1000).toFixed(1)}s): patterns and transfers follow it`, 3000); refreshShapeRows(); } }
+  };
+  return w;
+}
+function wantDepth() {
+  const m = S.mini; if (!m || m.depth || (S.depthWant && S.depthWant.mini === m)) return;
+  S.depthTok = (S.depthTok || 0) + 1; S.depthWant = { mini: m, token: S.depthTok };
+  const data = S.orig.data.slice().buffer;
+  depthWorker().postMessage({ data, w: S.orig.width, h: S.orig.height, token: S.depthTok }, [data]);
+}
+// "Shape: Outline | 🧠 AI 3D" (in the Pattern tab and in Transfers)
+function shapeRow() {
+  const m = S.mini, row = h(`<div class="row shape-row small"><span>Shape from</span><div class="chips"><button class="chip" data-s="outline" title="Guess the shape from each part's outline (as if rounded)">Outline</button><button class="chip" data-s="ai" title="Let an AI work out the 3D shape from the photo (experimental; downloads ~27 MB the first time)">🧠 AI 3D <small>beta</small></button></div></div>`);
+  row.querySelectorAll('.chip').forEach(b => b.onclick = () => { m.shape = b.dataset.s; S.warp = null; requestPaint(); saveSoon(); refreshShapeRows(); if (m.shape === 'ai') wantDepth(); });
+  row.sync = () => row.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', (m.shape || 'outline') === b.dataset.s));
+  row.sync(); return row;
+}
+function refreshShapeRows() { document.querySelectorAll('.shape-row').forEach(r => r.sync && r.sync()); }
 function samWorker() {
   if (S.sam.worker) return S.sam.worker;
   const w = new Worker(new URL('./sam-worker.js', import.meta.url), { type: 'module' });
@@ -880,7 +911,7 @@ function paintNow() {
   }
   const TR = m.transfers || [];
   if (!S.warp && (TR.length || paints.some(p => p && p.pat))) // (only once a pattern or transfer needs it)
-    S.warp = surfaceWarp(m.labels, m.parts && m.parts.length === m.labels.length ? m.parts : null, W, H, S.prep.L);
+    S.warp = surfaceWarp(m.labels, m.parts && m.parts.length === m.labels.length ? m.parts : null, W, H, S.prep.L, m.shape === 'ai' ? m.depth || null : null);
   // transfers: where on the picture, which area they sit on (they stay inside it), their paint, shaded like the paint under them
   const trs = S.warp ? TR.map(t => { const sm = symbolMask(t.shape), cx = t.x * W, cy = t.y * H;
     const ci = Math.max(0, Math.min(H - 1, Math.round(cy))) * W + Math.max(0, Math.min(W - 1, Math.round(cx))), r = areaRole[m.labels[ci]], an = (t.angle || 0) * Math.PI / 180;
@@ -1711,6 +1742,7 @@ function renderTransfers() {
     const inp = row.querySelector('input'); inp.oninput = () => { t[key] = map ? map.to(+inp.value) : +inp.value; row.querySelector('output').textContent = fmt(t[key]); requestPaint(); saveSoon(); };
     (box.querySelector('.sl2') || box).appendChild(row);
   };
+  box.appendChild(shapeRow());
   const sl2 = h('<div class="sl2"></div>'); box.appendChild(sl2);
   // v3.6: size from 0.8% to 50% of the photo, finer at the small end (each step of the slider is the same proportion)
   mk('size', 'Size', 0, 1000, 1, v => (v < 0.1 ? Math.round(v * 1000) / 10 : Math.round(v * 100)) + '%',
@@ -1839,6 +1871,7 @@ function openPaintEditor(role) {
     const patOpts = pat.querySelector('.patopts'), patRows = [];
     // the second colour is chosen like the others (Pattern among Base / Shade / … in the Colour tab): this goes there
     pat.querySelector('.pat2-change').onclick = () => { slot = 'pat'; showTab('colour'); sync(); };
+    pat.querySelector('.pat2').after(shapeRow());
     const mkP = (key, label, min, max, step, fmt, kinds) => {
       const row = h(`<div class="slider"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}"><output></output></div>`);
       const inp = row.querySelector('input'), out = row.querySelector('output');
@@ -1861,10 +1894,10 @@ function openPaintEditor(role) {
     mkP('sy', 'Shift ↕', 0, 1, 0.01, v => Math.round(v * 100) + '%');
     patOpts.appendChild(h(`<div class="small">Follow surface bends it round each part as if rounded like a sleeve; Follow folds ripples it over the folds in the photo. Every part with this colour gets the pattern: for one part only, give it its own colour (🏷 Name it in 🧩 Parts).</div>`));
     const patView = () => { const P = cur()?.pattern;
-      pat.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', (P ? P.kind : '') === b.dataset.k));
+      pat.firstElementChild.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', (P ? P.kind : '') === b.dataset.k));
       patOpts.classList.toggle('hidden', !P); if (P) { patRows.forEach(r => r.sync());
         pat.querySelector('.pat2 .sw').style.background = P.hex; pat.querySelector('.pat2 b').textContent = P.name || P.hex; } };
-    pat.querySelectorAll('.chip').forEach(b => b.onclick = () => { const p = cur(); if (!p) return;
+    pat.firstElementChild.querySelectorAll('.chip').forEach(b => b.onclick = () => { const p = cur(); if (!p) return;
       const k = b.dataset.k, D = PATTERNS[k];
       if (!k) { delete p.pattern; slot = 'base'; }
       else if (!p.pattern) { const [hh, ss, ll] = hexToHsl(p.hex); // the second colour starts as the opposite colour
@@ -1890,7 +1923,7 @@ function openPaintEditor(role) {
         b.querySelector('small').textContent = !cc ? '' : cc.auto ? 'auto' : (cc.name || cc.hex);
       });
       sl.forEach(s => s.sync()); patView();
-      pat.querySelectorAll('.chip').forEach(b => b.disabled = !p);
+      pat.firstElementChild.querySelectorAll('.chip').forEach(b => b.disabled = !p);
       metal.querySelector('input').checked = !!(p && p.metal);
       autoAll.classList.toggle('hidden', !(p && (p.shadeHex || p.washHex || p.hiHex)));
       body.querySelectorAll('.swatch:not(.mix)').forEach(s => s.classList.toggle('on', !!c && !c.auto && s.dataset.hex === c.hex && s.title === c.name));
@@ -2139,6 +2172,7 @@ function openAbout() {
       <li>Transformers.js (Hugging Face) – Apache License 2.0</li>
       <li>ONNX Runtime Web (Microsoft) – MIT License</li>
       <li>SlimSAM model (Xenova/slimsam-77-uniform), derived from Segment Anything (Meta) – Apache License 2.0</li>
+      <li>Depth Anything V2 Small model (onnx-community/depth-anything-v2-small), for the optional AI 3D shape – Apache License 2.0</li>
     </ul>
     <p class="small">Full notices: <a href="THIRD_PARTY_NOTICES.md" target="_blank" style="color:var(--acc)">THIRD_PARTY_NOTICES.md</a>.
     Paint names in the starter list are generic descriptions, not product names.</p></div>`)));
@@ -2171,7 +2205,7 @@ async function backup() {
   const minis = await DB.all('minis');
   const toUrl = (b) => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
   const out = { type: 'mini-painter-backup', version: 1, schemes: S.schemes, paints: S.paints.filter(p => p.range !== 'Starter'), minis: [] };
-  for (const m of minis) out.minis.push({ ...m, photo: await toUrl(m.photo), labels: await toUrl(new Blob([m.labels])), parts: m.parts ? await toUrl(new Blob([m.parts])) : null });
+  for (const m of minis) out.minis.push({ ...m, depth: undefined, photo: await toUrl(m.photo), labels: await toUrl(new Blob([m.labels])), parts: m.parts ? await toUrl(new Blob([m.parts])) : null });
   download('mini-painter-backup.json', new Blob([JSON.stringify(out)], { type: 'application/json' }));
 }
 async function restore(obj) {
@@ -2252,6 +2286,7 @@ async function openMini(id) {
   setTool('fill'); setMode('parts'); // models open in 🧩 Parts (v2.5)
   partsChanged(); fitView();
   embedCurrent();
+  if (m.shape === 'ai' && !m.depth) wantDepth(); // (e.g. restored from a back-up, which leaves the depth map out)
 }
 function setImage(src) {
   const w = src.width, hh = src.height;
@@ -2281,12 +2316,14 @@ $('crop-apply').onclick = async () => {
   cc.getContext('2d').drawImage(S.origCv, x, y, w, hh, 0, 0, w, hh);
   const labels = new Uint8Array(w * hh);
   for (let yy = 0; yy < hh; yy++) labels.set(m.labels.subarray((y + yy) * S.orig.width + x, (y + yy) * S.orig.width + x + w), yy * w);
-  m.labels = labels; m.w = w; m.h = hh;
+  m.labels = labels; m.w = w; m.h = hh; delete m.depth; // (the AI depth map was of the whole photo: worked out again)
   if (m.parts) { const P = new Uint8Array(w * hh); for (let yy = 0; yy < hh; yy++) P.set(m.parts.subarray((y + yy) * S.orig.width + x, (y + yy) * S.orig.width + x + w), yy * w); m.parts = P; }
   m.photo = await new Promise(r => cc.toBlob(r, 'image/jpeg', 0.92));
   m.thumb = thumbOf(cc);
   S.crop = null; S.undo = []; S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; $('btn-undo').disabled = true;
   setImage(cc); endCrop(); fitView(); partsChanged(); embedCurrent();
+  if (S.depthWant && S.depthWant.mini === m) S.depthWant = null; // (a depth map of the uncropped photo is dropped)
+  if (m.shape === 'ai') wantDepth();
 };
 
 // ---------- saving ----------

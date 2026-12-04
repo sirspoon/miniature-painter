@@ -181,7 +181,63 @@ export function edgeBand(orig, labels, isPainted, w, h, D) {
 // Folds (v3.4): the photo's light and dark as well. Within each area, lighter than its average usually means raised
 // (a fold catching the light) and darker means sunk, so the pattern is also shifted by that difference (fx, fy), as a
 // pattern is "displaced" onto a photo of cloth: it ripples across the folds. Scaled by the area's own contrast.
-export function surfaceWarp(labels, parts, w, h, L) {
+// AI 3D (v3.9, depth = {w, h, data: Uint16Array, 65535 = nearest} from depth-worker.js): instead of the outline,
+// the depth map's slopes say how steeply the surface turns away. Moving one pixel in direction d across the photo
+// covers sqrt(1 + (g·d)²) pixels of surface (g = depth slope); the extra length, summed outwards from the parts that
+// face the viewer (slope near 0, or each area's nearest pixel), is how far the pattern is pushed (the same as the
+// outline's R·(asin − sin) on a round sleeve, but following the real shape: flat plates stay flat, tilted ones are
+// foreshortened). Slopes are scaled so the figure's steeper ones (85th percentile) are about 68° (the model softens
+// the steep sides of limbs; at 40° the effect was barely visible, at 76° it swirled).
+function depthOffsets(labels, w, h, depth, dx, dy) {
+  const n = w * h, { w: dw, h: dh, data: D16 } = depth, z = new Float32Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { // depth at photo size (bilinear)
+    const fx = (x + 0.5) * dw / w - 0.5, fy = (y + 0.5) * dh / h - 0.5;
+    const x0 = Math.max(0, Math.min(dw - 2, Math.floor(fx))), y0 = Math.max(0, Math.min(dh - 2, Math.floor(fy)));
+    const ax = Math.min(1, Math.max(0, fx - x0)), ay = Math.min(1, Math.max(0, fy - y0)), i = y0 * dw + x0;
+    z[y * w + x] = ((D16[i] * (1 - ax) + D16[i + 1] * ax) * (1 - ay) + (D16[i + dw] * (1 - ax) + D16[i + dw + 1] * ax) * ay) / 65535; }
+  // smoothed within the painted areas (the model's output has a fine speckle; the background mustn't bleed in)
+  const rz = Math.max(2, Math.round(Math.max(w, h) / 220)), mk = new Float32Array(n), zm = new Float32Array(n);
+  for (let i = 0; i < n; i++) if (labels[i]) { mk[i] = 1; zm[i] = z[i]; }
+  const bz = boxBlur(zm, w, h, rz), bk = boxBlur(mk, w, h, rz);
+  for (let i = 0; i < n; i++) z[i] = bk[i] > 0.01 ? bz[i] / bk[i] : 0;
+  // slopes, within one area only (one-sided at its edges)
+  const gx = new Float32Array(n), gy = new Float32Array(n), mags = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, a = labels[i]; if (!a) continue;
+    const l = x > 0 && labels[i - 1] === a, r = x < w - 1 && labels[i + 1] === a, u = y > 0 && labels[i - w] === a, d = y < h - 1 && labels[i + w] === a;
+    gx[i] = l && r ? (z[i + 1] - z[i - 1]) / 2 : r ? z[i + 1] - z[i] : l ? z[i] - z[i - 1] : 0;
+    gy[i] = u && d ? (z[i + w] - z[i - w]) / 2 : d ? z[i + w] - z[i] : u ? z[i] - z[i - w] : 0;
+    if (l && r && u && d && (i & 7) === 0) mags.push(Math.hypot(gx[i], gy[i])); }
+  if (mags.length < 50) return false;
+  mags.sort((p, q) => p - q);
+  const sc = (globalThis.MP_DSLOPE || 2.5) / Math.max(1e-6, mags[Math.floor(mags.length * 0.85)]); // (MP_DSLOPE: for tests)
+  for (let i = 0; i < n; i++) { let a = gx[i] * sc, b = gy[i] * sc; const m = Math.hypot(a, b); if (m > 3) { a *= 3 / m; b *= 3 / m; } gx[i] = a; gy[i] = b; }
+  // the extra surface length E from the seeds: a weighted chamfer distance (8 directions, a few sweeps)
+  const E = new Float32Array(n).fill(1e9), nearest = new Map();
+  for (let i = 0; i < n; i++) { const a = labels[i]; if (!a) { E[i] = 0; continue; }
+    if (Math.hypot(gx[i], gy[i]) < 0.2) E[i] = 0;
+    const b = nearest.get(a); if (b == null || z[i] > z[b]) nearest.set(a, i); }
+  for (const i of nearest.values()) E[i] = 0;
+  const S2 = Math.SQRT1_2;
+  const step = (i, j, ux, uy, len) => { // from j to i, direction (ux, uy) (unit), length len
+    if (labels[j] !== labels[i]) return;
+    const sl = ((gx[i] + gx[j]) * ux + (gy[i] + gy[j]) * uy) / 2, c = E[j] + len * (Math.sqrt(1 + sl * sl) - 1);
+    if (c < E[i]) E[i] = c; };
+  for (let it = 0; it < 3; it++) {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (!labels[i]) continue;
+      if (x > 0) step(i, i - 1, 1, 0, 1); if (y > 0) step(i, i - w, 0, 1, 1);
+      if (x > 0 && y > 0) step(i, i - w - 1, S2, S2, Math.SQRT2); if (x < w - 1 && y > 0) step(i, i - w + 1, -S2, S2, Math.SQRT2); }
+    for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) { const i = y * w + x; if (!labels[i]) continue;
+      if (x < w - 1) step(i, i + 1, -1, 0, 1); if (y < h - 1) step(i, i + w, 0, -1, 1);
+      if (x < w - 1 && y < h - 1) step(i, i + w + 1, -S2, -S2, Math.SQRT2); if (x > 0 && y < h - 1) step(i, i + w - 1, S2, -S2, Math.SQRT2); }
+  }
+  // pushed by E, away from the seeds (along E's own slope)
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x, a = labels[i]; if (!a || E[i] >= 1e8) continue;
+    const ex = (labels[i + 1] === a ? E[i + 1] : E[i]) - (labels[i - 1] === a ? E[i - 1] : E[i]), ey = (labels[i + w] === a ? E[i + w] : E[i]) - (labels[i - w] === a ? E[i - w] : E[i]);
+    const m = Math.hypot(ex, ey); if (m < 1e-6) continue;
+    dx[i] = ex / m * E[i]; dy[i] = ey / m * E[i]; }
+  return true;
+}
+export function surfaceWarp(labels, parts, w, h, L, depth = null) {
   const n = labels.length, INF = 1e9, S2 = Math.SQRT2;
   const chamfer = (Dm, same) => { // two-pass distance (within each colour's area)
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (Dm[i] === 0) continue; let d = Dm[i];
@@ -196,6 +252,8 @@ export function surfaceWarp(labels, parts, w, h, L) {
   const reg = new Int32Array(n);
   for (let i = 0; i < n; i++) reg[i] = !labels[i] ? 0 : parts && parts[i] ? parts[i] : 1000 + labels[i];
   labels = reg;
+  const dx = new Float32Array(n), dy = new Float32Array(n);
+  if (!depth || !depthOffsets(labels, w, h, depth, dx, dy)) { // (the outline's guess, if there's no depth map)
   const same = (i, j) => labels[i] === labels[j];
   // distance to the edge of the area (0 on pixels next to another colour, and outside every area)
   const D = new Float32Array(n).fill(INF);
@@ -210,7 +268,6 @@ export function surfaceWarp(labels, parts, w, h, L) {
     if (top) for (const j of [i - 1, i + 1, i - w, i + w]) { if (j < 0 || j >= n || (j === i - 1 && x === 0) || (j === i + 1 && x === w - 1)) continue; if (labels[j] === a && Db[j] > v + 0.01) { top = false; break; } }
     if (top) Dr[i] = 0; }
   chamfer(Dr, same);
-  const dx = new Float32Array(n), dy = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     if (!labels[i] || Dr[i] >= INF / 2) continue;
     const x = i % w, y = (i - x) / w;
@@ -218,6 +275,7 @@ export function surfaceWarp(labels, parts, w, h, L) {
     if (g < 1e-3) continue;
     const R = D[i] + Dr[i], m = Math.min(0.999, Dr[i] / R), k = R * (Math.asin(m) - m) / g; // outward = −∇D
     dx[i] = -gx * k; dy[i] = -gy * k;
+  }
   }
   // smoothed within the painted areas (the middle lines are ragged, which would make the pattern jump)
   const r = Math.max(2, Math.round(Math.max(w, h) / 200)), mask = new Float32Array(n);

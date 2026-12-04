@@ -154,3 +154,6 @@ main#main{flex:1;display:flex;flex-direction:column;min-height:0}
 .tr-pick{display:flex;flex-direction:column;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px}
 .tr-pick .chips{flex-wrap:wrap;gap:6px}
 .tr-tip{background:var(--card);border-radius:8px;padding:6px 8px}
+.shape-row .chips{flex-wrap:nowrap;gap:5px}
+.shape-row .chip{padding:4px 9px;font-size:13px}
+.shape-row .chip small{color:var(--dim);font-size:10px}

@@ -28,7 +28,8 @@ shading. Every area with the same colour takes the same paint.
    part (where its outline stops short) is painted over, blending into the background.
    **Pattern** (its own tab): ◆ Diamonds, ▦ Checks, ▥ Stripes or ⌓ Scales in a second colour (set with the
    Pattern button next to Base / Shade…, or Second colour → Change… in the Pattern tab), with Size, Angle, Stretch or Width, Opacity, Shift, Follow surface (bends it round each
-   part as if rounded, from its outline) and Follow folds (ripples it over the light and dark folds in the photo).
+   part as if rounded, from its outline; or with Shape from 🧠 AI 3D, from a depth map an AI works out from the photo,
+   ~27 MB once) and Follow folds (ripples it over the light and dark folds in the photo).
    **⭐ Transfers** (a mode of its own): the placed ones are listed first; ＋ Add shows the symbols (heart, lightning,
    skull, flames, star, crescent): tap one, then the picture; it
    stays inside the part it's on and bends with it; tap a transfer on the picture (or in the list) to choose it:

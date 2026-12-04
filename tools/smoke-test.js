@@ -256,6 +256,14 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     const sums = [s1];
     for (const k of ['checks', 'stripes', 'scales']) { await page.click(`#pe .patsec .chip[data-k="${k}"]`); await page.waitForTimeout(400); sums.push(await sum()); }
     ok(new Set(sums).size === 4 && await page.evaluate((r) => MP.S.mini.paint[r].pattern.kind === 'scales' && MP.S.mini.paint[r].pattern.name === 'Black', role), 'v3.4: ▦ Checks, ▥ Stripes and ⌓ Scales each draw differently (keeping the second colour)');
+    // v3.9: Shape from 🧠 AI 3D: the depth model runs once and the pattern follows its shape instead
+    await page.click('#pe .shape-row .chip[data-s="ai"]');
+    await page.waitForFunction(() => MP.S.mini.depth, null, { timeout: 180000 }).catch(() => {});
+    await page.waitForTimeout(800);
+    const sai = await sum(), dep = await page.evaluate(() => MP.S.mini.depth && [MP.S.mini.depth.w, MP.S.mini.depth.h]);
+    ok(dep && sai !== sums[3] && await page.evaluate(() => MP.S.mini.shape === 'ai'), `v3.9: 🧠 AI 3D works out a depth map (${dep && dep.join('×')}) and the pattern follows it`);
+    await page.click('#pe .shape-row .chip[data-s="outline"]'); await page.waitForTimeout(600);
+    ok(await sum() === sums[3], '...and Outline puts it back');
     const sc = await sum();
     await page.locator('#pe .patsec .slider', { hasText: 'Opacity' }).locator('input').evaluate(e => { e.value = 0.4; e.dispatchEvent(new Event('input')); });
     await page.waitForTimeout(400);

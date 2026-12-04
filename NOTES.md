@@ -293,6 +293,17 @@
   patterns (`pattern.opacity`; shadeAt mixes in that much of the second colour). Fixed the Crescent symbol: its path's
   two arcs were the same half-circle, so it never drew anything. Smoke test 99 PASS; spikes-test now zooms to 1:1 first.
 
+- v3.9 (2026-12-04): experimental **🧠 AI 3D** surface shape ("Shape from: Outline | AI 3D" in the Pattern tab and
+  in Transfers; `mini.shape`). js/depth-worker.js runs Depth Anything V2 Small (onnx-community/depth-anything-v2-small,
+  q8, ~27 MB, Apache-2.0; Base/Large are non-commercial, don't use them) on the photo shrunk to 672 px: ~7 s on desktop
+  CPU. The depth map is kept in `mini.depth` ({w, h, Uint16 data}; dropped on crop and left out of back-ups, then
+  worked out again). render.js `depthOffsets`: depth upsampled and smoothed inside the painted areas, slopes scaled so
+  the 85th percentile is ~68° (`MP_DSLOPE` 2.5; 0.84 was barely visible, 4 swirled), extra surface length summed out
+  from flat / nearest points by a direction-aware chamfer, pattern pushed along it (outline's maths, real shape).
+  Tested on the grey render: smoother and seam-free compared with Outline (which bunches at every part edge); mean
+  offset 3.6 px v Outline's 4.7. Folds still come from the photo's shading. Bug found on the way: the Pattern tab
+  grabbed every .chip in .patsec (now only the kinds row). Not yet tried on the owner's phone (speed there unknown).
+
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

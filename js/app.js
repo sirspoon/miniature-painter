@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, edgeBand, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '3.1';
+export const VERSION = '3.2';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {

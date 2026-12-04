@@ -205,7 +205,9 @@ function paintPx(out, p, pt, ref, l0, d) {
 
 export function render(out, orig, prep, labels, areaRole, paints, refs, band) {
   const { L: L0, D, w } = prep;
-  const src = orig.data, dst = out.data, n = labels.length;
+  const src = orig.data, dst = out.data, n = labels.length, h = n / w;
+  const paintOf = (a) => { const r = a ? areaRole[a] : -1; return r >= 0 ? paints[r] : null; };
+  const soft = !globalThis.MP_NOSOFT, tmp = [0, 0, 0], acc = [0, 0, 0], seen = [], wt = [];
   dst.set(src);
   for (let i = 0, p = 0; i < n; i++, p += 4) {
     const a = labels[i]; if (!a) continue;
@@ -213,12 +215,37 @@ export function render(out, orig, prep, labels, areaRole, paints, refs, band) {
     const pt = paints[r]; if (!pt) continue;
     // A pixel on the edge of the paint (next to unpainted photo) is often half background, so lighter than the part:
     // it gets no highlight (it would show as a pale rim) and no edge detail.
-    const rim = (i % w && !labels[i - 1]) || ((i + 1) % w && !labels[i + 1]) || (i >= w && !labels[i - w]) || (i + w < n && !labels[i + w]);
+    const x = i % w, y = (i - x) / w;
+    const rim = (x && !labels[i - 1]) || (x < w - 1 && !labels[i + 1]) || (y && !labels[i - w]) || (y < h - 1 && !labels[i + w]);
     const ref = refs[r];
-    paintPx(dst, p, pt, ref, rim ? Math.min(L0[i], ref) : L0[i], rim ? Math.min(0, D[i]) * 0.3 : D[i]);
+    // Where two painted parts meet (v3.2): the pixel is often a mix of both in the photo (and lighter), so it gets no
+    // highlight either (only recess shading), and its colour is a blend of the paints around it (a 3×3 Gaussian of the
+    // labels), so the join is a soft painted line instead of a staircase of pixels. Each blended colour keeps this
+    // pixel's own shading, so detail isn't blurred.
+    let other = false;
+    if (soft) for (let dy = -1; dy <= 1 && !other; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      const b = labels[yy * w + xx]; if (b !== a && paintOf(b)) { other = true; break; }
+    }
+    if (!other) { paintPx(dst, p, pt, ref, rim ? Math.min(L0[i], ref) : L0[i], rim ? Math.min(0, D[i]) * 0.3 : D[i]); continue; }
+    seen.length = 0; wt.length = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      const b = labels[yy * w + xx]; if (!paintOf(b)) continue;
+      const g = (dx ? 1 : 2) * (dy ? 1 : 2), k = seen.indexOf(b);
+      if (k < 0) { seen.push(b); wt.push(g); } else wt[k] += g;
+    }
+    let tw = 0; acc[0] = acc[1] = acc[2] = 0;
+    const dd = Math.min(0, D[i]);
+    for (let k = 0; k < seen.length; k++) {
+      const rb = areaRole[seen[k]], rf = refs[rb];
+      paintPx(tmp, 0, paints[rb], rf, Math.min(L0[i], rf), rim ? dd * 0.3 : dd);
+      acc[0] += tmp[0] * wt[k]; acc[1] += tmp[1] * wt[k]; acc[2] += tmp[2] * wt[k]; tw += wt[k];
+    }
+    dst[p] = acc[0] / tw; dst[p + 1] = acc[1] / tw; dst[p + 2] = acc[2] / tw;
   }
   if (!band) return;
-  const tmp = [0, 0, 0], { idx, from, inner, alpha, bg } = band;
+  const { idx, from, inner, alpha, bg } = band;
   for (let k = 0; k < band.n; k++) {
     const al = alpha[k]; if (al <= 0.02) continue;
     const s = from[k], r = areaRole[labels[s]]; if (r < 0) continue;

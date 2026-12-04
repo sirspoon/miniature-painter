@@ -227,6 +227,13 @@
   its own colour: clears shadeHex/washHex/hiHex (and names) so they follow the base colour again until one is set
   again. The sliders (amounts) are left as they are. The per-slot ↺ Auto in the colour row still resets just one.
 
+- v3.2 (2026-12-04): soft joins between painted parts (the owner saw a pixel staircase and a pale line where yellow met
+  charcoal, zoomed in on the grey elf). render(): a painted pixel with a differently painted 8-neighbour gets no
+  highlight (l0 capped at the paint's ref, only negative detail, i.e. recess shading, kept) and its colour is the
+  3×3 Gaussian-weighted blend of each neighbouring paint rendered with this pixel's own shading (so detail isn't
+  blurred). `window.MP_NOSOFT = 1` turns it off for comparisons. Also told the owner: photos are cut to 1400 px on
+  import, so crop/zoom on the phone before importing gives the model more pixels (the in-app Crop doesn't).
+
 ## Ideas / to do (owner's wishes)
 - **AI checks the parts** (level 2 of the v2.1 discussion, not built yet): flag parts that look wrong
   (low SAM agreement, ragged edges) for a quick look.

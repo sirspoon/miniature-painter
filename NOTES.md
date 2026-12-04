@@ -471,6 +471,20 @@
   `withPlace`); `updateScheme` merges the model's `usedPaint` (painted somewhere or naming a part) into the scheme;
   Save as new scheme saves `usedPaint` too (all colours if it uses none). A model that lost a colour gets it back from
   the project's colours when opened, if the project has it (applyProjectTo). Test: tools/scheme-test.js.
+- 2026-12-04 (no app change): **Name from project on the owner's painted Nobles: what limits it.** Owner reported poor
+  suggestions for a new painted Noble (1000083245) and sent tools/out/backup/backup5.json (git-ignored). Nobles project:
+  two unpainted models of other sculpts (1000083207, 226; warm lamp light, so their photos aren't "grey" by chroma)
+  and two painted ones (1000083246, 245). tools/namer-backup-eval.js (now `ONLY=` / `REFS=` regexps): 245 from the
+  other three 6–7/13 parts right (66% of the area), 246 8–9/14; with only the painted model as reference about the same.
+  Tried and dropped (no gain, every variant within one part): comparing a painted model with an unpainted reference's
+  app colours (the owner's app colours differ from the real paint, e.g. Feathers / Feathers 2 swapped between photo
+  and app) or counting its colour as unknown. Spotting unpainted references does work: parts painted unlike colours in
+  the app look alike in an unpainted photo (Lab a/b gap 3.9 and 10.1 v 19 and 21 for painted) if ever needed.
+  The remaining mistakes are between names of one paint colour whose meaning differs between models (on 246 one
+  orange shoulder pad is "Shoulder Pads", the other "Symbol"; yellow "Armour" v "Ribbon"; "Feathers" the yellow one on
+  245 and a small orange one on 246) and parts Find parts merged: on the owner's photo of 245 one part held the helmet,
+  face, chest and left glove. Next idea if wanted: on a painted photo, split a found part where it holds clearly
+  different paint colours (care: shading / highlights within one paint).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

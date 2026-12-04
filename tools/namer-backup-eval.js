@@ -2,9 +2,10 @@
 // other models in its project and scores the suggestions against the names the owner gave (only parts whose name the
 // other models use too can be got right). Several weightings of the cues are compared. Uses the real AI (the image
 // embeddings), so it takes a few minutes. Needs the folder served on :8765.
-//   node tools/namer-backup-eval.js tools/out/backup/backup3.json
+//   node tools/namer-backup-eval.js tools/out/backup/backup5.json   (ONLY=<regexp>: just the models whose name matches;
+//   REFS=<regexp>: name them from the matching models only)
 const { chromium } = require('playwright');
-const file = process.argv[2] || 'tools/out/backup/backup3.json';
+const file = process.argv[2] || 'tools/out/backup/backup5.json';
 (async () => {
   const b = await chromium.launch(); const page = await b.newPage({ viewport: { width: 900, height: 1000 } });
   page.on('pageerror', e => console.log('ERR', e.message));
@@ -17,12 +18,14 @@ const file = process.argv[2] || 'tools/out/backup/backup3.json';
   const open = async (id) => { await page.evaluate((id) => MP.openMini(id), id); await page.waitForFunction(() => MP.S.sam.embedded, null, { timeout: 300000 }); };
   for (const m of minis) { await open(m.id); await page.evaluate(() => MP.saveNow());
     await page.waitForFunction(() => MP.S.mini.feat && MP.S.mini.feat.emb, null, { timeout: 60000 }).catch(() => console.log('no embedding for', m.name)); }
-  const VARIANTS = { all: null, 'v5.4 first': { align: 0, group: 0, colour: 1, emb: 1.5 }, 'colour 1': { colour: 1 }, 'no align': { align: 0 }, 'no group': { group: 0 }, 'no emb': { emb: 0 }, 'colour only': { pos: 0, size: 0, shape: 0, emb: 0, group: 0 } };
+  const VARIANTS = { all: null, 'v5.4 first': { align: 0, group: 0, colour: 1, emb: 1.5 }, 'colour 1': { colour: 1 }, 'no align': { align: 0 }, 'no group': { group: 0 }, 'no emb': { emb: 0 }, 'colour only': { pos: 0, size: 0, shape: 0, emb: 0, group: 0, align: 0 } };
   for (const m of minis) {
     if (!minis.some(o => o.id !== m.id && o.projectId === m.projectId && o.n)) continue;
+    if (process.env.ONLY && !m.name.match(process.env.ONLY)) continue;
     await open(m.id);
     await page.evaluate(() => MP.nameFromProject()); await page.waitForFunction(() => MP.S.nameSug && MP.S.nameSug.m === MP.S.mini, null, { timeout: 60000 });
-    const r = await page.evaluate(async ([V, DBG]) => { const N = await import('./js/namer.js'), NS = MP.S.nameSug, truth = NS.m.partNames, out = {}, lc = (s) => s.toLowerCase();
+    const r = await page.evaluate(async ([V, DBG, RF]) => { const N = await import('./js/namer.js'), NS = MP.S.nameSug, lc = (s) => s.toLowerCase(); if (RF) NS.refs = NS.refs.filter(r => new RegExp(RF).test(r.name));
+      const truth = NS.m.partNames, out = {};
       const known = new Set(NS.refs.flatMap(r => Object.values(r.names).map(lc)));
       const ids = Object.keys(truth).filter(id => NS.feat.parts[id] && known.has(lc(truth[id])));
       for (const [k, v] of Object.entries(V)) { const sug = N.suggest(NS.feat, NS.refs, v ? { ...N.WEIGHTS, ...v } : N.WEIGHTS);
@@ -34,7 +37,7 @@ const file = process.argv[2] || 'tools/out/backup/backup3.json';
       const f = (o) => o ? `c(${o.cx.toFixed(2)},${o.cy.toFixed(2)}) a${(o.area * 100).toFixed(1)} L${o.L.toFixed(0)} ab(${o.a.toFixed(0)},${o.b.toFixed(0)})` : '-';
       const R = NS.refs[0], rid = (n) => Object.keys(R.names).find(k => lc(R.names[k]) === lc(n));
       const dbg = DBG ? ids.map(id => `    ${truth[id].padEnd(14)} ${f(NS.feat.parts[id])}  | true ref ${f(R.feat.parts[rid(truth[id])])} | got ${NS.sug[id]?.name}: ${f(R.feat.parts[rid(NS.sug[id]?.name || '')])}`).join('\n') + `\n    fig ${NS.feat.fig} / ref fig ${R.feat.fig}` : '';
-      return { dbg, out, detail, refs: NS.refs.map(r => r.name), named: Object.keys(truth).length, can: ids.length }; }, [VARIANTS, !!process.env.DEBUG]);
+      return { dbg, out, detail, refs: NS.refs.map(r => r.name), named: Object.keys(truth).length, can: ids.length }; }, [VARIANTS, !!process.env.DEBUG, process.env.REFS || '']);
     console.log(`\n${m.name} named from ${r.refs.join(', ')} (${r.can} of its ${r.named} named parts have a name the other uses)`);
     for (const [k, v] of Object.entries(r.out)) console.log(`  ${k.padEnd(15)} ${v}`);
     console.log('  ' + r.detail); if (r.dbg) console.log(r.dbg);

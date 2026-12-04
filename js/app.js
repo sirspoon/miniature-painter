@@ -1,9 +1,9 @@
 import * as DB from './store.js';
 import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
-import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex, valueBoxes } from './render.js';
+import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex, valueBoxes, cleanMarkings } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '5.2';
+export const VERSION = '5.3';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -849,7 +849,7 @@ function endStroke() {
 // ---------- undo ----------
 function pushUndo() {
   const m = S.mini, labels = m.labels.slice();
-  S.undo.push({ labels, roles: clone(m.roles), paint: clone(m.paint), parts: m.parts ? m.parts.slice() : null, names: clone(m.partNames || {}), tr: clone(m.transfers || []) });
+  S.undo.push({ labels, roles: clone(m.roles), paint: clone(m.paint), parts: m.parts ? m.parts.slice() : null, names: clone(m.partNames || {}), clean: { ...(m.clean || {}) }, tr: clone(m.transfers || []) });
   if (S.undo.length > 15) S.undo.shift();
   updateUndo();
   return labels;
@@ -865,6 +865,7 @@ function doUndo() {
   S.mini.labels = u.labels; S.mini.roles = u.roles; S.mini.paint = u.paint;
   if ('parts' in u) { S.mini.parts = u.parts; S.joinSel = 0; }
   if (u.names) S.mini.partNames = u.names;
+  if (u.clean) S.mini.clean = u.clean;
   if (u.tr) { S.mini.transfers = u.tr; S.trSel = Math.min(S.trSel ?? -1, u.tr.length - 1); renderTransfers(); }
   S.edRole = null; // the paint editor shows the restored paint
   S.active = Math.min(S.active, S.mini.roles.length - 1);
@@ -884,6 +885,7 @@ function pruneNames() {
   const P = S.mini.parts; if (!P) { S.mini.partNames = {}; return; }
   const seen = new Uint8Array(256); for (let i = 0; i < P.length; i++) seen[P[i]] = 1;
   for (const k of Object.keys(N)) if (!seen[k]) delete N[k];
+  const C = S.mini.clean; if (C) for (const k of Object.keys(C)) if (!seen[k]) delete C[k]; // (Remove markings, v5.3)
 }
 // Paint follows the parts (v2.9): each part is all one colour, the one most of it has (so what's added to a part takes
 // its colour, and a piece split off or picked out of a painted area keeps that colour until it's painted or named).
@@ -900,6 +902,15 @@ const abc = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numer
 const partName = (id) => (id && S.mini.partNames && S.mini.partNames[id]) || '';
 
 // ---------- painting ----------
+// The photo data the paint is shaded with: the photo's own, or (v5.3, "Remove markings" on some parts) with markings
+// smoothed out of those parts (made once, kept until the parts or the ticked parts change)
+function paintPrep() {
+  const m = S.mini, C = m.clean, P = m.parts; if (!C || !P || P.length !== m.labels.length) return S.prep;
+  const ids = Object.keys(C).map(Number).filter(Boolean); if (!ids.length) return S.prep;
+  const key = ids.sort((a, b) => a - b).join() + '|' + S.partsVer;
+  if (S.cleanFor !== S.prep || S.cleanKey !== key) { S.cleanPrep = cleanMarkings(S.prep, P, ids); S.cleanFor = S.prep; S.cleanKey = key; }
+  return S.cleanPrep;
+}
 let paintQueued = false;
 function requestPaint() {
   if (paintQueued) return; paintQueued = true;
@@ -929,14 +940,14 @@ function paintNow() {
   const isP = new Uint8Array(256); paints.forEach((p, r) => { if (p && r < 255) isP[r + 1] = 1; });
   const pk = isP.join('');
   if ((S.refsDirty && !S.stroke) || !S.refs || (pk !== S.bandKey && !S.stroke)) {
-    S.refs = roleRefs(S.prep, m.labels, areaRole, roles.length); S.refsDirty = false;
+    S.refs = roleRefs(paintPrep(), m.labels, areaRole, roles.length); S.refsDirty = false;
     const w = S.orig.width, h = S.orig.height;
     S.band = edgeBand(S.orig, m.labels, isP, w, h, Math.max(3, Math.round(Math.max(w, h) / 280))); S.bandKey = pk;
     S.warp = null;
   }
   const TR = m.transfers || [];
   if (!S.warp && (TR.length || paints.some(p => p && p.pat))) // (only once a pattern or transfer needs it)
-    S.warp = surfaceWarp(m.labels, m.parts && m.parts.length === m.labels.length ? m.parts : null, W, H, S.prep.L, m.shape === 'ai' ? m.depth || null : null);
+    S.warp = surfaceWarp(m.labels, m.parts && m.parts.length === m.labels.length ? m.parts : null, W, H, paintPrep().L, m.shape === 'ai' ? m.depth || null : null);
   if (paints.some(p => p && p.pat && p.pat.kind === 'blend')) { // (each part's box, and each colour's)
     BX.l = valueBoxes(m.labels, W, H, 256);
     BX.r = valueBoxes(S.warp.reg, W, H, 1300);
@@ -949,7 +960,7 @@ function paintNow() {
       curve: t.curve ?? 1, folds: t.folds ?? 0.5, op: t.opacity ?? 1, ref: r >= 0 && S.refs[r] ? S.refs[r] : 60,
       paint: { lab: hexToLab(t.hex), shade: t.shade ?? TR_DEFS.shade, wash: t.wash ?? TR_DEFS.wash, highlight: t.highlight ?? TR_DEFS.highlight, metal: !!t.metal,
         shadeLab: lab(t.shadeHex), washLab: lab(t.washHex), hiLab: lab(t.hiHex) } }; }) : [];
-  render(S.out, S.orig, S.prep, m.labels, areaRole, paints, S.refs, S.stroke || window.MP_NOBAND ? null : S.band, S.warp, trs); // (MP_NOBAND: for comparing in tests)
+  render(S.out, S.orig, paintPrep(), m.labels, areaRole, paints, S.refs, S.stroke || window.MP_NOBAND ? null : S.band, S.warp, trs); // (MP_NOBAND: for comparing in tests)
   S.outCv.getContext('2d').putImageData(S.out, 0, 0);
   draw();
 }
@@ -2283,6 +2294,7 @@ function peHead(role) {
   const el = h(`<div class="pehead"><div class="row"><span class="grow small pe-what">${line}</span>
     <button class="pe-copy" title="Copy this colour's set-up">⧉ Copy</button><button class="pe-paste" title="Paste a copied colour set-up here">📋 Paste</button></div>
     <div class="row small pe-part hidden"><span>This part:</span><select class="grow"></select></div>
+    <label class="chk small pe-clean hidden" title="Smooths out decals, freehand symbols or old paint lines on this part, so they don't show through the new paint"><input type="checkbox"> Remove markings on this part <span class="dim">(decals, symbols)</span></label>
     <div class="row small pe-pastewhere hidden"><span class="grow">Paste <b class="pe-clipname"></b> onto:</span><button data-w="all"></button><button data-w="one"></button><button data-w="x" title="Cancel">✕</button></div></div>`);
   const clip = getClip(), pb = el.querySelector('.pe-paste');
   pb.disabled = !clip; if (clip) pb.title = `Paste “${clip.from}” here`;
@@ -2308,6 +2320,10 @@ function peHead(role) {
   where.querySelectorAll('button').forEach(b => b.onclick = () => { where.classList.add('hidden'); if (b.dataset.w !== 'x') paste(b.dataset.w === 'one'); });
   // This part: [colour ▾]: move the part tapped to another colour, or give it its own (a copy of this one to change)
   if (tp) {
+    const cl = el.querySelector('.pe-clean'), cb = cl.querySelector('input'); cl.classList.remove('hidden'); cb.checked = !!(m.clean && m.clean[tp]);
+    cb.onchange = () => { pushUndo(); m.clean ||= {}; if (cb.checked) m.clean[tp] = 1; else delete m.clean[tp];
+      S.refsDirty = true; requestPaint(); saveSoon();
+      status(cb.checked ? 'Markings smoothed out of this part. Untick to bring them back.' : 'Markings back as in the photo.', 2200); };
     const row = el.querySelector('.pe-part'), sel = row.querySelector('select'); row.classList.remove('hidden');
     const used = new Uint8Array(256); for (const v of m.labels) used[v] = 1; const shown = shownRoles(m, used);
     sel.innerHTML = [...m.roles.keys()].filter(i => shown[i] || i === k - 1).sort((x, y) => abc(m.roles[x], m.roles[y])).map(i => `<option value="${i}"${i === k - 1 ? ' selected' : ''}>${esc(m.roles[i])}</option>`).join('')

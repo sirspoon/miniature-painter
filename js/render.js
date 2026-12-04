@@ -67,11 +67,16 @@ export function prepare(img) {
     const Y = 0.2126 * LIN[data[p]] + 0.7152 * LIN[data[p + 1]] + 0.0722 * LIN[data[p + 2]];
     L[i] = 116 * f(Y) - 16;
   }
+  return prepFromL(L, w, h);
+}
+// D: local detail at a fine scale (raised edges > 0, creases < 0); W (v5.3): where a wash pools, the creases plus the
+// broader dips round them (a coarser scale at 60%), always ≤ 0
+function prepFromL(L, w, h) {
   const r = Math.max(2, Math.round(Math.max(w, h) / 160));
-  const B = boxBlur(L, w, h, r);
-  const D = new Float32Array(w * h);
-  for (let i = 0; i < D.length; i++) D[i] = L[i] - B[i];
-  return { w, h, L, D };
+  const B = boxBlur(L, w, h, r), B3 = boxBlur(L, w, h, r * 3);
+  const D = new Float32Array(w * h), W = new Float32Array(w * h);
+  for (let i = 0; i < D.length; i++) { D[i] = L[i] - B[i]; W[i] = Math.min(0, Math.min(0, D[i]) + 0.6 * Math.min(0, L[i] - B3[i]) + 2); } // (+2: photo grain isn't a crease)
+  return { w, h, L, D, W };
 }
 
 // Reference lightness for each role: the paint's colour lands on this tone; darker = shade, lighter = highlight.
@@ -381,14 +386,15 @@ function drawTransfers(dst, prep, transfers, warp, w, h) {
       const fx = u * S - 0.5, fy = v * S - 0.5, ix = Math.max(0, Math.min(S - 2, Math.floor(fx))), iy = Math.max(0, Math.min(S - 2, Math.floor(fy))), ax = fx - ix, ay = fy - iy, k = iy * S + ix;
       const al = ((m[k] * (1 - ax) + m[k + 1] * ax) * (1 - ay) + (m[k + S] * (1 - ax) + m[k + S + 1] * ax) * ay) * t.op;
       if (al < 0.01) continue;
-      paintPx(T1, 0, t.paint, t.ref, Math.min(L0[i], t.ref + 10), D[i]);
+      WV = prep.W[i]; paintPx(T1, 0, t.paint, t.ref, Math.min(L0[i], t.ref + 10), D[i]);
       const p = i * 4;
       dst[p] += (T1[0] - dst[p]) * al; dst[p + 1] += (T1[1] - dst[p + 1]) * al; dst[p + 2] += (T1[2] - dst[p + 2]) * al;
     }
   }
 }
 
-// One painted pixel's colour (photo lightness l0, local detail d) into out[p..p+2]
+// One painted pixel's colour (photo lightness l0, local detail d; where a wash pools: WV) into out[p..p+2]
+let WV = 0;
 function paintPx(out, p, pt, ref, l0, d) {
   const Lt = pt.lab[0];
   const s = pt.shade * (pt.metal ? 1.45 : 1), SL = pt.shadeLab, WL = pt.washLab, HL = pt.hiLab;
@@ -405,10 +411,13 @@ function paintPx(out, p, pt, ref, l0, d) {
     if (HL) { const k = Math.min(1, t * 1.3); L = Lt + (HL[0] - Lt) * k; A += (HL[1] - A) * k; B += (HL[2] - B) * k; }
     else L = Lt + (100 - Lt) * t;
   }
-  if (d < 0) {
-    if (WL) { const k = Math.min(1, -d * pt.wash * 0.09); L += (WL[0] - L) * k; A += (WL[1] - A) * k; B += (WL[2] - B) * k; }
-    else L += d * pt.wash * 2.2;
-  } else {
+  // the wash (v5.3): pools in the creases and the dips round them (WV, set per pixel by the caller), darkening them
+  // (auto) or tinting them towards the wash colour, more the deeper they are; before v5.3 it only touched fine creases,
+  // which the shading had mostly darkened already, so it hardly showed
+  if (WV < 0 && pt.wash > 0) { const a = 1 - Math.exp(WV * pt.wash * 0.17);
+    if (WL) { const k = Math.min(1, a * 1.4); L += (WL[0] - L) * k; A += (WL[1] - A) * k; B += (WL[2] - B) * k; }
+    else L = L * (1 - 0.8 * a) - Lt * 0.3 * a; } // (by the paint's own lightness too, so it shows where the shading has darkened it already)
+  if (d > 0) {
     if (HL) { const k = Math.min(1, d * pt.highlight * 0.09); L += (HL[0] - L) * k; A += (HL[1] - A) * k; B += (HL[2] - B) * k; }
     else L += d * pt.highlight * 2.2;
   }
@@ -421,7 +430,7 @@ function paintPx(out, p, pt, ref, l0, d) {
 }
 
 export function render(out, orig, prep, labels, areaRole, paints, refs, band, warp, transfers) {
-  const { L: L0, D, w } = prep;
+  const { L: L0, D, w } = prep, Wm = prep.W;
   const src = orig.data, dst = out.data, n = labels.length, h = n / w;
   const paintOf = (a) => { const r = a ? areaRole[a] : -1; return r >= 0 ? paints[r] : null; };
   const soft = !globalThis.MP_NOSOFT, tmp = [0, 0, 0], acc = [0, 0, 0], seen = [], wt = [];
@@ -444,6 +453,7 @@ export function render(out, orig, prep, labels, areaRole, paints, refs, band, wa
       const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
       const b = labels[yy * w + xx]; if (b !== a && paintOf(b)) { other = true; break; }
     }
+    WV = rim ? Wm[i] * 0.3 : Wm[i];
     if (!other) { shadeAt(dst, p, pt, ref, rim ? Math.min(L0[i], ref) : L0[i], rim ? Math.min(0, D[i]) * 0.3 : D[i], i, i, w, warp); continue; }
     seen.length = 0; wt.length = 0;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -462,6 +472,7 @@ export function render(out, orig, prep, labels, areaRole, paints, refs, band, wa
     dst[p] = acc[0] / tw; dst[p + 1] = acc[1] / tw; dst[p + 2] = acc[2] / tw;
   }
   const { idx, from, inner, alpha, bg } = band || {};
+  WV = 0;
   if (band) for (let k = 0; k < band.n; k++) {
     const al = alpha[k]; if (al <= 0.02) continue;
     const s = from[k], r = areaRole[labels[s]]; if (r < 0) continue;
@@ -473,4 +484,44 @@ export function render(out, orig, prep, labels, areaRole, paints, refs, band, wa
     dst[p] = tmp[0] * al + bg[k * 3] * (1 - al); dst[p + 1] = tmp[1] * al + bg[k * 3 + 1] * (1 - al); dst[p + 2] = tmp[2] * al + bg[k * 3 + 2] * (1 - al);
   }
   if (transfers && transfers.length && warp) drawTransfers(dst, prep, transfers, warp, w, h);
+}
+
+// Remove markings (v5.3): decals, freehand symbols or old paint lines on a part show through any new paint, as the paint
+// is shaded with the photo's lightness. For each part in `ids`, pixels much lighter or darker than the part's smooth
+// shading are taken as markings and filled with the shading around them, so only the part's broad light and shade
+// (and its creases elsewhere) are left. Returns a prep like prepare()'s with those parts smoothed.
+export function cleanMarkings(prep, parts, ids, strength = 1) {
+  const { w, h } = prep, L = prep.L.slice(), want = new Uint8Array(256); for (const id of ids) want[id] = 1;
+  const box = new Int32Array(256 * 4); for (let k = 0; k < 256; k++) { box[k * 4] = box[k * 4 + 1] = 1e9; box[k * 4 + 2] = box[k * 4 + 3] = -1; }
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) { const id = parts[i]; if (!want[id]) continue; const o = id * 4;
+    if (x < box[o]) box[o] = x; if (y < box[o + 1]) box[o + 1] = y; if (x > box[o + 2]) box[o + 2] = x; if (y > box[o + 3]) box[o + 3] = y; }
+  for (let id = 1; id < 256; id++) { if (!want[id] || box[id * 4 + 2] < 0) continue;
+    const x0 = box[id * 4], y0 = box[id * 4 + 1], bw = box[id * 4 + 2] - x0 + 1, bh = box[id * 4 + 3] - y0 + 1, n = bw * bh;
+    const M = new Float32Array(n), V = new Float32Array(n), vals = [];
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const i = (y0 + y) * w + x0 + x, j = y * bw + x; V[j] = L[i]; if (parts[i] === id) { M[j] = 1; vals.push(L[i]); } }
+    if (vals.length < 30) continue;
+    // the part's own lightness: the commonest (a marking can cover nearly half the part, so not the median)
+    const hist = new Float32Array(101); for (const v of vals) hist[Math.max(0, Math.min(100, Math.round(v)))]++;
+    let med = 50, hb = -1; for (let k = 0; k <= 100; k++) { let t = 0; for (let q = -3; q <= 3; q++) t += hist[Math.max(0, Math.min(100, k + q))] || 0; if (t > hb) { hb = t; med = k; } }
+    const R = Math.max(3, Math.round(Math.sqrt(vals.length) / 5)); // (the smooth shading: wider than a marking's strokes)
+    const mblur = (keep, r) => { const a = new Float32Array(n), b = new Float32Array(n);
+      for (let j = 0; j < n; j++) { a[j] = V[j] * keep[j]; b[j] = keep[j]; }
+      const A = boxBlur(a, bw, bh, r), B = boxBlur(b, bw, bh, r); return [A, B]; };
+    // what's not a marking: near the part's usual lightness to start with, then near its smooth shading (twice)
+    let keep = new Float32Array(n); for (let j = 0; j < n; j++) keep[j] = M[j] && Math.abs(V[j] - med) <= 14 ? 1 : 0;
+    const thr = Math.max(4, 7 / strength);
+    for (let it = 0; it < 3; it++) { const [A, B] = mblur(keep, R), res = [];
+      for (let j = 0; j < n; j++) if (keep[j] && B[j] > 0.05) res.push(Math.abs(V[j] - A[j] / B[j]));
+      res.sort((a, b) => a - b); const t = Math.max(thr, 2.5 * (res[res.length >> 1] || 1));
+      const nk = new Float32Array(n); for (let j = 0; j < n; j++) nk[j] = M[j] && (B[j] < 0.05 || Math.abs(V[j] - A[j] / B[j]) <= t) ? 1 : 0; keep = nk; }
+    // the markings, a pixel or two wider (their soft edges), and the shading filled in over them
+    const mk = new Float32Array(n); for (let j = 0; j < n; j++) mk[j] = M[j] && !keep[j] ? 1 : 0;
+    const grow = boxBlur(mk, bw, bh, Math.max(2, Math.round(Math.max(w, h) / 450)));
+    const keep2 = new Float32Array(n); for (let j = 0; j < n; j++) keep2[j] = M[j] && grow[j] < 0.01 ? 1 : 0;
+    let [A, B] = mblur(keep2, R); const [A2, B2] = mblur(keep2, R * 3);
+    for (let j = 0; j < n; j++) { if (!M[j] || grow[j] < 0.01) continue;
+      const f = B[j] > 0.02 ? A[j] / B[j] : B2[j] > 0.02 ? A2[j] / B2[j] : med, k = Math.min(1, grow[j] * 3);
+      const i = (y0 + ((j / bw) | 0)) * w + x0 + j % bw; L[i] = L[i] + (f - L[i]) * k; }
+  }
+  return prepFromL(L, w, h);
 }

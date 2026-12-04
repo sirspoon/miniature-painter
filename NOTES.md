@@ -394,6 +394,20 @@
   in the first 450 ms after a sheet opens from a tap on the picture (`S.tapAt` set in endPtr, `S.sheetFromTap` in
   openSheet). Shows most in landscape or with many names, where the sheet covers the picture. Test:
   tools/name-tap-test.js (landscape phone, 20 taps across a part: 6 renamed before, 0 after).
+- v5.3 (2026-12-04): **Remove markings on a part; a wash that shows**. (1) Owner: old decals / freehand (the sun on
+  the elf's chest plate) showed through new paint, as paint is shaded with the photo's lightness. Paint → tap a part →
+  ☐ **Remove markings on this part** (`mini.clean` {partId: 1}, kept with the model, in undo, pruned with part names).
+  `cleanMarkings` (render.js): per part, the commonest lightness (not the median: a marking can be ~half the part), then
+  pixels near the part's smooth shading (masked box blur, R ≈ √area / 5; 3 rounds, threshold max(4…7, 2.5 × the
+  residual's median)) are "the part"; the rest, grown ~3 px, are filled with the shading round them. D / W are then
+  recomputed (`prepFromL`), so no halo. `paintPrep()` gives render / roleRefs / surfaceWarp the cleaned data (cached by
+  ticked ids + partsVer). Elf plate: variation inside 50.8 → 10.8. Sharp real detail on a ticked part goes too (it's
+  per part, and off by default). (2) Owner: the wash was hardly noticeable. It only touched fine creases (D < 0), which
+  the shading had mostly darkened already: wash 0 → 1 changed the paint by 6.8 on average v 32 for shading 1 → 0. Now
+  prep.W = the creases + 60% of a 3× coarser dip, minus 2 (photo grain), always ≤ 0; paintPx darkens by
+  a = 1 − exp(W · wash · 0.17): auto L = L(1 − 0.8a) − 0.3a · paint L; with a wash colour, towards it by 1.4a. Set per
+  pixel through `WV` (module variable) so paintPx's callers didn't change. Wash 1 now changes it 10.8 on average, the
+  creases a lot. Existing models look a little darker in the recesses (default wash 0.5). Test: tools/markings-test.js.
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

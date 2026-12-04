@@ -39,7 +39,7 @@ export function adjacency(parts, w, h) {
 }
 
 // how unlike two parts are (0 = the same); the cues each count where both have them. W: the weights
-export const WEIGHTS = { colour: 1, pos: 1, size: 0.5, shape: 0.3, emb: 1.5 };
+export const WEIGHTS = { colour: 3, pos: 1, size: 0.5, shape: 0.3, emb: 1.5, align: 1, group: 0.5 };
 export function partDist(p, q, ctx, W = WEIGHTS) {
   let s = 0, ws = 0;
   if (W.colour && !ctx.grey) { // lightness counts for less (lighting differs between photos)
@@ -53,23 +53,58 @@ export function partDist(p, q, ctx, W = WEIGHTS) {
 }
 
 // suggestions for the target's parts. refs: [{ feat, names: { id: name } }]. Returns { id: { name, d, conf, alts: [{ name, d }] } }
-// conf: 0…1, how far the best name is ahead of the next (and how close it is at all)
+// conf: 0…1, how far the best name is ahead of the next (and how close it is at all).
+// W.align: each reference figure is first lined up with the target (a scale and shift on each axis, fitted on the
+// parts that match best without the place cue), so a base or a raised arm doesn't throw the places off.
+// W.group: in a colour photo, parts in the same paint lean towards the same name (their distances are mixed with the
+// average over all the target's parts of about that colour).
 export function suggest(target, refs, W = WEIGHTS) {
-  const byName = new Map(); // lower-case name → { name, parts: [feature] }
-  for (const r of refs) for (const [id, nm] of Object.entries(r.names || {})) { const f = r.feat.parts[id]; if (!f || !nm) continue;
-    const k = nm.toLowerCase(); let e = byName.get(k); if (!e) byName.set(k, e = { name: nm, parts: [] }); e.parts.push({ f, grey: r.feat.grey }); }
-  const out = {};
-  for (const [id, p] of Object.entries(target.parts)) {
-    const sc = [];
-    for (const e of byName.values()) { let best = 9;
-      for (const q of e.parts) { const d = partDist(p, q.f, { grey: target.grey || q.grey }, W); if (d < best) best = d; }
-      sc.push({ name: e.name, d: best }); }
-    sc.sort((a, b) => a.d - b.d); if (!sc.length) continue;
+  const tp = Object.entries(target.parts), out = {};
+  const names = new Map(); // lower-case name → name
+  for (const r of refs) for (const nm of Object.values(r.names || {})) if (nm) { const k = nm.toLowerCase(); if (!names.has(k)) names.set(k, nm); }
+  if (!names.size || !tp.length) return out;
+  const NM = [...names.keys()], D = tp.map(() => new Float64Array(NM.length).fill(9));
+  for (const r of refs) {
+    const rp = Object.entries(r.names || {}).filter(([id, nm]) => nm && r.feat.parts[id]).map(([id, nm]) => ({ f: r.feat.parts[id], k: NM.indexOf(nm.toLowerCase()) }));
+    if (!rp.length) continue;
+    const ctx = { grey: target.grey || r.feat.grey };
+    let fit = { sx: 1, ox: 0, sy: 1, oy: 0 };
+    if (W.align && W.pos) for (let it = 0; it < 2; it++) { // pairs: each target part and its best reference part (place included after the first round)
+      const pr = [];
+      for (const [, p] of tp) { const pa = it ? place(p, fit) : p; let best = null, bd = 9;
+        for (const q of rp) { const d = partDist(pa, q.f, ctx, it ? W : { ...W, pos: 0 }); if (d < bd) { bd = d; best = q.f; } }
+        if (best && bd < 1.2) pr.push([p, best, p.area * (1.2 - bd)]); }
+      if (pr.length >= 3) fit = { ...lsq(pr, 'cx'), ...lsq(pr, 'cy') };
+    }
+    if (fit.sx !== 1 || fit.ox || fit.sy !== 1 || fit.oy) { // keep the fit only if the parts match better with it
+      const cost = (f) => tp.reduce((s, [, p]) => { const pa = place(p, f); let bd = 9; for (const q of rp) bd = Math.min(bd, partDist(pa, q.f, ctx, W)); return s + p.area * bd; }, 0);
+      if (cost(fit) >= cost({ sx: 1, ox: 0, sy: 1, oy: 0 })) fit = { sx: 1, ox: 0, sy: 1, oy: 0 };
+    }
+    if (suggest.fits) suggest.fits.push(fit); // (for tools/namer-backup-eval.js)
+    tp.forEach(([, p], i) => { const pa = place(p, fit);
+      for (const q of rp) { const d = partDist(pa, q.f, ctx, W); if (d < D[i][q.k]) D[i][q.k] = d; } });
+  }
+  let DD = D;
+  if (W.group && !target.grey) { // colour groups
+    DD = tp.map(([, p], i) => { const acc = new Float64Array(NM.length); let wt = 0;
+      tp.forEach(([, q], j) => { const c = Math.hypot((p.L - q.L) * 0.4, p.a - q.a, p.b - q.b); if (c > 12) return; const w = q.area * (1 - c / 12); wt += w; for (let k = 0; k < NM.length; k++) acc[k] += D[j][k] * w; });
+      return D[i].map((d, k) => wt ? d * (1 - W.group) + (acc[k] / wt) * W.group : d); });
+  }
+  tp.forEach(([id], i) => {
+    const sc = NM.map((k, n) => ({ name: names.get(k), d: DD[i][n] })).sort((a, b) => a.d - b.d);
     const d0 = sc[0].d, d1 = sc[1] ? sc[1].d : d0 + 1;
     const conf = Math.max(0, Math.min(1, (d1 - d0) / 0.35)) * Math.max(0, Math.min(1, (1.6 - d0) / 0.8));
     out[id] = { name: sc[0].name, d: d0, conf, alts: sc.slice(1, 4) };
-  }
+  });
   return out;
+}
+const place = (p, f) => ({ ...p, cx: p.cx * f.sx + f.ox, cy: p.cy * f.sy + f.oy });
+function lsq(pr, k) { // weighted least squares ref = s × target + o; a scale outside 0.8…1.25 (or a shift over 0.2) means the
+  // pairs don't really line up (say one figure has a big crest the other lacks), so that axis is left as it is
+  let w = 0, x = 0, y = 0, xx = 0, xy = 0; for (const [p, q, wt] of pr) { w += wt; x += wt * p[k]; y += wt * q[k]; xx += wt * p[k] * p[k]; xy += wt * p[k] * q[k]; }
+  const mx = x / w, my = y / w, vx = xx / w - mx * mx; let sc = vx > 1e-4 ? (xy / w - mx * my) / vx : 1, o = my - sc * mx;
+  if (sc < 0.8 || sc > 1.25 || Math.abs(o + (sc - 1) * 0.5) > 0.2) { sc = 1; o = 0; } // (shift measured at the figure's middle)
+  return k === 'cx' ? { sx: sc, ox: o } : { sy: sc, oy: o };
 }
 
 // the tidying: tiny parts (under minArea of the figure) go into the neighbour they share most border with; then

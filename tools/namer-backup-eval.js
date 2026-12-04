@@ -17,7 +17,7 @@ const file = process.argv[2] || 'tools/out/backup/backup3.json';
   const open = async (id) => { await page.evaluate((id) => MP.openMini(id), id); await page.waitForFunction(() => MP.S.sam.embedded, null, { timeout: 300000 }); };
   for (const m of minis) { await open(m.id); await page.evaluate(() => MP.saveNow());
     await page.waitForFunction(() => MP.S.mini.feat && MP.S.mini.feat.emb, null, { timeout: 60000 }).catch(() => console.log('no embedding for', m.name)); }
-  const VARIANTS = { all: null, 'no emb': { emb: 0 }, 'emb only': { colour: 0, pos: 0, size: 0, shape: 0, emb: 1 }, 'no colour': { colour: 0 }, 'pos+size+shape': { colour: 0, emb: 0 }, 'colour only': { pos: 0, size: 0, shape: 0, emb: 0 } };
+  const VARIANTS = { all: null, 'v5.4 first': { align: 0, group: 0, colour: 1, emb: 1.5 }, 'colour 1': { colour: 1 }, 'no align': { align: 0 }, 'no group': { group: 0 }, 'no emb': { emb: 0 }, 'colour only': { pos: 0, size: 0, shape: 0, emb: 0, group: 0 } };
   for (const m of minis) {
     if (!minis.some(o => o.id !== m.id && o.projectId === m.projectId && o.n)) continue;
     await open(m.id);
@@ -29,7 +29,8 @@ const file = process.argv[2] || 'tools/out/backup/backup3.json';
         let ok = 0, tot = 0, okN = 0, sure = 0, sureOk = 0, sureBad = 0;
         for (const id of ids) { const a = NS.feat.parts[id].n, s = sug[id], good = s && lc(s.name) === lc(truth[id]); tot += a; if (good) { ok += a; okN++; } if (s && s.conf >= 0.25) { sure++; good ? sureOk++ : sureBad++; } }
         out[k] = `${String(Math.round(100 * ok / (tot || 1))).padStart(3)}% of the area, ${okN}/${ids.length} parts right; ticked ${sureOk} right, ${sureBad} wrong`; }
-      const detail = ids.map(id => `${truth[id]} → ${NS.sug[id]?.name}${NS.sug[id]?.conf >= 0.25 ? '' : '?'}`).join(', ');
+      N.suggest.fits = []; N.suggest(NS.feat, NS.refs, N.WEIGHTS); const fits = JSON.stringify(N.suggest.fits.map(f => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, +v.toFixed(2)]))));
+      const detail = fits + ' ' + ids.map(id => `${truth[id]} → ${NS.sug[id]?.name}${NS.sug[id]?.conf >= 0.25 ? '' : '?'}`).join(', ');
       const f = (o) => o ? `c(${o.cx.toFixed(2)},${o.cy.toFixed(2)}) a${(o.area * 100).toFixed(1)} L${o.L.toFixed(0)} ab(${o.a.toFixed(0)},${o.b.toFixed(0)})` : '-';
       const R = NS.refs[0], rid = (n) => Object.keys(R.names).find(k => lc(R.names[k]) === lc(n));
       const dbg = DBG ? ids.map(id => `    ${truth[id].padEnd(14)} ${f(NS.feat.parts[id])}  | true ref ${f(R.feat.parts[rid(truth[id])])} | got ${NS.sug[id]?.name}: ${f(R.feat.parts[rid(NS.sug[id]?.name || '')])}`).join('\n') + `\n    fig ${NS.feat.fig} / ref fig ${R.feat.fig}` : '';

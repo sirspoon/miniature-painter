@@ -4,7 +4,7 @@ import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 
-export const VERSION = '5.4';
+export const VERSION = '5.5';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -2373,8 +2373,8 @@ async function refMinis(m) { // the project's other models with named parts
   if (!m || !m.projectId) return [];
   return (await DB.all('minis')).filter(o => o.id !== m.id && o.projectId === m.projectId && o.parts && o.partNames && Object.keys(o.partNames).length);
 }
-// (still being tuned: shown only with ?namer in the address, or localStorage mp-namer = 1)
-const NAMER_ON = /[?&]namer\b/.test(location.search) || localStorage.getItem('mp-namer') === '1';
+// (on from v5.5, as a beta; localStorage mp-namer = 0 hides it)
+const NAMER_ON = localStorage.getItem('mp-namer') !== '0';
 async function updateNameBtn() { const m = S.mini; S.refN = 0; updatePartsCount(); if (!NAMER_ON) return; const r = await refMinis(m); if (S.mini === m) { S.refN = r.length; updatePartsCount(); } }
 async function featOf(o) { // a reference model's features: stored, or measured from its photo
   if (o.feat && o.feat.key === partsKey(o)) return o.feat;
@@ -2415,7 +2415,7 @@ function nameSheet() {
   const NS = S.nameSug, m = NS.m, B = partBoxes(m.parts, S.orig.width, S.orig.height);
   const all = [...new Set(NS.refs.flatMap(r => Object.values(r.names)).map(n => n.trim()).filter(Boolean))].sort(abc);
   const ids = Object.keys(NS.feat.parts).map(Number).filter(id => B.has(id)).sort((a, b) => NS.feat.parts[a].cy - NS.feat.parts[b].cy);
-  openSheet('✨ Name from project', (body) => {
+  openSheet('✨ Name from project (beta)', (body) => {
     const sure = ids.filter(id => NS.sug[id] && NS.sug[id].conf >= 0.25).length;
     body.appendChild(h(`<p class="small">Names from ${NS.refs.length} model${NS.refs.length > 1 ? 's' : ''} in <b>${esc(S.project?.name || 'this project')}</b>${NS.feat.parts && Object.values(NS.feat.parts).some(p => p.emb) ? '' : ' (the AI hadn’t finished looking at the photo, so this is from colours and places only)'}: ${sure} of ${ids.length} parts look clear. Ticked ones are named when you press ✓ Use these; change or untick any that are wrong. Tap a picture to see the part.</p>`));
     const list = h('<div class="nlist"></div>'), rows = [];

@@ -424,6 +424,19 @@
   tools/out/backup (git-ignored) and tools/out/team4.jpg is four of their painted team (the main test from now on).
   Next: name a painted model's parts by colour groups (parts in the same paint get one name); line the figures up
   (scale / shift fit on confident matches) before the position cue; stop many parts landing on one reference part.
+- v5.5 (2026-12-04): **✨ Name from project tuned and switched on (beta)** (localStorage `mp-namer` = 0 hides it; the
+  sheet's title says "(beta)"). Main test now tools/namer-team-eval.js: the owner's four painted team models (cut from
+  team4.jpg into tools/out/team-t1…t4.jpg, Find parts saved in tools/out/namer-team.json, `--reuse`), parts named by
+  paint colour, each model named from the other three. v5.4: 83% of the area right, ticked 70 right / 12 wrong; v5.5:
+  90%, ticked 82 right / 5 wrong. Changes in js/namer.js `suggest`: (1) **colour weight 3** (from 1) in colour photos
+  (colour alone scores 89%/96-1 here, but the truth is colour-based, so the other cues are kept for same-colour parts);
+  (2) **align**: per reference figure, a scale + shift per axis fitted (2 rounds of weighted least squares) on each
+  target part's best match, dropped on an axis whose scale is outside 0.8–1.25 or shift over 0.2 (a reference with a big
+  crest squashed a noble to 0.7 and named everything "Feathers"), and kept only if it lowers the area-weighted match
+  cost; (3) **group**: in colour photos each part's distances are mixed 50% with the average over the target's parts of
+  about its colour (Lab distance < 12). Owner's back-up (different sculpts, mixed naming, 4–7 shared names per model):
+  too small to rank settings, but confident wrong ticks fell from 7 to 3. Not done: stopping many parts landing on one
+  reference part (no clear need in the team test).
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

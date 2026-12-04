@@ -100,6 +100,9 @@ CUT='[0.54,0.088,0.574,0.188]' EDGE='[0.60,0.25,-0.13,0.0]' INPART='[0.42,0.40,0
 ```
 Screenshots go to `tools/out/`.
 
+`node tools/spikes-test.js <photo>` (quick, no AI): a part drawn as several small pieces with the Parts Brush keeps
+them all, and rubbing across one with the Eraser leaves both halves.
+
 `tools/model-compare.js` runs several segmentation models at the same tap points on one photo and saves a grid of
 their masks (see the top of the file; set `CONFIGS` and `POINTS`).
 

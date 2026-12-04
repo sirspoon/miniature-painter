@@ -3,7 +3,7 @@ import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '3.6';
+export const VERSION = '3.7';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -668,8 +668,11 @@ function giveToNeighbours(st) {
   }
 }
 // After a parts stroke: stray islands of a part (any piece but its biggest, under ~0.02% of the photo) join what's
-// around them, and small holes inside one part are filled with it, so edits don't leave lace behind.
-function tidyParts() {
+// around them, and small holes inside one part are filled with it, so edits don't leave lace behind. Kept (v3.7):
+// islands of the part just drawn or rubbed out (keepId, all but 1-3 pixel crumbs: the owner's armour spikes, one part
+// in several small pieces, vanished as they were drawn), any island at least a quarter the size of its part's biggest,
+// and holes the Eraser just made (touched: the stroke's pixels).
+function tidyParts(keepId = 0, touched = null) {
   const P = S.mini.parts; if (!P) return;
   const w = S.orig.width, n = P.length, minPx = Math.max(30, Math.round(n * 0.0002));
   const comp = new Int32Array(n).fill(-1), comps = [], stack = [], nb = (i) => { const x = i % w; return [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]; };
@@ -683,10 +686,12 @@ function tidyParts() {
   comps.forEach((c, k) => { const b = biggest.get(c.id); if (b == null || comps[b].px.length < c.px.length) biggest.set(c.id, k); });
   comps.forEach((c, k) => {
     if (c.px.length >= minPx || (c.id && biggest.get(c.id) === k)) return;
+    if (c.id && (c.id === keepId ? c.px.length >= 4 : c.px.length * 4 >= comps[biggest.get(c.id)].px.length)) return;
     const cnt = new Map(); let edge = false;
     for (const i of c.px) { const x = i % w; if (x === 0 || x === w - 1 || i < w || i >= n - w) edge = true;
       for (const j of nb(i)) if (j >= 0 && j < n && comp[j] !== k) cnt.set(P[j], (cnt.get(P[j]) || 0) + 1); }
     if (!c.id && (edge || cnt.size !== 1 || cnt.has(0))) return; // a gap that isn't a hole inside one part
+    if (!c.id && touched && c.px.some(i => touched[i])) return; // a hole rubbed out on purpose
     let best = 0, bc = -1; for (const [v, m] of cnt) if (m > bc) { bc = m; best = v; }
     for (const i of c.px) { P[i] = best; comp[i] = -2; }
   });
@@ -784,7 +789,7 @@ function dab(ix, iy) {
 function endStroke() {
   const st = S.stroke; if (!st) return;
   S.stroke = null;
-  if (st.layer === 'parts' && st.n) { if (st.erase && $('give').checked) giveToNeighbours(st); tidyParts(); }
+  if (st.layer === 'parts' && st.n) { if (st.erase && $('give').checked) giveToNeighbours(st); tidyParts(st.erase ? st.only : st.value, st.erase ? st.T : null); }
   if (!st.n) { S.undo.pop(); updateUndo(); }
   if (st.blocked > 4 && !S.toldSnap) { S.toldSnap = true; status('Snap to edges kept the stroke on its part. Start a new stroke on the next part, or untick Snap to edges.', 4500); }
   partsChanged();

@@ -276,6 +276,13 @@
   drag anywhere slides it by the finger's movement (gest.mode 'trmove'; one undo step per drag; a second finger
   cancels the slide); Move stays on until ✓ Done. Smoke test: 95 PASS.
 
+- v3.7 (2026-12-04): small parts no longer vanish (the owner drew armour spikes as one part with the Parts Brush; all
+  but the biggest spike disappeared on lifting the finger, and erasing a spike small made it go). Cause: tidyParts
+  after each stroke gave every island under ~0.02% of the photo (other than the part's biggest) to its neighbours;
+  on a phone photo that's thousands of px, bigger than a spike. Now kept: islands of the part just drawn / rubbed out
+  (≥ 4 px), any island ≥ ¼ of its part's biggest, and holes the Eraser just made (no longer filled back in).
+  Test: tools/spikes-test.js (fails on v3.6, passes now). Smoke test 95 PASS.
+
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

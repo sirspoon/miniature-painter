@@ -4,7 +4,7 @@ import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 
-export const VERSION = '5.8';
+export const VERSION = '5.9';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -2493,10 +2493,27 @@ function applyNames(names, join, tiny) {
 
 // ---------- schemes ----------
 const schemeDots = (roles) => `<span class="dots">${Object.values(roles).slice(0, 10).map(p => `<i style="background:${p.hex}"></i>`).join('')}</span>`;
+// v5.9: a scheme's colours replace the model's colours of the same names (case aside; a pattern's placement stays the
+// model's own); the model's other colours stay as they are. (It used to replace all of them, so a colour only some
+// models have, say Gems, was wiped off a model when a scheme saved from another model was applied.)
 function applyScheme(mini, sc) {
-  mini.paint = clone(sc.roles);
-  for (const r of Object.keys(sc.roles)) if (!mini.roles.includes(r)) mini.roles.push(r);
+  for (const [k, sp] of Object.entries(sc.roles)) { let r = mini.roles.find(x => lc(x) === lc(k));
+    if (!r) { if (mini.roles.length >= 250) continue; mini.roles.push(r = k); }
+    mini.paint[r] = withPlace(sp, mini.paint[r]); }
   mini.schemeId = sc.id; mini.schemeName = sc.name;
+}
+// the colours a model really uses: painted somewhere on it, or the colour of a named part (not the starter colours
+// it was given and never used)
+function usedPaint(m) {
+  const used = new Uint8Array(256); for (let i = 0; i < m.labels.length; i++) used[m.labels[i]] = 1;
+  const named = new Set(Object.values(m.partNames || {}).map(lc)), out = {};
+  m.roles.forEach((r, i) => { if (m.paint[r] && (used[i + 1] || named.has(lc(r)))) out[r] = clone(m.paint[r]); });
+  return out;
+}
+// Update "scheme" from a model: its colours (the ones it uses) go into the scheme; the scheme's other colours stay
+function updateScheme(sc, m) {
+  for (const [r, sp] of Object.entries(usedPaint(m))) { const k = Object.keys(sc.roles).find(x => lc(x) === lc(r)); if (k && k !== r) delete sc.roles[k]; sc.roles[r] = sp; }
+  sc.updated = Date.now();
 }
 function openSchemes() {
   openSheet('Colour schemes', async (body) => {
@@ -2505,13 +2522,13 @@ function openSchemes() {
       const row = h(`<div class="row"><button id="sc-new" class="primary">Save current as new scheme</button></div>`);
       if (m.schemeId && S.schemes.find(s => s.id === m.schemeId)) {
         const up = h(`<button>Update "${esc(m.schemeName)}"</button>`);
-        up.onclick = async () => { const sc = S.schemes.find(s => s.id === m.schemeId); sc.roles = clone(m.paint); sc.updated = Date.now(); await DB.put('schemes', sc); status('Scheme updated', 1500); openSchemes(); };
+        up.onclick = async () => { const sc = S.schemes.find(s => s.id === m.schemeId); updateScheme(sc, m); await DB.put('schemes', sc); status('Scheme updated (its other colours kept)', 2000); openSchemes(); };
         row.appendChild(up);
       }
       body.appendChild(row);
       row.querySelector('#sc-new').onclick = async () => {
         const name = (prompt('Scheme name:', m.schemeName ? m.schemeName + ' 2' : 'My scheme') || '').trim(); if (!name) return;
-        const sc = { id: DB.uid(), name, roles: clone(m.paint), updated: Date.now() };
+        const up = usedPaint(m), sc = { id: DB.uid(), name, roles: Object.keys(up).length ? up : clone(m.paint), updated: Date.now() }; // (v5.9: the colours it uses)
         await DB.put('schemes', sc); S.schemes.push(sc);
         m.schemeId = sc.id; m.schemeName = name; saveSoon(); renderPalette(); openSchemes();
       };
@@ -3146,6 +3163,6 @@ async function start() {
   }
 }
 start();
-window.MP = { S, sideBySideSheet, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
+window.MP = { S, updateScheme, sideBySideSheet, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
   nameFromProject, applyNames, closeHome, closeSheet, setPartName,
   blendHandles: () => { const bc = blendCtx(); if (!bc) return null; const q = blendPts(bc.P, bc.box), v = S.view, r = cv.getBoundingClientRect(), o = {}; for (const k of ["from", "to", "centre"]) if (q[k]) o[k] = [r.left + v.x + q[k][0] * v.s, r.top + v.y + q[k][1] * v.s]; return o; } };

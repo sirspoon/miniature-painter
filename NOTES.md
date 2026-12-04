@@ -463,6 +463,14 @@
   (`.ce-color`, a button) opens the 🎛 Mix sliders (same as the Mix… swatch), which start at the current slot's colour
   (`mixFrom`) and follow paints / slots / colours picked while open. The hex box got `type="text"` (it was unstyled
   white). The paint-library "＋ Add a paint" sheet (`#np-hex`) still uses the phone's picker. Test: tools/mixer-test.js.
+- v5.9 (2026-12-04): **Schemes no longer wipe colours.** Owner: parts on one model and not another lost their colour
+  after changing and saving schemes on another model. Causes: `applyScheme` set `mini.paint = clone(sc.roles)` (every
+  colour the scheme lacked was deleted: those parts showed the bare photo), and Update set `sc.roles = clone(m.paint)`
+  (the scheme lost other models' colours, and took this model's unused starter colours, which then overwrote real
+  ones elsewhere). Now: applyScheme replaces only the scheme's colours (case aside; pattern placement stays the model's,
+  `withPlace`); `updateScheme` merges the model's `usedPaint` (painted somewhere or naming a part) into the scheme;
+  Save as new scheme saves `usedPaint` too (all colours if it uses none). A model that lost a colour gets it back from
+  the project's colours when opened, if the project has it (applyProjectTo). Test: tools/scheme-test.js.
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

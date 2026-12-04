@@ -4,7 +4,7 @@ import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 
-export const VERSION = '5.7';
+export const VERSION = '5.8';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -2120,7 +2120,7 @@ function colourPane(api) {
     <div class="slider"><span>Colour</span><input type="range" min="0" max="359" step="1"><output></output></div>
     <div class="slider"><span>Strength</span><input type="range" min="0" max="100" step="1"><output></output></div>
     <div class="slider"><span>Light</span><input type="range" min="0" max="100" step="1"><output></output></div>
-    <div class="row"><span class="sw mixsw"></span><input class="grow mixhex" maxlength="7" placeholder="#rrggbb" spellcheck="false" autocomplete="off">
+    <div class="row"><span class="sw mixsw"></span><input type="text" class="grow mixhex" maxlength="7" placeholder="#rrggbb" spellcheck="false" autocomplete="off">
       <button class="mixdone">✓ Done</button></div></div>`);
   const mixIn = [...mix.querySelectorAll('input[type=range]')], mixHex = mix.querySelector('.mixhex');
   let hsl = [0, 0, 50];
@@ -2146,8 +2146,11 @@ function colourPane(api) {
     <div class="grow"><b class="ce-name"${id('name')}></b><div class="small ce-hex"${id('hex')}></div></div>
     <button class="ce-auto hidden"${id('auto')} title="Work this colour out from the base colour again">↺ Auto</button>
     ${api.photo ? `<button class="ce-photo"${id('photo')} title="The colour of these parts in the photo">📷 Photo colour</button>` : ''}
-    <input type="color" class="ce-color"${id('color')} title="Any colour"></div>`);
-  top.querySelector('.ce-color').oninput = (e) => setPaint({ name: '', hex: e.target.value, metal: metalOf() });
+    <button class="ce-color"${id('color')} title="Any colour: mix it with sliders" aria-label="Any colour"></button></div>`);
+  // (v5.8: the app's own sliders, starting at this colour, in place of the phone's colour picker, which opened on a
+  // grid of preset colours first and whose sliders didn't start at the current colour)
+  top.querySelector('.ce-color').onclick = () => { if (mix.classList.contains('hidden')) mixBtn.click(); else mixFrom();
+    mix.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
   top.querySelector('.ce-auto').onclick = () => { const p = api.get(); if (p && slot !== 'base') { delete p[slot + 'Hex']; delete p[slot + 'Name']; done(); } };
   if (api.photo) top.querySelector('.ce-photo').onclick = () => { const pp = api.photo(); if (pp) { slot = 'base'; setPaint(pp); status(`Colour from the photo: ${pp.hex}`, 2000); } };
   // the finish (v4.0: back under the colours, in two columns)
@@ -2170,7 +2173,6 @@ function colourPane(api) {
     top.querySelector('.ce-sw').style.background = c ? c.hex : 'repeating-conic-gradient(#555 0 25%,#333 0 50%) 0/10px 10px';
     top.querySelector('.ce-name').textContent = !c ? 'Unpainted' : slot === 'base' ? (c.name || 'Custom colour') : `${label}: ${c.auto ? 'auto' : (c.name || 'custom colour')}`;
     top.querySelector('.ce-hex').textContent = !c ? 'shows the bare photo' : c.auto ? 'worked out from the base colour' : c.hex;
-    top.querySelector('.ce-color').value = c ? c.hex : '#888888';
     top.querySelector('.ce-auto').classList.toggle('hidden', !(c && c.custom));
     slots.querySelectorAll('.slot').forEach(b => {
       const k = b.dataset.slot, cc = colourOf(k);

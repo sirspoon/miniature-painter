@@ -457,6 +457,12 @@
   off-screen: it swaps the model's data into S (`SWAP` keys) for `paintNow(true)` (no draw) and puts it back; that
   part is synchronous, so nothing else sees it. Painted in the project's colours (`applyProjectTo`, as on opening),
   not saved. The open model is copied as it is. Test: tools/sidebyside-test.js (7 checks).
+- v5.8 (2026-12-04): **Any colour → the app's sliders.** Owner: the custom colour opened an in-between window and its
+  sliders weren't at the current colour. That was the phone's own picker (`<input type=color>` in colourPane's top row:
+  Android opens a preset grid first, and its "More" sliders don't start at the value). Now that round rainbow button
+  (`.ce-color`, a button) opens the 🎛 Mix sliders (same as the Mix… swatch), which start at the current slot's colour
+  (`mixFrom`) and follow paints / slots / colours picked while open. The hex box got `type="text"` (it was unstyled
+  white). The paint-library "＋ Add a paint" sheet (`#np-hex`) still uses the phone's picker. Test: tools/mixer-test.js.
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

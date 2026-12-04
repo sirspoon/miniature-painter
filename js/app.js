@@ -2,7 +2,7 @@ import * as DB from './store.js';
 import { prepare, roleRefs, render, edgeBand, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '3.0';
+export const VERSION = '3.1';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1631,6 +1631,14 @@ function openPaintEditor(role) {
       slots.appendChild(b);
     }
     body.appendChild(slots);
+    // v3.1: once any of shade / wash / highlight has a colour of its own, one tap puts them all back on auto, so they
+    // follow the base colour again (until one is given its own colour again)
+    const autoAll = h(`<div class="row small hidden" id="pe-autoall-row"><span class="grow">Shade, wash or highlight has its own colour, so it stays put when the base changes.</span>
+      <button id="pe-autoall" title="Shade, wash and highlight follow the base colour again">↺ Reset to auto</button></div>`);
+    autoAll.querySelector('button').onclick = () => { const p = cur(); if (!p) return;
+      for (const k of ['shade', 'wash', 'hi']) { delete p[k + 'Hex']; delete p[k + 'Name']; }
+      slot = 'base'; sync(); requestPaint(); saveSoon(); status('Shade, wash and highlight follow the base colour again', 2000); };
+    body.appendChild(autoAll);
     const sliders = h(`<div></div>`);
     const mk = (key, label, max) => {
       const row = h(`<div class="slider"><span>${label}</span><input type="range" min="0" max="${max}" step="0.05"><output></output></div>`);
@@ -1661,6 +1669,7 @@ function openPaintEditor(role) {
       });
       sl.forEach(s => s.sync());
       metal.querySelector('input').checked = !!(p && p.metal);
+      autoAll.classList.toggle('hidden', !(p && (p.shadeHex || p.washHex || p.hiHex)));
       body.querySelectorAll('.swatch:not(.mix)').forEach(s => s.classList.toggle('on', !!c && !c.auto && s.dataset.hex === c.hex && s.title === c.name));
       if (!mixing && !mix.classList.contains('hidden')) mixFrom();
     };

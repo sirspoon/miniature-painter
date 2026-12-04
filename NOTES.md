@@ -223,6 +223,10 @@
     which colours are painted change; skipped during strokes). `window.MP_NOBAND = 1` turns it off for comparisons.
     Tested on the owner's elf (blue wing edge against the grey background): the rim goes, no paint spills.
 
+- v3.1 (2026-12-04): **↺ Reset to auto** under Base / Shade / Wash / Highlight, shown while any of the last three has
+  its own colour: clears shadeHex/washHex/hiHex (and names) so they follow the base colour again until one is set
+  again. The sliders (amounts) are left as they are. The per-slot ↺ Auto in the colour row still resets just one.
+
 ## Ideas / to do (owner's wishes)
 - **AI checks the parts** (level 2 of the v2.1 discussion, not built yet): flag parts that look wrong
   (low SAM agreement, ragged edges) for a quick look.

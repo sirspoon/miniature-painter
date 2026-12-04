@@ -7,7 +7,13 @@ shading. Every area with the same colour takes the same paint.
 **Prototype.** A plain web app: no build step, no server, no account.
 
 ## Using it
-1. **Import** a photo. Grey or white undercoated minis on a plain, darker background work best. **⋮ → Crop photo**
+0. **Projects** (the title screen; ☰ opens it): a project holds the photos of one army, team or game's models, grouped
+   by its **category** (set when creating it). It collects the part names and colours used on its models: a new model
+   starts with the project's colours, 🏷 Name offers the project's names first (with their colour), and a colour
+   changed on one model is used on the project's other models (when they're opened). **⇄ Transfer** starts a new
+   project with another project's part names and/or colours. ⋯ on a project renames it, changes its category or
+   deletes it; ⋯ on a model renames, moves or deletes it. Models from before v4.6 are in "My models".
+1. **Import** a photo (＋ Add a model, in a project). Grey or white undercoated minis on a plain, darker background work best. **⋮ → Crop photo**
    trims it.
 2. **Pick a colour** in the palette at the bottom. Tap the chosen colour again (or **🎨 Paint…**) to set its paint:
    colour (starter paints, your own paints, or any colour), shading depth, wash (darkens recesses), edge highlight,
@@ -102,6 +108,9 @@ CROP='[0,0.27,1,0.84]' FILLS='[[0.60,0.30,"Armour"],[0.473,0.80,"Base"],[0.517,0
 CUT='[0.54,0.088,0.574,0.188]' EDGE='[0.60,0.25,-0.13,0.0]' INPART='[0.42,0.40,0.08,0.05]' ZOOM='[0.574,0.188]' node tools/smoke-test.js photo.jpg
 ```
 Screenshots go to `tools/out/`.
+
+`node tools/projects-test.js [photo]` (quick, no AI): the title screen, a new project, part names and colours carried
+between its models, ⇄ Transfer, and older models going into "My models".
 
 `node tools/spikes-test.js <photo>` (quick, no AI): a part drawn as several small pieces with the Parts Brush keeps
 them all, and rubbing across one with the Eraser leaves both halves; a double tap with the Eraser removes the chosen part.

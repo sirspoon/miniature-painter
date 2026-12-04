@@ -1,11 +1,11 @@
-// Tiny IndexedDB wrapper. Stores: minis (photos + parts), schemes, paints.
+// Tiny IndexedDB wrapper. Stores: minis (photos + parts), schemes, paints, projects (v4.6).
 let dbp = null;
 function db() {
   if (!dbp) dbp = new Promise((res, rej) => {
-    const r = indexedDB.open('mini-painter', 1);
+    const r = indexedDB.open('mini-painter', 2);
     r.onupgradeneeded = () => {
       const d = r.result;
-      for (const s of ['minis', 'schemes', 'paints']) if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' });
+      for (const s of ['minis', 'schemes', 'paints', 'projects']) if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' });
     };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);

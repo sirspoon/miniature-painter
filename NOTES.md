@@ -332,6 +332,19 @@
 - v4.5 (2026-12-04): ⋮ → **Save before / after (PNG)** (`beforeAfter()`): the photo and the painted picture side by
   side (one above the other when the photo is more than 1.3× wider than tall), a dark 2% gap, "Before" / "After"
   labels top-left. Full resolution, like Save painted image (no outlines overlay).
+- v4.6 (2026-12-04): **projects**. IndexedDB v2 adds a `projects` store: {id, name, category, names[], paint{name →
+  spec}, created, updated}; `mini.projectId`. The title screen `#home` (full-screen overlay, z-index under sheets):
+  projects grouped by category (＋ New project, ⇄ Transfer…), and a project's view (＋ Add a model, models with
+  Open / ⋯ rename-move-delete, the part names with colour dots, ＋ Add a name, 💾 Save colours as a scheme, ⋯ rename /
+  category / transfer / delete). ☰ opens it (the old Miniatures sheet is gone); it shows on start when no model is open.
+  Sync rules: `saveNow` → `syncProjectFrom` (the model's part names, and the paint of every colour it uses or that
+  names a part, go into the project: last edit wins); `openMini` → `applyProjectTo` (the project's colours replace the
+  model's colours of the same name, case aside); `importPhoto` starts from the project's colours (+ defaults);
+  `ensureRole` prefers the project's colour over the photo's / default; the 🏷 Name sheet lists the project's names
+  first with colour dots. S.project = the open model's project; S.importTo = the project ＋ Add a model was pressed
+  in. Schemes: "Apply to all minis" became "Apply to the whole project". Back-ups include projects. Models without
+  a project go into "My models" on start (`adoptOrphans`). Test: tools/projects-test.js (10 checks).
+  Possible next steps: a per-model "keep my own colour" for a name; showing the project in the header.
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

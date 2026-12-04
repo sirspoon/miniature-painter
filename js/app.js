@@ -3,7 +3,7 @@ import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 
-export const VERSION = '4.5';
+export const VERSION = '4.6';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -16,6 +16,7 @@ const DEFAULT_PAINT = {
 // Tools: Tap fill (the AI finds the piece you tap and paints it the active colour), Brush and Eraser
 // (a tap with the Eraser unpaints the piece you tap). The latest tap can be made smaller or larger afterwards.
 const S = {
+  projects: [], project: null, // (v4.6) all projects, and the open model's
   mini: null,          // saved record: {id,name,w,h,photo,labels,parts?,roles,paint,schemeId,schemeName,thumb,updated}
   orig: null, prep: null, edges: null, out: null, refs: null, refsDirty: true,
   origCv: document.createElement('canvas'), outCv: document.createElement('canvas'), ovCv: document.createElement('canvas'),
@@ -1244,7 +1245,7 @@ function setPartName(pid, n) {
   const N = S.mini.partNames || (S.mini.partNames = {});
   if ((N[pid] || '') === n) return;
   pushUndo();
-  if (n) { N[pid] = n; rememberName(n); // naming a part paints it in that name's colour
+  if (n) { N[pid] = n; rememberName(n); if (addProjName(S.project, n)) saveProject(S.project); // naming a part paints it in that name's colour
     const k = ensureRole(n) + 1, P = S.mini.parts, L = S.mini.labels;
     if (k > 0) for (let i = 0; i < P.length; i++) if (P[i] === pid) L[i] = k; } else delete N[pid];
   partsChanged(); status(n ? `Named “${n}”. Tap the next part.` : 'Name removed.', 1800);
@@ -1252,6 +1253,8 @@ function setPartName(pid, n) {
 function openNameSheet(pid) {
   const cur = partName(pid), seen = new Set(), list = [];
   const add = (n) => { if (n && !seen.has(n.toLowerCase())) { seen.add(n.toLowerCase()); list.push(n); } };
+  const P = S.project, pnames = []; // v4.6: the project's names first (with their colours)
+  if (P) { P.names.forEach(add); Object.keys(P.paint).forEach(add); pnames.push(...list.splice(0)); }
   Object.values(S.mini.partNames || {}).forEach(add); S.mini.roles.forEach(add); recentNames().forEach(add);
   DEFAULT_ROLES.forEach(add); NAME_EXTRA.forEach(add);
   openSheet(cur ? `Rename “${cur}”` : 'Name this part', (body) => {
@@ -1261,25 +1264,32 @@ function openNameSheet(pid) {
     const done = (n) => { closeSheet(); setPartName(pid, (n || '').trim().slice(0, 40)); };
     row.querySelector('button').onclick = () => done(inp.value);
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(inp.value); });
-    body.appendChild(h('<p class="small">Or tap one:</p>'));
-    const chips = h('<div class="chips"></div>');
-    for (const n of list) { const b = h(`<button class="chip">${esc(n)}</button>`); if (n === cur) b.classList.add('on'); b.onclick = () => done(n); chips.appendChild(b); }
-    body.appendChild(chips);
+    const chipsOf = (names) => { const chips = h('<div class="chips name-chips"></div>');
+      for (const n of names) { const k = projKey(P, n);
+        const b = h(`<button class="chip">${k ? `<span class="sw" style="background:${P.paint[k].hex}"></span>` : ''}${esc(n)}</button>`); if (n === cur) b.classList.add('on'); b.onclick = () => done(n); chips.appendChild(b); }
+      return chips; };
+    if (pnames.length) { body.appendChild(h(`<p class="small">In the project <b>${esc(P.name)}</b> (its colours go with them):</p>`)); body.appendChild(chipsOf(pnames)); }
+    body.appendChild(h(`<p class="small">${pnames.length ? 'Other names:' : 'Or tap one:'}</p>`));
+    body.appendChild(chipsOf(list));
     if (cur) { const rm = h('<p><button class="danger">Remove the name</button></p>'); rm.querySelector('button').onclick = () => done(''); body.appendChild(rm); }
   });
 }
 // a colour for a part name (case aside, an existing one), with the default paint for that name if there is one
 // In a colour photo, a new colour starts as the colour of the parts with that name in the photo (photoPaint).
 // An existing default colour that nothing is painted with yet (and no scheme set) takes it too.
+// v4.6: a name with a colour in the model's project gets that colour (before the photo's or a default one).
 function ensureRole(n) {
-  const m = S.mini; let i = m.roles.findIndex(r => r.toLowerCase() === n.toLowerCase());
+  const m = S.mini, pk = projKey(S.project, n); let i = m.roles.findIndex(r => r.toLowerCase() === n.toLowerCase());
   if (i >= 0) {
     const r = m.roles[i], fresh = DEFAULT_ROLES.includes(r) && !m.schemeName && !m.labels.includes(i + 1) && !m.photoPaint?.[r];
-    if (fresh) { const pp = photoPaint(r); if (pp) { m.paint[r] = pp; (m.photoPaint ||= {})[r] = 1; } }
+    if (pk) m.paint[r] = clone(S.project.paint[pk]);
+    else if (fresh) { const pp = photoPaint(r); if (pp) { m.paint[r] = pp; (m.photoPaint ||= {})[r] = 1; } }
     return i;
   }
   if (m.roles.length >= 250) return -1;
+  if (pk) n = pk;
   m.roles.push(n); i = m.roles.length - 1;
+  if (pk) { m.paint[n] = clone(S.project.paint[pk]); return i; }
   const pp = photoPaint(n);
   if (pp) { m.paint[n] = pp; (m.photoPaint ||= {})[n] = 1; }
   else if (!m.paint[n]) m.paint[n] = specFromPaint(paintByName(DEFAULT_PAINT[n]) || S.paints[(i * 7 + 3) % S.paints.length]);
@@ -2123,11 +2133,13 @@ function openSchemes() {
       const btns = h(`<div class="row" style="flex-direction:column;align-items:stretch"></div>`);
       const add = (label, fn, cls) => { const b = h(`<button${cls ? ` class="${cls}"` : ''}>${label}</button>`); b.onclick = fn; btns.appendChild(b); };
       if (m) add('Apply', () => { pushUndo(); applyScheme(m, sc); partsChanged(); closeSheet(); status(`Applied "${sc.name}"`, 1500); }, 'primary');
-      add('Apply to all minis', async () => {
-        if (!confirm(`Apply "${sc.name}" to every saved miniature?`)) return;
-        for (const mm of await DB.all('minis')) { applyScheme(mm, sc); mm.updated = Date.now(); await DB.put('minis', mm); }
-        if (m) { applyScheme(m, sc); partsChanged(); }
-        status('Applied to all miniatures', 2000); closeSheet();
+      const P = S.project; // v4.6: to every model in the project (and the project's colours)
+      if (P) add('Apply to the whole project', async () => {
+        if (!confirm(`Apply "${sc.name}" to every model in “${P.name}”?`)) return;
+        Object.assign(P.paint, clone(sc.roles)); await saveProject(P);
+        for (const mm of await DB.all('minis')) if (mm.projectId === P.id && (!m || mm.id !== m.id)) { applyScheme(mm, sc); mm.updated = Date.now(); await DB.put('minis', mm); }
+        if (m) { pushUndo(); applyScheme(m, sc); partsChanged(); }
+        status(`Applied to every model in “${P.name}”`, 2000); closeSheet();
       });
       add('⋯', () => schemeMenu(sc));
       it.appendChild(btns); list.appendChild(it);
@@ -2170,28 +2182,194 @@ async function importScheme(obj) {
 }
 $('btn-schemes').onclick = openSchemes;
 
-// ---------- miniatures library ----------
-function openLibrary() {
-  openSheet('Miniatures', async (body) => {
-    const imp = h(`<div class="row"><button class="primary">Import photo</button></div>`);
-    imp.firstElementChild.onclick = () => $('file-photo').click();
-    body.appendChild(imp);
-    const list = h(`<div class="list" style="margin-top:10px"></div>`);
-    const minis = (await DB.all('minis')).sort((a, b) => b.updated - a.updated);
-    if (!minis.length) list.appendChild(h(`<div class="small">No miniatures yet.</div>`));
-    minis.forEach(mm => {
-      const it = h(`<div class="item${S.mini && S.mini.id === mm.id ? ' cur' : ''}"><img src="${mm.thumb}"><div class="grow"><b>${esc(mm.name)}</b>${schemeDots(mm.paint)}
-        <div class="small">${mm.schemeName ? esc(mm.schemeName) : ''}</div></div></div>`);
-      const btns = h(`<div class="row" style="flex-direction:column;align-items:stretch"></div>`);
-      const add = (label, fn, cls) => { const b = h(`<button${cls ? ` class="${cls}"` : ''}>${label}</button>`); b.onclick = fn; btns.appendChild(b); };
-      add('Open', async () => { closeSheet(); await saveNow(); openMini(mm.id); }, 'primary');
-      add('Rename', async () => { const n = (prompt('Name:', mm.name) || '').trim(); if (!n) return; mm.name = n; if (S.mini && S.mini.id === mm.id) { S.mini.name = n; $('mini-name').textContent = n; } await DB.put('minis', S.mini && S.mini.id === mm.id ? S.mini : mm); openLibrary(); });
-      add('Delete', async () => { if (!confirm(`Delete "${mm.name}"?`)) return; await DB.del('minis', mm.id); if (S.mini && S.mini.id === mm.id) { S.mini = null; S.orig = null; showEmpty(true); } openLibrary(); }, 'danger');
-      it.appendChild(btns); list.appendChild(it);
-    });
-    body.appendChild(list);
+// ---------- projects (v4.6) ----------
+// A project groups models (mini.projectId) under a name and a category (the game, army or team it's for). It keeps the
+// part names used on its models (project.names: offered first when naming a part) and one paint per name
+// (project.paint, the project's scheme): a colour changed on one model becomes the project's colour, and the other
+// models in the project take it when they're opened; a new model starts with the project's colours, and naming a part
+// after one of the project's names paints it in that colour. The title screen (#home) lists the projects by category.
+const lc = (s) => String(s || '').toLowerCase();
+const projById = (id) => S.projects.find(p => p.id === id) || null;
+const projKey = (p, n) => p ? Object.keys(p.paint).find(k => lc(k) === lc(n)) : undefined; // (names match whatever the case)
+async function saveProject(p) { p.updated = Date.now(); await DB.put('projects', p); }
+async function newProject(name, category, from = null, what = { names: true, paint: true }) {
+  const p = { id: DB.uid(), name: name.trim().slice(0, 60) || 'Project', category: (category || '').trim().slice(0, 60),
+    names: from && what.names ? [...from.names] : [], paint: from && what.paint ? clone(from.paint) : {}, created: Date.now() };
+  S.projects.push(p); await saveProject(p); return p;
+}
+function addProjName(p, n) { if (p && n && !p.names.some(x => lc(x) === lc(n))) { p.names.push(n); return true; } return false; }
+// the model's part names and the colours it uses (or that name a part) go into its project; true if anything changed
+function syncProjectFrom(m, p) {
+  if (!m || !p) return false;
+  const before = JSON.stringify([p.names, p.paint]);
+  Object.values(m.partNames || {}).forEach(n => addProjName(p, n));
+  const used = new Uint8Array(256); for (let i = 0; i < m.labels.length; i++) used[m.labels[i]] = 1;
+  m.roles.forEach((r, i) => { const sp = m.paint[r]; if (!sp || !(used[i + 1] || p.names.some(x => lc(x) === lc(r)))) return;
+    const k = projKey(p, r); if (k && k !== r) delete p.paint[k]; p.paint[r] = clone(sp); });
+  return JSON.stringify([p.names, p.paint]) !== before;
+}
+// the project's colours replace the model's colours of the same names (a model opened after another was changed)
+function applyProjectTo(m, p) {
+  if (!m || !p) return;
+  for (const r of m.roles) { const k = projKey(p, r); if (k) m.paint[r] = clone(p.paint[k]); }
+}
+// models from before v4.6 go into a project "My models"
+async function adoptOrphans() {
+  const minis = await DB.all('minis'), orphans = minis.filter(m => !projById(m.projectId)); if (!orphans.length) return;
+  const p = S.projects.find(q => q.name === 'My models' && !q.category) || await newProject('My models', '');
+  for (const m of orphans.sort((a, b) => a.updated - b.updated)) { m.projectId = p.id; migrate(m); syncProjectFrom(m, p); await DB.put('minis', m); }
+  await saveProject(p);
+}
+function projectFor() { return S.project || S.projects.slice().sort((a, b) => b.updated - a.updated)[0] || null; }
+// (the open model's project: S.project is set when a model is opened)
+// the title screen: the projects (by category), or one project's models, part names and colours
+function closeHome() { $('home').classList.add('hidden'); }
+async function openHome(view = 'projects') {
+  const box = $('home'), tok = S.homeTok = (S.homeTok || 0) + 1; S.homeView = view;
+  box.innerHTML = ''; box.classList.remove('hidden');
+  const minis = (await DB.all('minis')).sort((a, b) => b.updated - a.updated);
+  if (tok !== S.homeTok) return; // (opened again meanwhile)
+  const p = view === 'projects' ? null : projById(view);
+  const inner = h('<div class="home-in"></div>'); box.appendChild(inner);
+  const head = h(`<div class="home-head">${p ? '<button class="hb-back">← Projects</button>' : '<h2>Mini Painter</h2>'}<span class="grow"></span>${S.mini ? '<button class="hb-close" title="Back to the model">✕</button>' : ''}</div>`);
+  inner.appendChild(head);
+  if (S.mini) head.querySelector('.hb-close').onclick = closeHome;
+  if (!p) {
+    const acts = h(`<div class="row home-acts"><button class="primary hp-new">＋ New project</button><button class="hp-tr" title="Copy one project's part names and colours into a new project">⇄ Transfer…</button></div>`);
+    acts.querySelector('.hp-new').onclick = () => newProjectSheet();
+    acts.querySelector('.hp-tr').onclick = () => transferSheet();
+    inner.appendChild(acts);
+    if (!S.projects.length) inner.appendChild(h('<p class="small">No projects yet. A project holds the photos of the models for one army, team or game, with their part names and colours, so every model in it is painted the same way.</p>'));
+    const cats = [...new Set(S.projects.map(q => q.category))].sort((a, b) => !a - !b || a.localeCompare(b));
+    for (const c of cats) {
+      inner.appendChild(h(`<div class="sec">${c ? esc(c) : 'No category'}</div>`));
+      const list = h('<div class="list"></div>');
+      S.projects.filter(q => q.category === c).sort((a, b) => b.updated - a.updated).forEach(q => {
+        const ms = minis.filter(m => m.projectId === q.id);
+        const it = h(`<button class="item proj${S.project && S.project.id === q.id ? ' cur' : ''}" data-id="${q.id}">${ms[0] ? `<img src="${ms[0].thumb}" alt="">` : '<span class="noimg">🗂</span>'}<div class="grow"><b>${esc(q.name)}</b>${schemeDots(q.paint)}
+          <div class="small">${ms.length} model${ms.length === 1 ? '' : 's'}${q.names.length ? ' · ' + q.names.length + ' part name' + (q.names.length === 1 ? '' : 's') : ''}</div></div><span class="small">›</span></button>`);
+        it.onclick = () => openHome(q.id); list.appendChild(it);
+      });
+      inner.appendChild(list);
+    }
+    inner.appendChild(h(`<p class="small home-foot">Version ${VERSION}. Works offline once loaded; photos and colours stay on this device (⋮ → Back up everything to move them).</p>`));
+    return;
+  }
+  head.querySelector('.hb-back').onclick = () => openHome('projects');
+  const ms = minis.filter(m => m.projectId === p.id);
+  const title = h(`<div class="row proj-title"><div class="grow"><h2>${esc(p.name)}</h2><div class="small">${p.category ? esc(p.category) : 'No category'}</div></div><button class="hp-menu" title="Rename, category, delete">⋯</button></div>`);
+  title.querySelector('.hp-menu').onclick = () => projectMenu(p, ms);
+  inner.appendChild(title);
+  const imp = h('<div class="row"><button class="primary hp-import">＋ Add a model (photo)</button></div>');
+  imp.querySelector('button').onclick = () => { S.importTo = p; $('file-photo').click(); };
+  inner.appendChild(imp);
+  inner.appendChild(h(`<div class="sec">Models</div>`));
+  const list = h('<div class="list"></div>');
+  if (!ms.length) list.appendChild(h('<div class="small">No models yet: add a photo of one.</div>'));
+  ms.forEach(mm => {
+    const it = h(`<div class="item${S.mini && S.mini.id === mm.id ? ' cur' : ''}"><img src="${mm.thumb}" alt=""><div class="grow"><b>${esc(mm.name)}</b>${schemeDots(mm.paint)}</div></div>`);
+    const btns = h('<div class="row"></div>');
+    const add = (label, fn, cls) => { const b = h(`<button${cls ? ` class="${cls}"` : ''}>${label}</button>`); b.onclick = fn; btns.appendChild(b); };
+    add('Open', async () => { await saveNow(); await openMini(mm.id); }, 'primary');
+    add('⋯', () => modelMenu(mm, p));
+    it.appendChild(btns); list.appendChild(it);
+  });
+  inner.appendChild(list);
+  inner.appendChild(h(`<div class="sec">Part names and colours</div>`));
+  const chips = h('<div class="chips proj-names"></div>');
+  const all = [...p.names]; Object.keys(p.paint).forEach(k => { if (!all.some(x => lc(x) === lc(k))) all.push(k); });
+  if (!all.length) chips.appendChild(h('<div class="small">None yet. Names given to parts (🧩 Parts → 🏷 Name) and the colours painted on the models collect here.</div>'));
+  all.forEach(n => { const k = projKey(p, n);
+    const b = h(`<button class="chip" title="Remove from the project">${k ? `<span class="sw" style="background:${p.paint[k].hex}"></span>` : ''}${esc(n)}</button>`);
+    b.onclick = async () => { if (!confirm(`Take “${n}” out of this project's names and colours? (Models keep theirs.)`)) return;
+      p.names = p.names.filter(x => lc(x) !== lc(n)); if (k) delete p.paint[k]; await saveProject(p); openHome(p.id); };
+    chips.appendChild(b); });
+  inner.appendChild(chips);
+  const more = h('<div class="row" style="margin-top:8px"><button class="hp-addname">＋ Add a name</button><button class="hp-scheme" title="Keep the colours as a saved scheme too">💾 Save colours as a scheme</button></div>');
+  more.querySelector('.hp-addname').onclick = async () => { const n = (prompt('Part name (e.g. Cloak, Skin, Gems):') || '').trim().slice(0, 40); if (!n) return; addProjName(p, n); await saveProject(p); openHome(p.id); };
+  more.querySelector('.hp-scheme').onclick = async () => { if (!Object.keys(p.paint).length) { status('No colours yet', 1500); return; }
+    const sc = { id: DB.uid(), name: p.name, roles: clone(p.paint), updated: Date.now() }; await DB.put('schemes', sc); S.schemes.push(sc); status(`Saved as the scheme “${p.name}”`, 2000); };
+  inner.appendChild(more);
+}
+const catChips = (inp) => { const cats = [...new Set(S.projects.map(q => q.category).filter(Boolean))].sort();
+  const c = h('<div class="chips" style="flex-wrap:wrap"></div>');
+  cats.forEach(k => { const b = h(`<button class="chip">${esc(k)}</button>`); b.onclick = () => { inp.value = k; }; c.appendChild(b); });
+  return cats.length ? c : h('<span></span>'); };
+function projForm(body, { name = '', category = '' } = {}) {
+  const f = h(`<div class="pform"><label class="small">Name</label><input type="text" class="pf-name" maxlength="60" placeholder="e.g. My orc team, Blue army">
+    <label class="small">Category <span>(the game, army or team it's for)</span></label><input type="text" class="pf-cat" maxlength="60" placeholder="e.g. a game or an army"></div>`);
+  const ni = f.querySelector('.pf-name'), ci = f.querySelector('.pf-cat'); ni.value = name; ci.value = category;
+  f.appendChild(catChips(ci)); body.appendChild(f); return { ni, ci };
+}
+function newProjectSheet() {
+  openSheet('New project', (body) => {
+    const { ni, ci } = projForm(body);
+    const go = h('<div class="row" style="margin-top:10px"><button class="primary pf-ok">Create project</button></div>'); body.appendChild(go);
+    go.querySelector('button').onclick = async () => { if (!ni.value.trim()) { ni.focus(); return; }
+      const p = await newProject(ni.value, ci.value); closeSheet(); openHome(p.id); };
+    setTimeout(() => ni.focus(), 50);
   });
 }
+// ⇄ Transfer: a new project starting with another project's part names and colours (its models stay where they are)
+function transferSheet(from = null) {
+  if (!S.projects.length) { status('No projects to copy from yet', 2000); return; }
+  openSheet('Transfer to a new project', (body) => {
+    body.appendChild(h('<label class="small">Copy from</label>'));
+    const sel = h(`<select class="tr-from">${S.projects.map(q => `<option value="${q.id}">${esc(q.name)}${q.category ? ' (' + esc(q.category) + ')' : ''}</option>`).join('')}</select>`);
+    sel.value = (from || projectFor()).id; body.appendChild(sel);
+    const what = h('<div class="row" style="margin:8px 0"><label class="chk"><input type="checkbox" class="tw-names" checked> Part names</label><label class="chk"><input type="checkbox" class="tw-paint" checked> Colours (paint scheme)</label></div>');
+    body.appendChild(what);
+    const src = () => projById(sel.value);
+    const { ni, ci } = projForm(body, { category: src()?.category || '' });
+    sel.onchange = () => { if (!ci.value || S.projects.some(q => q.category === ci.value)) ci.value = src()?.category || ''; };
+    const go = h('<div class="row" style="margin-top:10px"><button class="primary pf-ok">Create project</button></div>'); body.appendChild(go);
+    go.querySelector('button').onclick = async () => { if (!ni.value.trim()) { ni.focus(); return; }
+      const p = await newProject(ni.value, ci.value, src(), { names: what.querySelector('.tw-names').checked, paint: what.querySelector('.tw-paint').checked });
+      closeSheet(); openHome(p.id); status(`“${p.name}” starts with ${p.names.length} part names and ${Object.keys(p.paint).length} colours`, 3000); };
+  });
+}
+function projectMenu(p, ms) {
+  openSheet(p.name, (body) => {
+    const menu = h('<div class="menu"></div>');
+    const add = (label, fn, cls) => { const b = h(`<button${cls ? ` class="${cls}"` : ''}>${label}</button>`); b.onclick = fn; menu.appendChild(b); };
+    add('✎ Rename or change category', () => openSheet('Edit project', (b2) => {
+      const { ni, ci } = projForm(b2, p);
+      const go = h('<div class="row" style="margin-top:10px"><button class="primary">Save</button></div>'); b2.appendChild(go);
+      go.querySelector('button').onclick = async () => { if (!ni.value.trim()) return; p.name = ni.value.trim().slice(0, 60); p.category = ci.value.trim().slice(0, 60); await saveProject(p); closeSheet(); openHome(p.id); };
+    }));
+    add('⇄ Transfer to a new project…', () => transferSheet(p));
+    add(`🗑 Delete project${ms.length ? ` and its ${ms.length} model${ms.length === 1 ? '' : 's'}` : ''}`, async () => {
+      if (!confirm(`Delete “${p.name}”${ms.length ? ` and its ${ms.length} model${ms.length === 1 ? '' : 's'}` : ''}? This can't be undone.`)) return;
+      for (const m of ms) await DB.del('minis', m.id);
+      await DB.del('projects', p.id); S.projects = S.projects.filter(q => q !== p);
+      if (S.mini && S.mini.projectId === p.id) { S.mini = null; S.orig = null; S.project = null; localStorage.removeItem('mp-last'); showEmpty(true); }
+      if (S.project === p) S.project = null;
+      closeSheet(); openHome('projects');
+    }, 'danger');
+    body.appendChild(menu);
+  });
+}
+function modelMenu(mm, p) {
+  openSheet(mm.name, (body) => {
+    const menu = h('<div class="menu"></div>');
+    const add = (label, fn, cls) => { const b = h(`<button${cls ? ` class="${cls}"` : ''}>${label}</button>`); b.onclick = fn; menu.appendChild(b); };
+    const cur = () => S.mini && S.mini.id === mm.id ? S.mini : mm;
+    add('✎ Rename', async () => { const n = (prompt('Name:', mm.name) || '').trim(); if (!n) return; const m = cur(); m.name = mm.name = n; if (m === S.mini) $('mini-name').textContent = n; await DB.put('minis', m); closeSheet(); openHome(p.id); });
+    if (S.projects.length > 1) add('➜ Move to another project…', () => openSheet(`Move “${mm.name}” to`, (b2) => {
+      const l = h('<div class="menu"></div>');
+      S.projects.filter(q => q !== p).forEach(q => { const b = h(`<button>${esc(q.name)}${q.category ? ` <span class="small">${esc(q.category)}</span>` : ''}</button>`);
+        b.onclick = async () => { const m = cur(); m.projectId = q.id; applyProjectTo(m, q); syncProjectFrom(m, q); await DB.put('minis', m); await saveProject(q);
+          if (m === S.mini) { S.project = q; partsChanged(); } closeSheet(); openHome(q.id); status(`Moved to “${q.name}” (it takes that project's colours)`, 2500); };
+        l.appendChild(b); });
+      b2.appendChild(l);
+    }));
+    add('🗑 Delete model', async () => { if (!confirm(`Delete “${mm.name}”?`)) return; await DB.del('minis', mm.id);
+      if (S.mini && S.mini.id === mm.id) { S.mini = null; S.orig = null; localStorage.removeItem('mp-last'); showEmpty(true); }
+      closeSheet(); openHome(p.id); }, 'danger');
+    body.appendChild(menu);
+  });
+}
+function openLibrary() { openHome(S.project ? S.project.id : 'projects'); }
 $('btn-library').onclick = openLibrary;
 
 // ---------- menu ----------
@@ -2214,7 +2392,8 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
   add('Restore from back-up file', () => { closeSheet(); $('file-json').click(); });
   add('About, licence & credits', openAbout);
   add('How to use', () => openSheet('How to use', (b) => b.appendChild(h(`<div class="small" style="font-size:14px;color:var(--text)">
-    <p><b>1. Import</b> a photo. Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
+    <p><b>0. Projects</b> (☰, the title screen): a project holds the models of one army, team or game, grouped by its category. It keeps their part names and colours: a new model starts with them, naming a part offers them (with their colours), and a colour changed on one model is used on the others. ⇄ Transfer starts a new project with another's part names and colours.</p>
+    <p><b>1. Import</b> a photo (＋ Add a model, in a project). Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
     <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Its paint is underneath, in tabs: <b>🎨 Colour</b> (the paint, or Mix… for any colour; its shade, wash and highlight colours start on auto, worked out from the base: tap Shade, Wash or Highlight to choose your own; then the finish: shading, wash, edge highlight, metallic), <b>🎨 Colour 2</b> (a pattern's second colour, with the same options), <b>◆ Pattern</b> (diamonds, checks, stripes or scales in a second colour) and <b>⋯ More</b> (save to my paints, rename, delete, outlines, schemes).</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
     <p><b>⭐ Transfers</b> puts symbols (heart, skull, flames…) on the model: tap one, then the picture; tap a transfer on the picture to choose it: 🎨 Colour has the same options as a colour's paint, ✥ Place its size, angle and the rest. ⧉ Copy makes another; with ✥ Move on, tap where it goes or drag anywhere to slide it.</p>
@@ -2271,11 +2450,12 @@ function openPaints() {
 async function backup() {
   const minis = await DB.all('minis');
   const toUrl = (b) => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
-  const out = { type: 'mini-painter-backup', version: 1, schemes: S.schemes, paints: S.paints.filter(p => p.range !== 'Starter'), minis: [] };
+  const out = { type: 'mini-painter-backup', version: 2, projects: S.projects, schemes: S.schemes, paints: S.paints.filter(p => p.range !== 'Starter'), minis: [] };
   for (const m of minis) out.minis.push({ ...m, depth: undefined, photo: await toUrl(m.photo), labels: await toUrl(new Blob([m.labels])), parts: m.parts ? await toUrl(new Blob([m.parts])) : null });
   download('mini-painter-backup.json', new Blob([JSON.stringify(out)], { type: 'application/json' }));
 }
 async function restore(obj) {
+  for (const p of obj.projects || []) { await DB.put('projects', p); }
   for (const sc of obj.schemes || []) { await DB.put('schemes', sc); }
   for (const p of obj.paints || []) { await DB.put('paints', p); }
   for (const m of obj.minis || []) {
@@ -2312,13 +2492,16 @@ export async function importPhoto(blob, name) {
   c.getContext('2d').drawImage(bmp, 0, 0, w, hh);
   const photo = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92));
   const paint = {};
-  // Start from the last-used scheme's colours if there is one, otherwise defaults.
-  const last = S.mini ? S.mini.paint : null;
+  // v4.6: it goes into the project being looked at (or the last one used); it starts with the project's colours,
+  // then the default ones
+  const proj = projById(S.importTo?.id) || projectFor() || await newProject('My models', ''); S.importTo = null;
   for (const r of DEFAULT_ROLES) { const p = paintByName(DEFAULT_PAINT[r]); if (p) paint[r] = specFromPaint(p); }
+  const roles = Object.keys(proj.paint); DEFAULT_ROLES.forEach(r => { if (!roles.some(x => lc(x) === lc(r))) roles.push(r); });
+  Object.assign(paint, clone(proj.paint));
+  const same = S.mini && S.mini.projectId === proj.id;
   const mini = {
-    id: DB.uid(), name: name || 'Miniature', w, h: hh, photo, labels: new Uint8Array(w * hh),
-    roles: last ? [...new Set([...S.mini.roles])] : [...DEFAULT_ROLES], paint: last ? clone(last) : paint,
-    schemeId: S.mini?.schemeId || null, schemeName: S.mini?.schemeName || null, thumb: '', updated: Date.now(),
+    id: DB.uid(), name: name || 'Miniature', w, h: hh, photo, labels: new Uint8Array(w * hh), projectId: proj.id,
+    roles, paint, schemeId: same ? S.mini.schemeId || null : null, schemeName: same ? S.mini.schemeName || null : null, thumb: '', updated: Date.now(),
   };
   mini.thumb = thumbOf(c);
   await DB.put('minis', mini);
@@ -2342,6 +2525,7 @@ function migrate(m) {
 async function openMini(id) {
   const m = await DB.get('minis', id); if (!m) return;
   migrate(m);
+  S.project = projById(m.projectId); applyProjectTo(m, S.project); closeHome();
   S.mini = m; S.undo = []; $('btn-undo').disabled = true;
   S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; S.prefShift = 0; S.active = 0;
   S.joinSel = 0; S.selPart = 0; S.edRole = null; S.trSel = -1; S.trPlace = null; S.trMove = false; S.trAdd = false; S.warp = null;
@@ -2366,7 +2550,7 @@ function setImage(src) {
   S.edges = computeEdges(S.prep);
   S.refsDirty = true;
 }
-function showEmpty(on) { $('empty').classList.toggle('hidden', !on); if (on) { $('mini-name').textContent = 'Mini Painter'; renderPalette(); draw(); } }
+function showEmpty(on) { $('empty').classList.toggle('hidden', !on); if (on) { $('mini-name').textContent = 'Mini Painter'; renderPalette(); draw(); openHome(S.project ? S.project.id : 'projects'); } }
 
 // crop
 const endCrop = () => setTool(S.mode === 'parts' ? 'none' : 'fill'); // back to the mode the crop started in
@@ -2401,6 +2585,7 @@ async function saveNow() {
   if (!S.mini) return;
   S.mini.updated = Date.now();
   await DB.put('minis', S.mini);
+  const p = projById(S.mini.projectId); if (p && syncProjectFrom(S.mini, p)) await saveProject(p);
 }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
@@ -2410,6 +2595,8 @@ async function loadLibraries() {
   const mine = await DB.all('paints');
   S.paints = [...STARTER_PAINTS, ...mine];
   S.schemes = await DB.all('schemes');
+  S.projects = await DB.all('projects');
+  await adoptOrphans();
 }
 window.addEventListener('resize', () => { if (S.orig) fitView(); else draw(); });
 async function importFromHash() {
@@ -2444,4 +2631,4 @@ async function start() {
   }
 }
 start();
-window.MP = { S, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme };
+window.MP = { S, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini };

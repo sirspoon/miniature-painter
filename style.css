@@ -166,3 +166,20 @@ main#main{flex:1;display:flex;flex-direction:column;min-height:0}
 .shape-row .chips{flex-wrap:nowrap;gap:5px}
 .shape-row .chip{padding:4px 9px;font-size:13px}
 .shape-row .chip small{color:var(--dim);font-size:10px}
+/* title screen (v4.6): projects by category, and a project's models, part names and colours */
+.home{position:fixed;inset:0;z-index:9;background:var(--bg);overflow:auto;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+.home-in{max-width:640px;margin:0 auto;padding:12px 14px 28px;display:flex;flex-direction:column;gap:8px}
+.home-head{display:flex;align-items:center;gap:8px;min-height:40px}
+.home h2{margin:0;font-size:20px}
+.home .sec{margin:14px 0 2px}
+.home-acts button{flex:1}
+.home-foot{margin-top:18px}
+.item.proj{width:100%;text-align:left;font:inherit}
+.item.proj .noimg{width:56px;height:56px;border-radius:6px;background:var(--bg);display:flex;align-items:center;justify-content:center;font-size:24px}
+.proj-title h2{word-break:break-word}
+.proj-names .chip,.name-chips .chip{gap:5px}
+.chip .sw{width:14px;height:14px;border-radius:4px;display:inline-block;flex:none}
+.pform{display:flex;flex-direction:column;gap:4px}
+.pform label{margin-top:6px}
+.pform .chips{margin-top:4px}
+select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px;width:100%}

@@ -5,6 +5,7 @@ const photo = process.argv[2] || 'tools/out/elf.jpg';
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 (async () => {
   const b = await chromium.launch(); const page = await b.newPage({ viewport: { width: 400, height: 840 }, hasTouch: true });
+  await page.addInitScript(() => { window.MP_NOTITLE = true; }); // (v7.5: no title screen here; tools/title-test.js tests it)
   page.on('pageerror', e => { console.log('ERR', e.message); fails++; }); page.on('dialog', d => d.accept());
   await page.goto('http://localhost:8765/'); await page.evaluate(() => indexedDB.deleteDatabase('mini-painter')); await page.reload();
   const asked = () => page.evaluate(() => !document.getElementById('sheet').classList.contains('hidden') && /Keep your colour changes/.test(document.getElementById('sheet-title').textContent));

@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 (async () => {
   const b = await chromium.launch(); const page = await b.newPage(); await page.goto('http://localhost:8765/sw.js');
-  await page.addInitScript(() => { window.MP_NOLEAVE = true; }); // (v6.9: no leave-the-model question here; tools/leave-test.js tests it)
+  await page.addInitScript(() => { window.MP_NOLEAVE = true; window.MP_NOTITLE = true; }); // (v6.9: no leave-the-model question here; tools/leave-test.js tests it)
   const run = (painted) => page.evaluate(async (painted) => { const C = await import('/js/colsplit.js');
     const w = 300, h = 400, D = new Uint8ClampedArray(w * h * 4), P = new Uint8Array(w * h);
     let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;

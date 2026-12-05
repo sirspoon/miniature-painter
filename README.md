@@ -136,6 +136,8 @@ between its models, ⇄ Transfer, and older models going into "My models".
 to order the colours (the palette follows), red outline on colours no model uses; 🧩 Parts → ❔ Unnamed.
 `node tools/project-names-test.js [photo]` (quick, no AI, phone touch): tapping a name on the project screen opens its colour to
 change, Done puts it on the project's models, ✎ Rename is in that sheet.
+`node tools/title-test.js [photo]` (quick, no AI, phone touch): the title screen's buttons, and the 🏷 Name sheet's name box not
+being focused (no keyboard) by the tap that opened it. Other tests skip the title screen with `window.MP_NOTITLE`.
 `node tools/palette-groups-test.js [photo]` (quick, no AI, phone touch): hold-and-drag order and 🔗 grouping on the colours under
 the picture (Paint tab).
 `node tools/groups-test.js [photo]` (quick, no AI): select names on the project screen (hold, shift-click), 🔗 Group them, a change

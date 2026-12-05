@@ -6,7 +6,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '7.4';
+export const VERSION = '7.5';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1919,7 +1919,9 @@ $('sheet-close').onclick = closeSheet;
 // A tap on the picture that opens a sheet (🏷 Name) is followed by the browser's click at the same spot, which then lands
 // on the sheet: on its backdrop (closing it) or, v5.2, on a name that opened under the finger (naming the part with a
 // random name). So clicks in the first moment after a sheet opens from a tap on the picture are dropped.
-$('sheet').addEventListener('click', (e) => { if (performance.now() - (S.sheetAt || 0) < 450 && S.sheetFromTap) { e.stopPropagation(); e.preventDefault(); } }, true);
+// v7.5: and the mousedown before that click, which would put the cursor in a name box that opened under the finger
+// and bring up the phone's keyboard though nobody tapped it
+for (const ev of ['mousedown', 'mouseup', 'click']) $('sheet').addEventListener(ev, (e) => { if (performance.now() - (S.sheetAt || 0) < 450 && S.sheetFromTap) { e.stopPropagation(); e.preventDefault(); } }, true);
 $('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet' && performance.now() - (S.sheetAt || 0) > 500) closeSheet(); });
 function h(html) { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; }
 
@@ -3063,9 +3065,10 @@ async function openHome(view = 'projects') {
   if (tok !== S.homeTok) return; // (opened again meanwhile)
   const p = view === 'projects' ? null : projById(view);
   const inner = h('<div class="home-in"></div>'); box.appendChild(inner);
-  const head = h(`<div class="home-head">${p ? '<button class="hb-back">← Projects</button>' : '<h2>Mini Painter</h2>'}<span class="grow"></span>${S.mini ? '<button class="hb-close" title="Back to the model">✕</button>' : ''}</div>`);
+  const head = h(`<div class="home-head">${p ? '<button class="hb-back">← Projects</button>' : '<button class="hb-title" title="The title screen">⌂</button><h2>Mini Painter</h2>'}<span class="grow"></span>${S.mini ? '<button class="hb-close" title="Back to the model">✕</button>' : ''}</div>`);
   inner.appendChild(head);
   if (S.mini) head.querySelector('.hb-close').onclick = closeHome;
+  if (!p) head.querySelector('.hb-title').onclick = () => openTitle();
   if (!p) {
     const acts = h(`<div class="row home-acts"><button class="primary hp-new">＋ New project</button><button class="hp-tr" title="Copy one project's part names and colours into a new project">⇄ Transfer…</button></div>`);
     acts.querySelector('.hp-new').onclick = () => newProjectSheet();
@@ -3255,7 +3258,6 @@ function newProjectSheet() {
     const go = h('<div class="row" style="margin-top:10px"><button class="primary pf-ok">Create project</button></div>'); body.appendChild(go);
     go.querySelector('button').onclick = async () => { if (!ni.value.trim()) { ni.focus(); return; }
       const p = await newProject(ni.value, ci.value); closeSheet(); openHome(p.id); };
-    setTimeout(() => ni.focus(), 50);
   });
 }
 // ⇄ Transfer: a new project starting with another project's part names and colours (its models stay where they are)
@@ -3558,6 +3560,21 @@ async function importFromHash() {
   catch (e) { status('That scheme link could not be read', 3000); }
   history.replaceState(null, '', location.pathname);
 }
+// v7.5: the title screen: ▶ Open last project (the model last open, already loaded behind it; else the last project's
+// screen), 📁 Projects, ⚙ Settings (nothing in it yet). ⌂ on the projects list comes back to it.
+function openTitle() {
+  if (window.MP_NOTITLE) return; // (tests that don't use it)
+  const p = S.mini ? projById(S.mini.projectId) : projectFor();
+  $('tt-ver').textContent = `Version ${VERSION}`;
+  $('tt-last').disabled = !p;
+  $('tt-last-what').textContent = !p ? 'No projects yet' : S.mini ? `${p.name} · ${S.mini.name}` : p.name;
+  $('title').classList.remove('hidden');
+}
+const closeTitle = () => $('title').classList.add('hidden');
+$('tt-last').onclick = () => { const p = S.mini ? projById(S.mini.projectId) : projectFor(); if (!p) return;
+  closeTitle(); if (S.mini) closeHome(); else openHome(p.id); };
+$('tt-projects').onclick = () => { closeTitle(); openHome('projects'); };
+$('tt-settings').onclick = () => openSheet('⚙ Settings', (b) => b.appendChild(h('<p class="small dim">Nothing here yet.</p>')));
 async function start() {
   $('ver-empty').textContent = `Version ${VERSION}`;
   $('ver-tag').textContent = `v${VERSION}`;
@@ -3569,6 +3586,7 @@ async function start() {
   if (last && await DB.get('minis', last)) await openMini(last);
   else showEmpty(true);
   if (!S.mini) setTool('fill');
+  openTitle();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     // When an update replaces an older version that's running, reload once so the new files are used.
     const hadOld = !!navigator.serviceWorker.controller;

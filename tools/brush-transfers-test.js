@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 (async () => {
   const b = await chromium.launch(); const page = await b.newPage({ viewport: { width: 400, height: 840 }, hasTouch: true });
-  await page.addInitScript(() => { window.MP_NOLEAVE = true; });
+  await page.addInitScript(() => { window.MP_NOLEAVE = true; window.MP_NOTITLE = true; });
   page.on('pageerror', e => { console.log('ERR', e.message); fails++; });
   let answer = 'Red'; page.on('dialog', d => d.type() === 'prompt' ? d.accept(answer) : d.accept());
   await page.goto('http://localhost:8765/'); await page.evaluate(() => indexedDB.deleteDatabase('mini-painter')); await page.reload(); await page.waitForTimeout(800);

@@ -8,7 +8,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext({ ...devices['Pixel 7'] }); const page = await ctx.newPage();
   const cdp = await ctx.newCDPSession(page);
-  await page.addInitScript(() => { window.MP_NOLEAVE = true; });
+  await page.addInitScript(() => { window.MP_NOLEAVE = true; window.MP_NOTITLE = true; });
   page.on('pageerror', e => { console.log('ERR', e.message); fails++; }); page.on('dialog', d => d.accept('Team'));
   await page.goto('http://localhost:8765/'); await page.evaluate(() => indexedDB.deleteDatabase('mini-painter')); await page.reload();
   await page.setInputFiles('#file-photo', photo); await page.waitForFunction(() => MP.S.mini && MP.S.orig, null, { timeout: 60000 }); await page.waitForTimeout(500);

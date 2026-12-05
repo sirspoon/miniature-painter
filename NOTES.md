@@ -643,6 +643,17 @@
   side (a row per model); ⇄ Swap rows and columns flips either way. `paintedOf(m, p, sc)` paints a copy in a scheme
   (`applyScheme` on a copy of roles/paint, so its transfers for that scheme show; the open model reuses S.orig/S.prep and
   isn't changed). Pictures cached per model and row. Test: tools/sidebyside-test.js (13).
+- v7.5 (2026-12-05): **Title screen; no keyboard popping up when naming.** (1) `#title` (index.html, over #home, under
+  sheets): Mini Painter, "By SirSpoon" (small caps style like BludBowl), ▶ Open last project (the last model, still
+  loaded behind it as before, so it's instant; else the last project's screen; greyed out with no projects; its second
+  line says which), 📁 Projects, ⚙ Settings (a sheet, "Nothing here yet"), version. Shown at every start (`openTitle`);
+  ⌂ on the projects list comes back to it. Tests set `window.MP_NOTITLE` (with MP_NOLEAVE) to skip it. (2) Keyboard: on a
+  phone held sideways the 🏷 Name sheet's name box opens over the picture, right under the finger that tapped the part,
+  and the browser's mousedown that follows a touch focused it (keyboard up when you wanted to tap an existing name). The
+  v5.2 guard against the tap landing on a newly opened sheet now also stops mousedown / mouseup, not just click
+  (confirmed: focused without it, not with it). New project no longer focuses its name box. Test: tools/title-test.js
+  (11, phone touch incl. landscape). name-tap-test and scheme-test can fail once when run alongside the AI smoke test
+  (timing); they pass alone.
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

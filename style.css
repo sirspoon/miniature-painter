@@ -235,3 +235,14 @@ select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(
 #btn-unnamed.on{border-color:#ff50c8;box-shadow:0 0 0 1px #ff50c8;font-weight:600}
 .sbs-kinds{margin:8px 0 4px}
 .sbs-kinds .chip.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc);font-weight:600;background:#3a3220} /* v7.4: picked rows */
+
+/* v7.5: the title screen */
+.title{position:fixed;inset:0;z-index:9;background:radial-gradient(ellipse at 50% 30%,#262a33 0%,var(--bg) 70%);display:flex;align-items:center;justify-content:center;padding:env(safe-area-inset-top) 20px env(safe-area-inset-bottom);overflow:auto}
+.title-in{display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;max-width:340px;text-align:center}
+.title h1{margin:0;font-size:40px;letter-spacing:.02em;color:var(--text)}
+.by-sirspoon{margin:0 0 28px;color:#94a3b8;font-weight:700;text-transform:uppercase;letter-spacing:.1em;font-size:12px;user-select:none;-webkit-tap-highlight-color:transparent}
+.title-menu{display:flex;flex-direction:column;gap:10px;width:100%}
+.title-menu button{width:100%;padding:13px 16px;font-size:17px;border-radius:12px;display:flex;flex-direction:column;align-items:center;gap:2px}
+.title-menu button small{font-size:12px;font-weight:400;opacity:.8}
+.title-menu button small:empty{display:none}
+#tt-ver{margin-top:22px}

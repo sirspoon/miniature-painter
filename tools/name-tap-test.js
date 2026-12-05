@@ -7,7 +7,7 @@ const photo = process.argv[2] || 'tools/out/elf.jpg';
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 (async () => {
   const b = await chromium.launch(); const page = await b.newPage({ viewport: { width: 840, height: 400 }, hasTouch: true, isMobile: true });
-  await page.addInitScript(() => { window.MP_NOLEAVE = true; }); // (v6.9: no leave-the-model question here; tools/leave-test.js tests it)
+  await page.addInitScript(() => { window.MP_NOLEAVE = true; window.MP_NOTITLE = true; }); // (v6.9: no leave-the-model question here; tools/leave-test.js tests it)
   page.on('pageerror', e => { console.log('ERR', e.message); fails++; });
   await page.goto('http://localhost:8765/'); await page.setInputFiles('#file-photo', photo);
   await page.waitForFunction(() => window.MP && MP.S.mini && MP.S.orig, null, { timeout: 60000 }); await page.waitForTimeout(800);

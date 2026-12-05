@@ -20,7 +20,8 @@ shading. Every area with the same colour takes the same paint.
    colour (starter paints, your own paints, or any colour), shading depth, wash (darkens recesses), edge highlight,
    metallic finish. The paints come in ranges (starter, your own, and The Army Painter's Warpaints Fanatic, its metallics,
    washes and effects, and Speedpaint 2.0), chosen above the strip. A Speedpaint (a contrast paint) sets the shade and
-   highlight too, from its own three colours ("Speedpaint: 3 colours"). **🎯 Snap to paints** turns mixed and photo
+   highlight too, from its own three colours, and a finish to match ("Speedpaint: 3 colours"; the colours and finish
+   were checked against the maker's photos of a model painted with each one). **🎯 Snap to paints** turns mixed and photo
    colours into the nearest paint of the range shown, and a 🎯 button beside a colour offers the nearest paint. **Base / Shade / Wash / Highlight** at the top choose which colour the paints below set: shade,
    wash and highlight start on *auto* (worked out from the base colour) and can each be set to any paint (↺ Auto
    puts one back). **+ Colour** adds one. Hold **◐ Original** to compare (held 0.8 s it stays on, and the picture can still be moved and zoomed, until you tap it again or anything below). **⛶** (top bar) goes full screen; once on, it comes back with the first tap after opening.

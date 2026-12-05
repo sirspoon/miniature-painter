@@ -1,5 +1,5 @@
 import json
-fan = json.load(open('fan.json')); sp = json.load(open('sp.json'))
+fan = json.load(open('fan.json')); sp = json.load(open('sp.json')); SH = {o['name']: o for o in json.load(open('sp_heads.json'))}
 def lum(h): r, g, b = (int(h[i:i+2], 16) for i in (1, 3, 5)); return 0.2126*r + 0.7152*g + 0.0722*b
 SKIP = {'Warpaints Stabilizer', 'Warpaints Retarder', 'Gloss Varnish', 'Matt Varnish', 'Brush-On Primer', 'Wash Medium'}
 groups = {'Warpaints Fanatic': [], 'Fanatic Metallics': [], 'Fanatic Washes': [], 'Fanatic Effects': []}
@@ -11,12 +11,13 @@ for o in fan:
 METAL_SP = {'Glittering Loot', 'Hoplite Gold', 'Golden Armour', 'Hoard Bronze', 'Brazen Copper', 'Talos Bronze', 'Enchanted Steel', 'Broadsword Silver', 'Polished Silver', 'Aztec Gold'}
 spd = []
 for o in sp:
-  t = sorted([o['top'], o['left'], o['right']], key=lum)
-  spd.append((o['name'], t[1], t[0], t[2], o['name'] in METAL_SP))
+  q = SH[o['name']]  # (v7.9: from the painted head, not the cube)
+  spd.append((o['name'], q['hex'], q['shadeHex'], q['hiHex'], o['name'] in METAL_SP))
 L = ["// The Army Painter paint ranges (v7.8), colours sampled from the company's own posters (thearmypainter.com,",
      "// Downloads): Warpaints Fanatic, its metallics, washes and effects, and Speedpaint 2.0. Speedpaints are contrast",
-     "// paints: each has three colours, from the three faces of its swatch cube on the poster (the middle one is the base,",
-     "// the darkest the shade, the lightest the highlight). Screen colours are approximations of real paint.",
+     "// paints: each has three colours, measured on the poster's photo of a head painted with it (v7.9; the swatch cubes'",
+     "// colours didn't match the painted heads): base = its tones around the 60th percentile of lightness, shade = the",
+     "// 5-20th, highlight = the 90-98th. Screen colours are approximations of real paint.",
      "// Product names are trademarks of their owner. Not for a commercial release as is (see NOTES.md).",
      "const R = (range, list, metal) => list.map(([name, hex]) => ({ name, hex, metal: !!metal, range, builtin: true }));",
      "export const BRAND_PAINTS = ["]

@@ -1,4 +1,4 @@
-// v7.8: the Army Painter ranges in the paint editor: a range chooser, Speedpaints (contrast paints) setting their own
+// v7.8 / v7.9: the Army Painter ranges in the paint editor: a range chooser, Speedpaints (contrast paints) setting their own
 // shade and highlight ("Speedpaint: 3 colours", and the next ordinary paint putting them back on auto), 🎯 Snap to
 // paints (mixed colours become the nearest paint shown) and the 🎯 nearest-paint button. On a phone (touch). Makes its
 // own test picture, so no photo or AI is needed.   Needs the folder served on :8765:   node tools/brand-paints-test.js
@@ -28,7 +28,12 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   // a Speedpaint: base, shade and highlight from the paint
   await page.click('#pe .swatch[data-name="Grim Black"]'); await page.waitForTimeout(300);
   let s = await spec();
-  ok(s.name === 'Grim Black' && s.hex === '#25251d' && s.shadeHex === '#110d01' && s.hiHex === '#363732' && s.tri === 'Grim Black', `a Speedpaint sets base, shade and highlight (${s.hex} / ${s.shadeHex} / ${s.hiHex})`);
+  const gb = await page.evaluate(() => MP.S.paints.find(p => p.name === 'Grim Black' && p.contrast));
+  ok(s.name === 'Grim Black' && s.hex === gb.hex && s.shadeHex === gb.shadeHex && s.hiHex === gb.hiHex && s.tri === 'Grim Black', `a Speedpaint sets base, shade and highlight (${s.hex} / ${s.shadeHex} / ${s.hiHex})`);
+  ok(s.shade === 0.8 && s.wash === 0.25 && s.highlight === 0.7 && s.triFin && s.triFin.prev.wash === 0.5, `...and the Speedpaint finish (shading ${s.shade}, wash ${s.wash}, highlight ${s.highlight}; the old one kept)`);
+  await page.click('#pe .swatch[data-name="Polished Silver"]'); await page.waitForTimeout(200); s = await spec();
+  ok(s.metal && s.highlight === 0.3 && s.triFin.prev.highlight === 0.35, `a metallic Speedpaint: metallic, with a lower highlight (${s.highlight}), the finish from before the first Speedpaint still kept`);
+  await page.click('#pe .swatch[data-name="Grim Black"]'); await page.waitForTimeout(200);
   const slots = await page.$$eval('#pe .slot small', e => e.map(x => x.textContent));
   ok(slots[1] === 'Grim Black' && slots[3] === 'Grim Black', `the Shade and Highlight buttons name it (${slots.join(' | ')})`);
   // an ordinary paint after it: shade and highlight back on auto
@@ -36,7 +41,12 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   ok(!(await page.isVisible('#pe .p-tri')), '...the tick box hides for a range without Speedpaints');
   await page.click('#pe .swatch[data-name="Pure Red"]'); await page.waitForTimeout(300);
   s = await spec();
-  ok(s.name === 'Pure Red' && !s.shadeHex && !s.hiHex && !s.tri, 'an ordinary paint next puts shade and highlight back on auto');
+  ok(s.name === 'Pure Red' && !s.shadeHex && !s.hiHex && !s.tri && !s.triFin && s.shade === 1 && s.wash === 0.5 && s.highlight === 0.35, `an ordinary paint next puts shade and highlight back on auto, and the finish back (${s.shade}, ${s.wash}, ${s.highlight})`);
+  // a finish changed by hand while on a Speedpaint stays
+  await page.selectOption('#pe .p-range', 'Speedpaint 2.0'); await page.click('#pe .swatch[data-name="Poppy Red"]'); await page.waitForTimeout(200);
+  await page.evaluate((r) => { MP.S.mini.paint[r].wash = 0.6; }, role);
+  await page.selectOption('#pe .p-range', 'Warpaints Fanatic'); await page.click('#pe .swatch[data-name="Pure Red"]'); await page.waitForTimeout(200); s = await spec();
+  ok(s.wash === 0.6 && s.shade === 1 && s.highlight === 0.35, `...but a finish slider moved by hand on the Speedpaint stays where it was put (wash ${s.wash})`);
   // a shade chosen by hand stays when a Speedpaint is replaced
   await page.selectOption('#pe .p-range', 'Speedpaint 2.0'); await page.click('#pe .swatch[data-name="Blood Red"]'); await page.waitForTimeout(200);
   await page.click('#pe .slot[data-slot="shade"]'); await page.click('#pe .swatch[data-name="Murder Scene"]'); await page.click('#pe .slot[data-slot="base"]');

@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '7.8';
+export const VERSION = '7.9';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -40,6 +40,11 @@ const S = {
 // ---------- helpers ----------
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const paintByName = (n) => S.paints.find(p => p.name === n);
+// v7.9: the finish for a Speedpaint (with its three colours): tuned so the app, painting the poster's own sculpt (its photo
+// painted with Blinding Light, near white), matches the poster's photos of it painted with each Speedpaint (mean colour
+// difference ΔE 13.6 with the swatch cubes' colours and the usual finish → 3.2; tools/posters/README.md). Metallic ones
+// need a lower highlight: the metallic finish already adds the glints (local contrast 44.6 v the poster's 42.6).
+const CONTRAST_FIN = { shade: 0.8, wash: 0.25, highlight: 0.7 }, contrastFin = (pp) => ({ ...CONTRAST_FIN, highlight: pp.metal ? 0.3 : CONTRAST_FIN.highlight });
 const LABS = new WeakMap();
 // v7.8: the paint of list nearest to a colour (distance in CIE Lab), with that distance; null for an empty list
 function nearestPaint(hex, list) {
@@ -2211,10 +2216,19 @@ function colourPane(api) {
     else {
       api.base(pp);
       // v7.8: a Speedpaint brings its own shade and highlight (marked with .tri, so the next base paint puts them back
-      // on auto rather than keeping a Speedpaint's colours)
+      // on auto rather than keeping a Speedpaint's colours). v7.9: and the finish that made it look like the poster's
+      // painted heads (CONTRAST_FIN; the finish it had before is kept in .triFin and put back after, where unchanged)
       const q = api.get();
-      if (q && pp.contrast && S.paintTri) { q.shadeHex = pp.shadeHex; q.shadeName = pp.name; q.hiHex = pp.hiHex; q.hiName = pp.name; q.tri = pp.name; }
-      else if (q && q.tri) { if (q.shadeName === q.tri) { delete q.shadeHex; delete q.shadeName; } if (q.hiName === q.tri) { delete q.hiHex; delete q.hiName; } delete q.tri; }
+      if (q && pp.contrast && S.paintTri) {
+        const fin = contrastFin(pp);
+        if (!q.tri) q.triFin = { prev: { shade: q.shade, wash: q.wash, highlight: q.highlight }, set: fin };
+        else if (q.triFin) q.triFin.set = fin;
+        q.shadeHex = pp.shadeHex; q.shadeName = pp.name; q.hiHex = pp.hiHex; q.hiName = pp.name; q.tri = pp.name; Object.assign(q, fin);
+      } else if (q && q.tri) {
+        if (q.shadeName === q.tri) { delete q.shadeHex; delete q.shadeName; } if (q.hiName === q.tri) { delete q.hiHex; delete q.hiName; }
+        const F = q.triFin; if (F) for (const k in F.set) if (q[k] === F.set[k]) { if (F.prev[k] == null) delete q[k]; else q[k] = F.prev[k]; }
+        delete q.tri; delete q.triFin;
+      }
     }
     done();
   };
@@ -2842,6 +2856,7 @@ async function importScheme(obj, P = S.mini ? projById(S.mini.projectId) : proje
       wash: +v.wash || 0, highlight: +v.highlight || 0, shade: v.shade == null ? 1 : +v.shade };
     for (const k of ['shade', 'wash', 'hi']) if (/^#[0-9a-f]{6}$/i.test(v[k + 'Hex'] || '')) { spec[k + 'Hex'] = v[k + 'Hex']; spec[k + 'Name'] = String(v[k + 'Name'] || '').slice(0, 40); }
     if (v.tri) spec.tri = String(v.tri).slice(0, 40);
+    if (v.triFin && v.triFin.prev && v.triFin.set) { const num = (o) => Object.fromEntries(['shade', 'wash', 'highlight'].filter(k => typeof o[k] === 'number').map(k => [k, o[k]])); spec.triFin = { prev: num(v.triFin.prev), set: num(v.triFin.set) }; }
     roles[String(k).slice(0, 40)] = spec;
   }
   const sc = { id: DB.uid(), name: String(obj.name || 'Imported scheme').slice(0, 60), roles, updated: Date.now(), projectId: P?.id }; // (into the open project, v6.2)

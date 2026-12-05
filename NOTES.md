@@ -685,6 +685,18 @@
   shown. Colours a new model gets automatically still come from the starter paints. Built-in paints aren't in backups
   or the Paints screen's list. Test: tools/brand-paints-test.js (14); palette-groups-test now scrolls a chip into view
   before touching it (the taller editor pushed the chips off-screen).
+- v7.9 (2026-12-05): **Speedpaints checked against the poster's painted heads.** The owner asked whether applying a
+  Speedpaint would look like the poster's example, and whether the metallic ones look metallic. Test: the app paints
+  the poster's own sculpt (its photo painted with Blinding Light, near white, as the photo) with each Speedpaint, and
+  compares with the poster's photo of it (tools/posters/README.md, "Checking the look"). v7.8's cube colours were far
+  off (mean ΔE 13.6; light paints like Runic Grey look much paler on the model than on the cube, metallics came out dull
+  olive/brown). Now the three colours are measured on the painted heads (lightness bands 5-20 / 50-70 / 90-98%), and
+  choosing a Speedpaint (with "3 colours") also sets the finish: shading 80%, wash 25%, highlight 70% (metallic 30%)
+  (`CONTRAST_FIN` / `contrastFin`): ΔE 2.9. The finish it had is kept in `p.triFin` and put back by the next ordinary
+  paint (sliders moved by hand meanwhile stay). Metallic ones: the metallic finish gives the poster's sharp glints (local
+  contrast 44.6 v the poster's 42.6). Tuned on one studio photo of a near-white model; the owner's photos may differ.
+  Comparison sheets: tools/out/speedpaint-check-*.jpg (not committed: they hold the poster's photos). Test:
+  brand-paints-test (17).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

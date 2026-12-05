@@ -18,26 +18,27 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await page.evaluate(async () => { const S = MP.S, w = S.orig.width, h = S.orig.height, D = S.orig.data, P = new Uint8Array(w * h);
     for (let i = 0; i < w * h; i++) if (D[i * 4] > 60) P[i] = D[i * 4 + 2] > D[i * 4] + 40 ? 3 : i % w < w / 2 ? 1 : 2;
     S.mini.parts = P; MP.partsChanged(); MP.setPartName(1, 'Armour'); MP.setPartName(2, 'Armour');
-    S.mini.paint.Armour = { ...S.mini.paint.Armour, hex: '#e8b020' }; MP.partsChanged(); await MP.saveNow(); });
+    S.mini.paint.Armour = { ...S.mini.paint.Armour, hex: '#e8b020', shade: 0 }; /* (no shade: dark pixels are the flames) */ MP.partsChanged(); await MP.saveNow(); });
   await page.click('[data-mode="transfers"]'); await page.waitForTimeout(200);
   ok(await page.$('.tr-shape[data-k="edgeflames"]') !== null, 'Edge flames is one of the symbols to choose');
   // dark pixels in a band (rows y0…y1, columns x0…x1) of the painted picture
   const dark = (x0, y0, x1, y1) => page.evaluate(([x0, y0, x1, y1]) => { const o = MP.S.out, w = o.width; let n = 0;
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const p = (y * w + x) * 4; if (o.data[p] < 90) n++; } return n; }, [x0, y0, x1, y1]);
   const topBefore = await dark(140, 122, 300, 150), plateBefore = await dark(450, 140, 740, 460);
+  const bottomBefore = await dark(140, 390, 300, 418), midBefore = await dark(140, 220, 300, 320);
   // tapped just above the pad's top edge (off the part): it snaps to that edge
   await page.click('.tr-shape[data-k="edgeflames"]');
   const ms = await page.evaluate(async () => { const t0 = performance.now(); MP.placeTransfer(220 / 800, 112 / 600); await new Promise(r => setTimeout(r, 30)); return performance.now() - t0; });
   await page.waitForTimeout(400);
   const top = await dark(140, 122, 300, 150), bottom = await dark(140, 390, 300, 418), mid = await dark(140, 220, 300, 320);
-  ok(top > topBefore + 300 && bottom === 0 && mid === 0, `tapped by the pad's top edge: flames along it (${topBefore} → ${top} dark px), none at the bottom (${bottom}) or the middle (${mid}); ${Math.round(ms)} ms`);
+  ok(top > topBefore + 300 && bottom === bottomBefore && mid === midBefore, `tapped by the pad's top edge: flames along it (${topBefore} → ${top} dark px), none at the bottom (${bottomBefore} → ${bottom}) or the middle (${midBefore} → ${mid}); ${Math.round(ms)} ms`);
   const t = await page.evaluate(() => MP.S.mini.transfers[0]);
   ok(t.shape === 'edgeflames' && t.span > 0 && t.size > 0, `stored as a transfer (${JSON.stringify(t).slice(0, 120)})`);
   ok(await page.evaluate(() => ['Height', 'Along the edge', 'Spacing', 'Curl', 'Uneven', 'Joined'].every(l => [...document.querySelectorAll('#tr .tr-place .slider span')].some(s => s.textContent === l))), 'its ✥ Place tab has Height, Along the edge, Spacing, Curl, Uneven and Joined');
   // all round
   await page.evaluate(async () => { MP.S.mini.transfers[0].span = 1; MP.partsChanged(); await new Promise(r => setTimeout(r, 50)); }); await page.waitForTimeout(300);
   const bottom2 = await dark(140, 390, 300, 418), mid2 = await dark(140, 220, 300, 320);
-  ok(bottom2 > 300 && mid2 === 0, `Along the edge 100% (All round): the bottom edge too (${bottom2} dark px), the middle still clear (${mid2})`);
+  ok(bottom2 > bottomBefore + 300 && mid2 === midBefore, `Along the edge 100% (All round): the bottom edge too (${bottomBefore} → ${bottom2} dark px), the middle still clear (${mid2})`);
   // joined: more of the edge covered
   const j0 = await dark(140, 120, 300, 128);
   await page.evaluate(async () => { MP.S.mini.transfers[0].join = 1; MP.partsChanged(); await new Promise(r => setTimeout(r, 50)); }); await page.waitForTimeout(300);

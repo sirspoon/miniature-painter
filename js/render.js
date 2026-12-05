@@ -95,7 +95,7 @@ function prepFromL(L, w, h) {
   // v6.7: a wash pools with soft edges, not in speckles: half of it follows the creases, half a blurred copy of them
   const Wb = boxBlur(W, w, h, r);
   for (let i = 0; i < W.length; i++) W[i] = 0.5 * W[i] + 0.5 * Wb[i];
-  return { w, h, L, D, W };
+  return { w, h, L, D, W, B };
 }
 
 // Reference lightness for each role: the paint's colour lands on this tone; darker = shade, lighter = highlight.
@@ -119,6 +119,10 @@ export function roleRefs(prep, labels, areaRole, nRoles) {
     wh[r][Math.min(80, (-W[i]) | 0)]++;
   }
   refs.lo = hist.map((hh, r) => pct(hh, 0.1, refs[r] * 0.6));
+  // v6.8: each colour's lightness ranking (cdf[k] = the share of its pixels darker than k), so Shading can cover a
+  // chosen share of the part, darkest first
+  refs.cdf = hist.map(hh => { let n = 0; for (const v of hh) n += v; if (!n) return null;
+    const c = new Float32Array(102); for (let k = 0; k <= 100; k++) c[k + 1] = c[k] + hh[k] / n; return c; });
   refs.wk = wh.map(hh => pct(hh, 0.9, 12));
   return refs;
 }
@@ -400,12 +404,12 @@ export function valueBoxes(A, w, h, nv) {
 function drawTransfers(dst, prep, transfers, warp, w, h) {
   const { L: L0, D } = prep;
   for (const t of transfers) {
-    if (t.paint) prepPaint(t.paint, t.ref);
+    if (t.paint) prepPaint(t.paint, t.ref, t.lo, null, t.cdf);
     if (t.edge) { // v6.4: along an edge (edgefx.js): the pixels near it, each covered as much as the flames cover it
       const F = t.field; if (!F) continue;
       for (let k = 0; k < F.idx.length; k++) {
         const al = flameCover(F.d[k], F.s[k], t.H, t.P, t.lean, t.vary, t.half, t.join, t.thick) * t.op; if (al < 0.01) continue;
-        const i = F.idx[k]; WV = prep.W[i]; paintPx(T1, 0, t.paint, t.ref, Math.min(L0[i], t.ref + 10), D[i]);
+        const i = F.idx[k]; WV = prep.W[i]; QV = prep.B[i]; paintPx(T1, 0, t.paint, t.ref, Math.min(L0[i], t.ref + 10), D[i]);
         const p = i * 4; dst[p] += (T1[0] - dst[p]) * al; dst[p + 1] += (T1[1] - dst[p + 1]) * al; dst[p + 2] += (T1[2] - dst[p + 2]) * al;
       }
       continue;
@@ -423,7 +427,7 @@ function drawTransfers(dst, prep, transfers, warp, w, h) {
       const fx = u * S - 0.5, fy = v * S - 0.5, ix = Math.max(0, Math.min(S - 2, Math.floor(fx))), iy = Math.max(0, Math.min(S - 2, Math.floor(fy))), ax = fx - ix, ay = fy - iy, k = iy * S + ix;
       const al = ((m[k] * (1 - ax) + m[k + 1] * ax) * (1 - ay) + (m[k + S] * (1 - ax) + m[k + S + 1] * ax) * ay) * t.op;
       if (al < 0.01) continue;
-      WV = prep.W[i]; paintPx(T1, 0, t.paint, t.ref, Math.min(L0[i], t.ref + 10), D[i]);
+      WV = prep.W[i]; QV = prep.B[i]; paintPx(T1, 0, t.paint, t.ref, Math.min(L0[i], t.ref + 10), D[i]);
       const p = i * 4;
       dst[p] += (T1[0] - dst[p]) * al; dst[p + 1] += (T1[1] - dst[p + 1]) * al; dst[p + 2] += (T1[2] - dst[p + 2]) * al;
     }
@@ -431,28 +435,35 @@ function drawTransfers(dst, prep, transfers, warp, w, h) {
 }
 
 // One painted pixel's colour (photo lightness l0, local detail d; where a wash pools: WV) into out[p..p+2]
-let WV = 0;
+let WV = 0, QV = -1;
 const LC = [0, 0, 0];
 function paintPx(out, p, pt, ref, l0, d) {
-  const Lt = pt.lab[0];
-  // v6.7: Shading 100% keeps the photo's own shadows; the slider's change from that is scaled by pt.sg, larger where the
-  // photo gives this colour little shadow, so 30% and 150% look clearly different on every part
-  const s = Math.max(0, 1 + (pt.shade - 1) * (pt.sg ?? 1)) * (pt.metal ? 1.45 : 1), SL = pt.shadeLab, HL = pt.hiLab;
-  let L, A = pt.lab[1], B = pt.lab[2];
-  if (l0 < ref) {
-    const t = s * (1 - l0 / ref);
-    if (SL) { // towards the shade colour; past it (deep shadow) a little darker still
-      const k = Math.min(1, t * 1.3);
-      L = Lt + (SL[0] - Lt) * k; A += (SL[1] - A) * k; B += (SL[2] - B) * k;
-      if (t * 1.3 > 1) L *= Math.max(0, 1 - (t * 1.3 - 1) * 0.6);
-    } else L = Lt * Math.max(0, 1 - t);
-  } else {
+  const Lt = pt.lab[0], HL = pt.hiLab;
+  let L = Lt, A = pt.lab[1], B = pt.lab[2];
+  if (l0 > ref) {
     // v6.6: the lit side follows Edge highlight (the owner: Shading brightened the highlights too); at the usual 35% it's as
     // bright as Shading 100% made it before, and Shading is only the shadows now
     const hl = Math.pow(Math.max(0, pt.highlight ?? 0.35) / 0.35, 0.7) * (pt.metal ? 1.45 : 1);
     const t = ((l0 - ref) / (100.5 - ref)) * hl * (pt.metal ? 1.1 : 0.75);
     if (HL) { const k = Math.min(1, t * 1.3); L = Lt + (HL[0] - Lt) * k; A += (HL[1] - A) * k; B += (HL[2] - B) * k; }
     else L = Lt + (100 - Lt) * t;
+  }
+  // the shade (v6.8, the owner: "it should be the colour it goes and the amount should control how much area is coloured
+  // that colour"): Shading sets how much of the part is shaded (100% = its darker half, 150% = 75%), darkest first, by
+  // the photo's broad light and shade (QV: lightly blurred, so it follows the forms, not the grain); the darkest
+  // quarter of that share is the shade colour, fading back to the paint at its edge. Before v6.8 every pixel
+  // darker than usual was darkened by an amount, so on softly lit photos the slider hardly showed.
+  const sh = pt.shade ?? 1;
+  if (sh > 0) {
+    const c = Math.min(0.95, 0.5 * sh * (pt.metal ? 1.2 : 1));
+    const lq = Math.max(0, Math.min(100, QV >= 0 ? 0.35 * l0 + 0.65 * QV : l0));
+    let q; const C = pt.cdf;
+    if (C) { const k = lq | 0; q = C[k] + (lq - k) * (C[Math.min(101, k + 1)] - C[k]); } else q = 0.6 * lq / ref;
+    let wv = (c - q) / (c * 0.75); // (the darkest quarter of the shaded share is all shade colour, then it fades out)
+    if (wv > 0) { wv = wv > 1 ? 1 : wv; wv = wv * wv * (3 - 2 * wv); const S = pt.sL;
+      L += (S[0] - L) * wv; A += (S[1] - A) * wv; B += (S[2] - B) * wv; }
+    // the photo's deepest shadows (darker than this colour's 10% darkest) a little darker still, as light would leave them
+    if (l0 < pt.lo) L *= 1 - 0.5 * (1 - l0 / pt.lo) * Math.min(1, sh);
   }
   // the wash (v6.7, like a real one): a thin see-through coat of the wash colour over the whole colour, which pools in
   // the recesses (WV, set per pixel by the caller; measured against this colour's own deepest recesses, pt.wk, so a
@@ -480,9 +491,8 @@ function paintPx(out, p, pt, ref, l0, d) {
 }
 
 // v6.7: per-render set-up of a paint: its wash colour (wL: Lab) and the filter it makes (wT: log of its linear RGB), how deep this
-// colour's recesses are (wk) and how much the Shading slider is scaled by (sg: up to 3× where the photo's shadows on
-// it are shallow; ref − lo = how far its darkest 10% sit below its usual tone)
-function prepPaint(pt, ref, lo, wk) {
+// colour's recesses are (wk); v6.8: its lightness ranking (cdf), its 10%-darkest tone (lo) and its shade colour (sL)
+function prepPaint(pt, ref, lo, wk, cdf) {
   if (!pt) return;
   // a chosen wash colour filters like real paint, and is what a recess full of it looks like over white (half the
   // filter per unit of thickness: the deepest pools at 100% reach it, smooth areas get a light coat of it); a dark wash
@@ -491,15 +501,15 @@ function prepPaint(pt, ref, lo, wk) {
   const WL = pt.washLab || [pt.lab[0] * 0.55, pt.lab[1], pt.lab[2]], G = [0, 0, 0], B0 = [0, 0, 0];
   labLin(G, WL[0], WL[1], WL[2]); labLin(B0, pt.lab[0], pt.lab[1], pt.lab[2]);
   pt.wL = WL; pt.wT = G.map((v, c) => Math.min(0, pt.washLab ? Math.log(Math.max(0.004, v)) / 2 : Math.log(Math.max(0.004, v) / Math.max(0.004, B0[c]))));
-  const spread = ref > 0 && lo != null ? 1 - lo / ref : 0.45;
-  pt.sg = Math.min(3, Math.max(1, 0.45 / Math.max(0.05, spread)));
   pt.wk = Math.max(4, Math.min(30, wk ?? 12));
-  if (pt.pat && pt.pat.pt2) prepPaint(pt.pat.pt2, ref, lo, wk);
+  pt.cdf = cdf || null; pt.lo = lo ?? ref * 0.6;
+  pt.sL = pt.shadeLab || [pt.lab[0] * (pt.metal ? 0.2 : 0.3), pt.lab[1], pt.lab[2]];
+  if (pt.pat && pt.pat.pt2) prepPaint(pt.pat.pt2, ref, lo, wk, cdf);
 }
 
 export function render(out, orig, prep, labels, areaRole, paints, refs, band, warp, transfers) {
   const { L: L0, D, w } = prep, Wm = prep.W;
-  for (let r = 0; r < paints.length; r++) prepPaint(paints[r], refs[r], refs.lo && refs.lo[r], refs.wk && refs.wk[r]);
+  for (let r = 0; r < paints.length; r++) prepPaint(paints[r], refs[r], refs.lo && refs.lo[r], refs.wk && refs.wk[r], refs.cdf && refs.cdf[r]);
   const src = orig.data, dst = out.data, n = labels.length, h = n / w;
   const paintOf = (a) => { const r = a ? areaRole[a] : -1; return r >= 0 ? paints[r] : null; };
   const soft = !globalThis.MP_NOSOFT, tmp = [0, 0, 0], acc = [0, 0, 0], seen = [], wt = [];
@@ -522,7 +532,7 @@ export function render(out, orig, prep, labels, areaRole, paints, refs, band, wa
       const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
       const b = labels[yy * w + xx]; if (b !== a && paintOf(b)) { other = true; break; }
     }
-    WV = rim ? Wm[i] * 0.3 : Wm[i];
+    WV = rim ? Wm[i] * 0.3 : Wm[i]; QV = prep.B[i];
     if (!other) { shadeAt(dst, p, pt, ref, rim ? Math.min(L0[i], ref) : L0[i], rim ? Math.min(0, D[i]) * 0.3 : D[i], i, i, w, warp); continue; }
     seen.length = 0; wt.length = 0;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -541,7 +551,7 @@ export function render(out, orig, prep, labels, areaRole, paints, refs, band, wa
     dst[p] = acc[0] / tw; dst[p + 1] = acc[1] / tw; dst[p + 2] = acc[2] / tw;
   }
   const { idx, from, inner, alpha, bg } = band || {};
-  WV = 0;
+  WV = 0; QV = -1;
   if (band) for (let k = 0; k < band.n; k++) {
     const al = alpha[k]; if (al <= 0.02) continue;
     const s = from[k], r = areaRole[labels[s]]; if (r < 0) continue;

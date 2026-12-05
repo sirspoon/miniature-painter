@@ -106,8 +106,9 @@ deploy from `main`, root. (Pages on a private repo needs a paid GitHub plan; a p
   recoloured in Lab space. Local detail (lightness minus a blurred copy) drives the edge highlight; the wash (v6.7)
   is a see-through coat over the whole colour that pools in the recesses (the creases plus the dips round them,
   measured against the colour's own deepest recesses) and multiplies like a coloured filter; metallic raises contrast
-  and fades highlights to white. Shading 100% keeps the photo's shadows; the slider's range is scaled up for parts
-  the photo gives little shadow.
+  and fades highlights to white. Shading (v6.8) is how much of the part turns the shade colour: its darker share,
+  ranked by the photo's broad light and shade (100% = half, 150% = three quarters), solid in the darkest quarter of
+  that share and fading out at its edge.
 - `js/app.js`: UI, tools, the paint map (`mini.labels`: per pixel 0 = unpainted or the colour's index + 1, into
   `mini.roles`), schemes, storage (`js/store.js`). The snapping brush uses a crevice map (the darkest ~3% of the figure
   relative to its surroundings, short fragments dropped, thickened a pixel) and floods inside the brush circle without crossing it.
@@ -131,7 +132,7 @@ between its models, ⇄ Transfer, and older models going into "My models".
 `node tools/colsplit-test.js` (quick, no AI): Find parts' split by paint colour on made-up painted / unpainted pictures; `node tools/colsplit-eval.js` on the owner's saved parts (tools/out).
 `node tools/scheme-test.js [photo]` (quick, no AI): applying / updating schemes keeps colours a model has and the scheme lacks, and each project keeps its own schemes.
 `node tools/edgeflames-test.js` (quick, no AI): Edge flames along a part's edge (makes its own test picture).
-`node tools/finish-test.js [photo]` (quick, no AI): Shading changes only the shadows, Edge highlight the lit side; the wash
+`node tools/finish-test.js [photo]` (quick, no AI): Shading changes only the shadows and spreads the shade colour, Edge highlight the lit side; the wash
 coats smooth areas a little and recesses much more, shows less on dark paints and can't lighten much.
 `node tools/mixer-test.js [photo]` (quick, no AI): the any-colour button opens the Mix sliders at the current colour.
 `node tools/sidebyside-test.js` (quick, no AI): 🖼 Side by side on the project screen (photos on top, painted beneath).

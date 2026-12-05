@@ -6,7 +6,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '6.7';
+export const VERSION = '6.8';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1000,7 +1000,7 @@ function paintNow(noDraw = false) {
     const sm = symbolMask(t.shape), cx = t.x * W, cy = t.y * H;
     const ci = Math.max(0, Math.min(H - 1, Math.round(cy))) * W + Math.max(0, Math.min(W - 1, Math.round(cx))), r = areaRole[m.labels[ci]], an = (t.angle || 0) * Math.PI / 180;
     return { mask: sm.mask, S: sm.S, cx, cy, wcIdx: ci, region: S.warp.reg[ci], size: Math.max(4, t.size * Math.max(W, H)), c: Math.cos(an), s: Math.sin(an),
-      curve: t.curve ?? 1, folds: t.folds ?? 0.5, op: t.opacity ?? 1, ref: r >= 0 && S.refs[r] ? S.refs[r] : 60,
+      curve: t.curve ?? 1, folds: t.folds ?? 0.5, op: t.opacity ?? 1, ref: r >= 0 && S.refs[r] ? S.refs[r] : 60, cdf: r >= 0 && S.refs.cdf ? S.refs.cdf[r] : null, lo: r >= 0 && S.refs.lo ? S.refs.lo[r] : null,
       paint: { lab: hexToLab(t.hex), shade: t.shade ?? TR_DEFS.shade, wash: t.wash ?? TR_DEFS.wash, highlight: t.highlight ?? TR_DEFS.highlight, metal: !!t.metal,
         shadeLab: lab(t.shadeHex), washLab: lab(t.washHex), hiLab: lab(t.hiHex) } }; }) : [];
   render(S.out, S.orig, paintPrep(), m.labels, areaRole, paints, S.refs, S.stroke || window.MP_NOBAND ? null : S.band, S.warp, trs); // (MP_NOBAND: for comparing in tests)
@@ -1031,7 +1031,7 @@ function edgeTransfer(t, W, H, areaRole) {
     if (C.size > 24) for (const k of C.keys()) { if (!k.startsWith('len')) { C.delete(k); break; } } } // (sliders make a new one each step: the oldest go)
   const r = areaRole[m.labels[ci]];
   return { edge: true, field, H: Hp, P: Math.max(2, edgeGap(t) * M), thick: t.thick ?? 1, lean: t.lean ?? EDGE_DEFS.lean, vary: t.vary ?? EDGE_DEFS.vary, join: t.join ?? 0,
-    half: spanPx / 2, op: t.opacity ?? 1, ref: r >= 0 && S.refs[r] ? S.refs[r] : 60,
+    half: spanPx / 2, op: t.opacity ?? 1, ref: r >= 0 && S.refs[r] ? S.refs[r] : 60, cdf: r >= 0 && S.refs.cdf ? S.refs.cdf[r] : null, lo: r >= 0 && S.refs.lo ? S.refs.lo[r] : null,
     paint: { lab: hexToLab(t.hex), shade: t.shade ?? TR_DEFS.shade, wash: t.wash ?? TR_DEFS.wash, highlight: t.highlight ?? TR_DEFS.highlight, metal: !!t.metal,
       shadeLab: t.shadeHex ? hexToLab(t.shadeHex) : null, washLab: t.washHex ? hexToLab(t.washHex) : null, hiLab: t.hiHex ? hexToLab(t.hiHex) : null } };
 }
@@ -2216,7 +2216,7 @@ function colourPane(api) {
     inp.oninput = () => { api.get()[key] = +inp.value; out.textContent = Math.round(inp.value * 100) + '%'; api.changed(); };
     fin.appendChild(row); sl.push(row);
   };
-  mk('shade', 'Shading', 1.5); mk('wash', 'Wash (recesses)', 1); mk('highlight', 'Edge highlight', 1);
+  mk('shade', 'Shading (area)', 1.5); mk('wash', 'Wash (recesses)', 1); mk('highlight', 'Edge highlight', 1);
   const metal = h(`<label class="chk"><input type="checkbox"> Metallic</label>`);
   metal.querySelector('input').onchange = (e) => { const p = api.get(); if (p) { p.metal = e.target.checked; done(); } };
   fin.appendChild(metal);

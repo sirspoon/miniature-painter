@@ -566,6 +566,19 @@
   Effect: the default 50% wash now darkens smooth areas ~10%, so models look a little darker and richer than before;
   pale washes on dark paints no longer turn the recesses that colour (only ~20% of its pigment). Speed unchanged
   (~40 ms for a 0.9 MP render). Test: tools/finish-test.js (8 checks).
+- v6.8 (2026-12-05): **Shading = how much of the part turns the shade colour.** Owner (after v6.7's wash): "It should be
+  the colour it goes and the amount should control how much area is coloured that colour". paintPx: c = 0.5 × Shading
+  (× 1.2 for metal, max 0.95) is the share of the part shaded; each pixel's rank q in its colour's lightness (`refs.cdf`,
+  from roleRefs' histogram, interpolated) of 0.35 × its lightness + 0.65 × the lightly blurred lightness (prep.B, set per
+  pixel as QV like WV; −1 in the edge band = use l0), so it follows the forms, not grain; weight = smoothstep((c − q) /
+  0.75c): the darkest quarter of the share is the shade colour (auto: the paint at 30% lightness, 20% for metal), fading to
+  the paint at q = c. Pixels darker than the colour's 10% darkest (lo) also × (1 − 0.5(1 − l0/lo)) (deep shadows). The lit
+  side (above ref) is computed first, the shade mixed over it, so 150% (75%) can reach past the usual tone. Removed v6.7's
+  `sg` slider scaling (ranking is per part anyway). Label "Shading (area)". At 100% the shadows are a bit darker than
+  v6.7 (finish test: 45 → 37 on the darkest quarter); on the owner's models the look barely changed except the white
+  feathers (Shading 150% with a black shade colour: now three quarters black). Transfers get their area's cdf / lo.
+  Tests: finish-test (9; new: the share near a chosen shade colour 0 / 9 / 19 / 30% at 0 / 50 / 100 / 150%);
+  edgeflames-test now paints the pad with Shading 0 (its gradient's lower half was shade-dark, hiding the flames).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

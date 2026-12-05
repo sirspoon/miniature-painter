@@ -1,4 +1,5 @@
 // v6.6: Shading changes only the shadows (it used to brighten the lit side too); Edge highlight brightens the lit side.
+// v6.8: Shading = how much of the part turns the shade colour (darkest first).
 // v6.7: the wash coats the whole colour (smooth areas a little, recesses much more), and shows less on a dark paint.
 // No AI needed. Needs the folder served on :8765:   node tools/finish-test.js [photo]
 const { chromium } = require('playwright');
@@ -36,5 +37,12 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   ok(dk0.flat - dk1.flat < (pale0.flat - pale1.flat) * 0.6, `...and shows less on a dark paint (smooth areas ${dk0.flat.toFixed(1)} → ${dk1.flat.toFixed(1)})`);
   const lw = await wm({ hex: '#33363a', wash: 1, washHex: '#f2f2ee' }), lw0 = await wm({ wash: 0 });
   ok(lw.flat < lw0.flat + 8, `A light wash on a dark paint can't lighten it much, as a see-through coat (${lw0.flat.toFixed(1)} → ${lw.flat.toFixed(1)})`);
+  // the shade colour's area: the share of the part close to it grows with Shading, and the darkest areas reach it
+  const area = (o) => page.evaluate(async (o) => { const S = MP.S; Object.assign(S.mini.paint.Armour, o); MP.partsChanged(); await new Promise(r => setTimeout(r, 300));
+    const O = S.out.data, n = O.length / 4; let c = 0, m = 0; const t = [40, 120, 90];
+    for (let i = 0; i < n; i += 3) { const dd = Math.hypot(O[i * 4] - t[0], O[i * 4 + 1] - t[1], O[i * 4 + 2] - t[2]); m++; if (dd < 45) c++; }
+    return c / m; }, o);
+  const a50 = await area({ hex: '#e0c060', wash: 0, highlight: 0.35, shade: 0.5, shadeHex: '#287858' }), a100 = await area({ shade: 1 }), a150 = await area({ shade: 1.5 }), a0 = await area({ shade: 0 });
+  ok(a0 < 0.01 && a50 > 0.03 && a100 > a50 * 1.4 && a150 > a100 * 1.25, `Shading spreads the shade colour over more of the part (near it: ${(a0 * 100).toFixed(0)}% at 0, ${(a50 * 100).toFixed(0)}% at 50%, ${(a100 * 100).toFixed(0)}% at 100%, ${(a150 * 100).toFixed(0)}% at 150%)`);
   await b.close(); process.exit(fails ? 1 : 0);
 })();

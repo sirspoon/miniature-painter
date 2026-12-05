@@ -533,6 +533,15 @@
   it: Height, Along the edge, Spacing, Curl, Uneven, Joined, Opacity. Speed: 2000 px photo, all round a big part, 5%
   high: field 0.34 s once, then 0.1 s a slider change (Height / Along the edge recompute the field).
   Test: tools/edgeflames-test.js (9 checks; makes its own picture).
+- v6.5 (2026-12-05): **Edge flames skip small bits; longer isn't wider.** Owner: flames should ignore small features in
+  their way (spikes, bullet holes), and lengthening them shouldn't widen them. (1) `edgeField(…, skip)`: the field is
+  worked out on `closedMask` (the area closed by skip px: grown then shrunk with chamfer distances, then enclosed holes
+  up to (4·skip)² filled), so notches up to ~2·skip wide are bridged and the flames run on behind spikes / rivets /
+  holes; only the area's own pixels are returned, so the bits aren't painted. Slider **Skip small bits** (`t.skip`,
+  share of the photo's long side, default 1%, 0 = Off). (2) Spacing is now `t.gap` (share of the photo's long side,
+  log slider 0.3–12%) instead of v6.4's `width` (× height; converted when the transfer is opened: gap = width × size),
+  so Height only changes how far in. New **Thickness** (`t.thick`, 0.3–2: the tongues' half-width × it, capped at
+  touching). Speed: 2000 px, all round a big part, skip 1%: 0.45 s for the field. Test: tools/edgeflames-test.js (12).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

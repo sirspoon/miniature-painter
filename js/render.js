@@ -377,7 +377,7 @@ function drawTransfers(dst, prep, transfers, warp, w, h) {
     if (t.edge) { // v6.4: along an edge (edgefx.js): the pixels near it, each covered as much as the flames cover it
       const F = t.field; if (!F) continue;
       for (let k = 0; k < F.idx.length; k++) {
-        const al = flameCover(F.d[k], F.s[k], t.H, t.P, t.lean, t.vary, t.half, t.join) * t.op; if (al < 0.01) continue;
+        const al = flameCover(F.d[k], F.s[k], t.H, t.P, t.lean, t.vary, t.half, t.join, t.thick) * t.op; if (al < 0.01) continue;
         const i = F.idx[k]; WV = prep.W[i]; paintPx(T1, 0, t.paint, t.ref, Math.min(L0[i], t.ref + 10), D[i]);
         const p = i * 4; dst[p] += (T1[0] - dst[p]) * al; dst[p + 1] += (T1[1] - dst[p + 1]) * al; dst[p + 2] += (T1[2] - dst[p + 2]) * al;
       }

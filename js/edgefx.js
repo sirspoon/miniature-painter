@@ -5,8 +5,11 @@
 // each is from that edge (d, pixels) and where along the edge its nearest edge point is (s, pixels from the edge point
 // nearest the anchor, signed: one way round the edge is +, the other −). The stretch is |s| ≤ span / 2 (Infinity: all
 // the way round). The anchor (ax, ay) may be just outside the area: it snaps to the nearest pixel of it.
-export function edgeField(reg, w, h, region, ax, ay, span, maxD) {
-  const n = w * h, inR = (i) => reg[i] === region;
+// v6.5: skip (pixels) > 0 works the flames out as if small bits weren't there: notches in the edge narrower than about
+// 2 × skip (where a spike or rivet stands in the way) are bridged and holes up to about 4 × skip across (a bullet hole)
+// filled, so the flames carry on past them; only the area's own pixels are returned (so they don't paint the bits).
+export function edgeField(reg, w, h, region, ax, ay, span, maxD, skip = 0) {
+  const n = w * h, inR0 = (i) => reg[i] === region, M = skip > 0 ? closedMask(reg, w, h, region, skip) : null, inR = M ? (i) => M[i] === 1 : inR0;
   // the edge: pixels of the area with a 4-neighbour outside it (or at the photo's border)
   const edge = (i) => { const x = i % w; return x === 0 || x === w - 1 || i < w || i >= n - w || !inR(i - 1) || !inR(i + 1) || !inR(i - w) || !inR(i + w); };
   // the edge pixel nearest the anchor (searching outwards in rings)
@@ -31,7 +34,7 @@ export function edgeField(reg, w, h, region, ax, ay, span, maxD) {
   const src = new Int32Array(n).fill(-1), D = new Float64Array(n).fill(Infinity), q = new Heap(), out = []; // (64-bit: a 32-bit store can round up and re-queue a pixel for ever)
   for (const [i, s] of S) if (Math.abs(s) <= span / 2) { src[i] = i; D[i] = 0; q.push(0, i); }
   const done = new Uint8Array(n);
-  while (q.size) { const [d0, i] = q.pop(); if (d0 > D[i] + 1e-9) continue; if (!done[i]) { done[i] = 1; out.push(i); }
+  while (q.size) { const [d0, i] = q.pop(); if (d0 > D[i] + 1e-9) continue; if (!done[i]) { done[i] = 1; if (inR0(i)) out.push(i); }
     const x = i % w, y = (i - x) / w, si = src[i], sx = si % w, sy = (si - sx) / w;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dy) continue; const xx = x + dx, yy = y + dy;
       if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; const j = yy * w + xx; if (!inR(j)) continue;
@@ -61,6 +64,40 @@ export function edgeField(reg, w, h, region, ax, ay, span, maxD) {
   return { idx, d, s, b0, edgeLen: total * 2 };
 }
 
+// the area with small notches bridged and small holes filled (a morphological closing by r, then holes up to (4r)²
+// filled): 1 in it, 0 not (a whole-photo array; only the area's box, a little bigger, is worked on)
+export function closedMask(reg, w, h, region, r) {
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (reg[i] === region) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const M = new Uint8Array(w * h); if (x1 < 0) return M;
+  const pad = Math.ceil(r) + 2; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1, A = new Uint8Array(bw * bh);
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) A[y * bw + x] = reg[(y + y0) * w + x + x0] === region ? 1 : 0;
+  // grown by r (pixels within r of it), then shrunk by r (pixels more than r from outside the grown area)
+  const D1 = distTo(A, 1, bw, bh), G = new Uint8Array(bw * bh); for (let i = 0; i < G.length; i++) G[i] = D1[i] <= r ? 1 : 0;
+  const D2 = distTo(G, 0, bw, bh);
+  for (let i = 0; i < A.length; i++) if (A[i] || D2[i] > r) A[i] = 1;
+  // holes: areas not in it that don't reach the box's border, if small
+  const seen = new Uint8Array(bw * bh), lim = (4 * r) ** 2;
+  for (let s = 0; s < A.length; s++) { if (A[s] || seen[s]) continue; const list = [s]; seen[s] = 1; let open = false;
+    for (let q = 0; q < list.length; q++) { const i = list[q], x = i % bw, y = (i - x) / bw; if (x === 0 || y === 0 || x === bw - 1 || y === bh - 1) open = true;
+      for (const j of [x > 0 ? i - 1 : -1, x < bw - 1 ? i + 1 : -1, y > 0 ? i - bw : -1, y < bh - 1 ? i + bw : -1]) if (j >= 0 && !A[j] && !seen[j]) { seen[j] = 1; list.push(j); } }
+    if (!open && list.length <= lim) for (const i of list) A[i] = 1; }
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) if (A[y * bw + x]) M[(y + y0) * w + x + x0] = 1;
+  return M;
+}
+// each pixel's distance (two-pass chamfer, 1 / √2) to the nearest pixel whose value is v (0 there)
+function distTo(A, v, w, h) {
+  const D = new Float32Array(w * h), S2 = Math.SQRT2;
+  for (let i = 0; i < D.length; i++) D[i] = A[i] === v ? 0 : 1e9;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; let d = D[i]; if (!d) continue;
+    if (x > 0) d = Math.min(d, D[i - 1] + 1); if (y > 0) d = Math.min(d, D[i - w] + 1);
+    if (x > 0 && y > 0) d = Math.min(d, D[i - w - 1] + S2); if (x < w - 1 && y > 0) d = Math.min(d, D[i - w + 1] + S2); D[i] = d; }
+  for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) { const i = y * w + x; let d = D[i]; if (!d) continue;
+    if (x < w - 1) d = Math.min(d, D[i + 1] + 1); if (y < h - 1) d = Math.min(d, D[i + w] + 1);
+    if (x < w - 1 && y < h - 1) d = Math.min(d, D[i + w + 1] + S2); if (x > 0 && y < h - 1) d = Math.min(d, D[i + w - 1] + S2); D[i] = d; }
+  return D;
+}
 // calls f(x, y) for each pixel of the square ring at distance r round (X, Y) that's in the photo
 export function ring(X, Y, r, w, h, f) {
   if (!r) { if (X >= 0 && Y >= 0 && X < w && Y < h) f(X, Y); return; }
@@ -72,8 +109,8 @@ const rnd = (k) => { const x = Math.sin(k * 127.1 + 311.7) * 43758.5453; return 
 // How much of a pixel (0…1) the flames cover: d, s from edgeField; H the flames' height and P the space between
 // tongues (pixels); lean −1…1 (the tongues curl one way or the other towards their tips); vary 0…1; half the stretch
 // (Infinity: all round), so the tongues get shorter towards its ends; join 0…1: separate licks … joined in a solid band
-// along the edge.
-export function flameCover(d, s, H, P, lean, vary, half, join = 0) {
+// along the edge; thick: the tongues' width (1: a little narrower than the gaps between them).
+export function flameCover(d, s, H, P, lean, vary, half, join = 0, thick = 1) {
   if (d > H) return 0;
   const f = s / P, k0 = Math.round(f); let best = -1e9;
   for (let k = k0 - 1; k <= k0 + 1; k++) {
@@ -83,7 +120,7 @@ export function flameCover(d, s, H, P, lean, vary, half, join = 0) {
     const r = d / L, c = k + lean * 0.7 * Math.pow(r, 1.5) + 0.09 * Math.sin(r * 8 + k * 1.7) * Math.min(1, r * 3); // (its centre line curls and wavers)
     // licks widest at the edge and pointed at the tip (the gaps between them a little wider than they are), or flaring
     // into each other in a band along the edge
-    const hw = (0.23 + 0.1 * join) * Math.pow(1 - r, 0.9) + join * 0.3 * Math.exp(-r / 0.09);
+    const hw = Math.min(0.5, (0.23 * thick + 0.1 * join) * Math.pow(1 - r, 0.9) + join * 0.3 * Math.exp(-r / 0.09));
     best = Math.max(best, (hw - Math.abs(f - c)) * P);
   }
   return Math.max(0, Math.min(1, best + 0.5));

@@ -1,3 +1,4 @@
+// v6.5: they skip small bits in the way (spikes along the edge) and a longer flame isn't a wider one.
 // v6.4: Edge flames: a transfer along a part's edge. Makes its own test picture (a pad and a round plate), so no photo
 // or AI is needed.   Needs the folder served on :8765:   node tools/edgeflames-test.js
 const { chromium } = require('playwright');
@@ -9,11 +10,13 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   // the picture: grey shapes on black
   const png = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 800; c.height = 600; const g = c.getContext('2d');
     g.fillStyle = '#141418'; g.fillRect(0, 0, 800, 600); const gr = g.createLinearGradient(0, 100, 0, 460); gr.addColorStop(0, '#b4b4b4'); gr.addColorStop(1, '#787878'); g.fillStyle = gr;
-    g.beginPath(); g.roundRect(80, 120, 280, 300, 60); g.fill(); g.beginPath(); g.ellipse(590, 300, 150, 160, 0, 0, Math.PI * 2); g.fill(); return c.toDataURL('image/png'); });
+    g.beginPath(); g.roundRect(80, 120, 280, 300, 60); g.fill(); g.beginPath(); g.ellipse(590, 300, 150, 160, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#9090f0'; for (const x of [170, 250]) { g.beginPath(); g.moveTo(x - 8, 120); g.lineTo(x + 8, 120); g.lineTo(x, 142); g.fill(); } // (two spikes into the pad's top edge: a part of their own)
+    return c.toDataURL('image/png'); });
   await page.setInputFiles('#file-photo', { name: 'shapes.png', mimeType: 'image/png', buffer: Buffer.from(png.split(',')[1], 'base64') });
   await page.waitForFunction(() => MP.S.mini && MP.S.orig, null, { timeout: 60000 }); await page.waitForTimeout(300);
   await page.evaluate(async () => { const S = MP.S, w = S.orig.width, h = S.orig.height, D = S.orig.data, P = new Uint8Array(w * h);
-    for (let i = 0; i < w * h; i++) if (D[i * 4] > 60) P[i] = i % w < w / 2 ? 1 : 2;
+    for (let i = 0; i < w * h; i++) if (D[i * 4] > 60) P[i] = D[i * 4 + 2] > D[i * 4] + 40 ? 3 : i % w < w / 2 ? 1 : 2;
     S.mini.parts = P; MP.partsChanged(); MP.setPartName(1, 'Armour'); MP.setPartName(2, 'Armour');
     S.mini.paint.Armour = { ...S.mini.paint.Armour, hex: '#e8b020' }; MP.partsChanged(); await MP.saveNow(); });
   await page.click('[data-mode="transfers"]'); await page.waitForTimeout(200);
@@ -43,6 +46,22 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   // only on its own part: the round plate is untouched
   const plate = await dark(450, 140, 740, 460); ok(plate === plateBefore, `the other part (the round plate) has none (${plateBefore} → ${plate} dark px)`);
   // undo removes it
+  // v6.5: just below a spike's tip, with Skip small bits off the flames start again from the spike (a dark blob there);
+  // on, they carry on past it as along the rest of the edge
+  const set = (o) => page.evaluate(async (o) => { Object.assign(MP.S.mini.transfers[0], o); MP.partsChanged(); await new Promise(r => setTimeout(r, 50)); }, o);
+  await set({ join: 0, span: 0.4, size: 0.06 }); await page.waitForTimeout(200);
+  // how far in from the edge the flames take the pixel just under a spike's tip (22 px below the pad's top edge) to be
+  const depth = (skip) => page.evaluate(async (skip) => { const { edgeField } = await import('/js/edgefx.js'), S = MP.S, w = S.orig.width, h = S.orig.height, reg = S.warp.reg;
+    const f = edgeField(reg, w, h, reg[200 * w + 220], 220, 118, Infinity, 60, skip), at = 144 * w + 170; const k = [...f.idx].indexOf(at); return k < 0 ? null : f.d[k]; }, skip);
+  const off = await depth(0), on = await depth(0.012 * 800);
+  ok(off !== null && on !== null && off < 5 && on > 18, `Skip small bits: just under a spike's tip the flames carry on as if it weren't there (${on?.toFixed(1)} px in from the edge; off: ${off?.toFixed(1)}, as if the spike's sides were the edge)`);
+  // v6.5: twice the height, the same spacing and width (the tongues cut across a row near the edge the same)
+  const runs = () => page.evaluate(() => { const o = MP.S.out, w = o.width, y = 127; let n = 0, len = 0, prev = false;
+    for (let x = 120; x < 320; x++) { const d = o.data[(y * w + x) * 4] < 90; if (d) len++; if (d && !prev) n++; prev = d; } return { n, len }; });
+  await set({ size: 0.03 }); await page.waitForTimeout(200); const r1 = await runs();
+  await set({ size: 0.06 }); await page.waitForTimeout(200); const r2 = await runs();
+  ok(Math.abs(r2.n - r1.n) <= 2 && r2.len < r1.len * 1.5, `twice as high, no wider: ${r1.n} → ${r2.n} tongues across a row, ${r1.len} → ${r2.len} dark px`);
+  ok(await page.evaluate(() => ['Thickness', 'Skip small bits'].every(l => [...document.querySelectorAll('#tr .tr-place .slider span')].some(s => s.textContent === l))), 'its ✥ Place tab has Thickness and Skip small bits too');
   await page.evaluate(() => MP.doUndo()); await page.waitForTimeout(300);
   ok(await page.evaluate(() => !(MP.S.mini.transfers || []).length) && await dark(140, 122, 300, 150) === topBefore, '↶ takes it off again');
   // the field: a pixel's place along the edge changes smoothly (no jagged steps)

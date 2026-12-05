@@ -46,7 +46,8 @@ shading. Every area with the same colour takes the same paint.
    stays inside the part it's on and bends with it; tap a transfer on the picture (or in the list) to choose it:
    🎨 Colour (Base / Shade / Wash / Highlight and finish, as for a colour's paint), ✥ Place (Size, Angle, Opacity, Follow surface/folds), ⧉ Copy, ✥ Move (tap where it goes, or drag anywhere to slide it;
    ✓ Done ends it), 🗑 Remove. **Edge flames** (js/edgefx.js) grow in from the edge of the part nearest the tap: ✥ Place has
-   Height, Along the edge (up to All round), Spacing, Curl, Uneven, Joined (separate licks … a solid band).
+   Height, Along the edge (up to All round), Spacing, Thickness, Curl, Uneven, Joined (separate licks … a solid band),
+   Skip small bits (spikes, rivets, bullet holes: the flames run on behind them).
    **🧩 Parts / 🎨 Paint / ⭐ Transfers** at the top of the panel switch between the modes (a new photo opens in Parts, a model with parts in Paint). Once the model
    has parts, Paint mode is just the colours: a tap on a part opens its colour below (outlining the part; an unpainted
    part gets a colour of its own), and the drawing tools are left to Parts. Above the colour's tabs: **This part:** moves

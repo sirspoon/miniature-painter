@@ -6,7 +6,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '6.4';
+export const VERSION = '6.5';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1011,7 +1011,10 @@ function paintNow(noDraw = false) {
 // v6.4: a transfer along an edge (Edge flames): the area nearest its anchor (which can be just off the part), the
 // stretch of that area's edge it runs along and how far in (edgeField, kept until the area, the anchor, the stretch or
 // the height change), and its tongues' shape (cheap, so the sliders show at once)
-const EDGE_DEFS = { size: 0.035, width: 0.6, span: 0.4, lean: 0.4, vary: 0.5, join: 0 };
+// (v6.5: spacing `gap` and `skip` as shares of the photo's long side, so a longer flame isn't a wider one; v6.4 kept
+// `width`, the spacing as a share of the height)
+const EDGE_DEFS = { size: 0.035, gap: 0.021, thick: 1, span: 0.4, lean: 0.4, vary: 0.5, join: 0, skip: 0.01 };
+const edgeGap = (t) => t.gap ?? (t.width ?? 0.6) * (t.size ?? EDGE_DEFS.size);
 function edgeTransfer(t, W, H, areaRole) {
   const m = S.mini, reg = S.warp.reg, M = Math.max(W, H), ax = t.x * W, ay = t.y * H;
   let ci = -1; // (the nearest painted pixel)
@@ -1021,12 +1024,13 @@ function edgeTransfer(t, W, H, areaRole) {
   const Hp = Math.max(3, (t.size ?? EDGE_DEFS.size) * M), span = (t.span ?? EDGE_DEFS.span) >= 0.999 ? Infinity : null;
   S.edgeCache ||= new WeakMap(); let C = S.edgeCache.get(S.warp); if (!C) S.edgeCache.set(S.warp, C = new Map());
   // (the stretch: a share of the area's whole edge, so first the whole edge's length, kept per area)
-  const reg0 = reg[ci], full = C.get('len' + reg0) ?? (() => { const f = edgeField(reg, W, H, reg0, ci % W, Math.floor(ci / W), Infinity, 0); const L = f ? f.edgeLen : 0; C.set('len' + reg0, L); return L; })();
-  const spanPx = span ?? Math.max(Hp, (t.span ?? EDGE_DEFS.span) * full), key = [reg0, Math.round(ax), Math.round(ay), Math.round(spanPx), Math.round(Hp)].join();
-  let field = C.get(key); if (!field) { field = edgeField(reg, W, H, reg0, ax, ay, spanPx, Hp + 2); C.set(key, field);
+  const reg0 = reg[ci], skip = Math.round((t.skip ?? EDGE_DEFS.skip) * M * 2) / 2, lk = 'len' + reg0 + '|' + skip; // (bits up to ~2 × skip px are smoothed over)
+  const full = C.get(lk) ?? (() => { const f = edgeField(reg, W, H, reg0, ci % W, Math.floor(ci / W), Infinity, 0, skip); const L = f ? f.edgeLen : 0; C.set(lk, L); return L; })();
+  const spanPx = span ?? Math.max(Hp, (t.span ?? EDGE_DEFS.span) * full), key = [reg0, Math.round(ax), Math.round(ay), Math.round(spanPx), Math.round(Hp), skip].join();
+  let field = C.get(key); if (!field) { field = edgeField(reg, W, H, reg0, ax, ay, spanPx, Hp + 2, skip); C.set(key, field);
     if (C.size > 24) for (const k of C.keys()) { if (!k.startsWith('len')) { C.delete(k); break; } } } // (sliders make a new one each step: the oldest go)
   const r = areaRole[m.labels[ci]];
-  return { edge: true, field, H: Hp, P: Math.max(2, Hp * (t.width ?? EDGE_DEFS.width)), lean: t.lean ?? EDGE_DEFS.lean, vary: t.vary ?? EDGE_DEFS.vary, join: t.join ?? 0,
+  return { edge: true, field, H: Hp, P: Math.max(2, edgeGap(t) * M), thick: t.thick ?? 1, lean: t.lean ?? EDGE_DEFS.lean, vary: t.vary ?? EDGE_DEFS.vary, join: t.join ?? 0,
     half: spanPx / 2, op: t.opacity ?? 1, ref: r >= 0 && S.refs[r] ? S.refs[r] : 60,
     paint: { lab: hexToLab(t.hex), shade: t.shade ?? TR_DEFS.shade, wash: t.wash ?? TR_DEFS.wash, highlight: t.highlight ?? TR_DEFS.highlight, metal: !!t.metal,
       shadeLab: t.shadeHex ? hexToLab(t.shadeHex) : null, washLab: t.washHex ? hexToLab(t.washHex) : null, hiLab: t.hiHex ? hexToLab(t.hiHex) : null } };
@@ -1946,14 +1950,18 @@ function renderTransfers() {
   if (SYMBOLS[t.shape]?.edge) { // v6.4: Edge flames: along the edge nearest where it was put (✥ Move puts it on another edge)
     pp.appendChild(h('<div class="small">Flames grow in from the part’s edge nearest where you put them (✥ Move to put them on another edge).</div>'));
     pp.appendChild(sl2);
+    t.gap ??= edgeGap(t); delete t.width; // (v6.4's spacing, a share of the height)
     for (const k of Object.keys(EDGE_DEFS)) t[k] ??= EDGE_DEFS[k];
-    mk('size', 'Height', 0, 1000, 1, v => (Math.round(v * 1000) / 10) + '%',
-      { to: (p) => 0.005 * Math.pow(0.25 / 0.005, p / 1000), from: (v) => Math.round(1000 * Math.log(Math.max(0.005, v) / 0.005) / Math.log(0.25 / 0.005)) });
+    const logMap = (lo, hi) => ({ to: (p) => lo * Math.pow(hi / lo, p / 1000), from: (v) => Math.round(1000 * Math.log(Math.max(lo, v) / lo) / Math.log(hi / lo)) });
+    const pc1 = (v) => (v < 0.1 ? Math.round(v * 1000) / 10 : Math.round(v * 100)) + '%';
+    mk('size', 'Height', 0, 1000, 1, pc1, logMap(0.005, 0.25)); // (v6.5: only how far in; the spacing stays)
     mk('span', 'Along the edge', 0.05, 1, 0.01, v => v >= 0.999 ? 'All round' : Math.round(v * 100) + '%');
-    mk('width', 'Spacing', 0.25, 1.6, 0.05, v => Math.round(v * 100) + '%');
+    mk('gap', 'Spacing', 0, 1000, 1, pc1, logMap(0.003, 0.12));
+    mk('thick', 'Thickness', 0.3, 2, 0.05, v => Math.round(v * 100) + '%');
     mk('lean', 'Curl', -1, 1, 0.05, v => (v > 0 ? '↻ ' : v < 0 ? '↺ ' : '') + Math.round(Math.abs(v) * 100) + '%');
     mk('vary', 'Uneven', 0, 1, 0.05, v => Math.round(v * 100) + '%');
     mk('join', 'Joined', 0, 1, 0.05, v => Math.round(v * 100) + '%');
+    mk('skip', 'Skip small bits', 0, 0.04, 0.001, v => v ? pc1(v) : 'Off'); // (v6.5: spikes, rivets, bullet holes in the way)
     t.opacity ??= 1; mk('opacity', 'Opacity', 0.05, 1, 0.05, v => Math.round(v * 100) + '%');
   } else {
   pp.appendChild(shapeRow()); pp.appendChild(sl2);
@@ -3028,7 +3036,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p><b>1. Import</b> a photo (＋ Add a model, in a project). Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
     <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Its paint is underneath, in tabs: <b>🎨 Colour</b> (the paint, or Mix… for any colour; its shade, wash and highlight colours start on auto, worked out from the base: tap Shade, Wash or Highlight to choose your own; then the finish: shading, wash, edge highlight, metallic), <b>🎨 Colour 2</b> (a pattern's second colour, with the same options), <b>◆ Pattern</b> (◐ Blend: a transition into the second colour, linear or radial, across each part or the whole colour, with From / To, Angle or Centre, or drag its points on the picture; or diamonds, checks, stripes or scales in a second colour) and <b>⋯ More</b> (save to my paints, rename, delete, outlines, schemes).</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
-    <p><b>⭐ Transfers</b> puts symbols (heart, skull, flames…) on the model: tap one, then the picture; <b>Edge flames</b> grow in from the edge of the part nearest your tap (✥ Place: how high, how far along the edge, spacing, curl, uneven, joined into a band); tap a transfer on the picture to choose it: 🎨 Colour has the same options as a colour's paint, ✥ Place its size, angle and the rest. ⧉ Copy makes another; with ✥ Move on, tap where it goes or drag anywhere to slide it.</p>
+    <p><b>⭐ Transfers</b> puts symbols (heart, skull, flames…) on the model: tap one, then the picture; <b>Edge flames</b> grow in from the edge of the part nearest your tap (✥ Place: how high, how far along the edge, spacing, thickness, curl, uneven, joined into a band, and skipping small bits in the way such as spikes or bullet holes); tap a transfer on the picture to choose it: 🎨 Colour has the same options as a colour's paint, ✥ Place its size, angle and the rest. ⧉ Copy makes another; with ✥ Move on, tap where it goes or drag anywhere to slide it.</p>
     <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between those modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap (or scribble along) a part, <b>✨ Tidy edges</b> pulls all the outlines onto the edges in the photo, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it (a stroke takes over the part it starts on and areas in no part, never other parts, so you can carve a new part out of an old one), the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> (or a double tap on it with the Eraser) removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
     <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>

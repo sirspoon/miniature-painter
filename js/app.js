@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '7.9';
+export const VERSION = '8.0';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -20,7 +20,7 @@ const DEFAULT_PAINT = {
 // Tools: Tap fill (the AI finds the piece you tap and paints it the active colour), Brush and Eraser
 // (a tap with the Eraser unpaints the piece you tap). The latest tap can be made smaller or larger afterwards.
 const S = {
-  paintRange: localStorage.getItem('mp-range') || 'All paints', paintTri: localStorage.getItem('mp-tri') !== '0', paintSnap: localStorage.getItem('mp-snap') === '1',
+  paintRange: localStorage.getItem('mp-range') || 'All paints', paintSnap: localStorage.getItem('mp-snap') === '1',
   projects: [], project: null, // (v4.6) all projects, and the open model's
   mini: null,          // saved record: {id,name,w,h,photo,labels,parts?,roles,paint,schemeId,schemeName,thumb,updated}
   orig: null, prep: null, edges: null, out: null, refs: null, refsDirty: true,
@@ -2206,20 +2206,20 @@ function colourPane(api) {
   const colourOf = (k) => {
     const p = api.get(); if (!p) return null;
     if (k === 'base') return { hex: p.hex, name: p.name || '' };
-    if (p[k + 'Hex']) return { hex: p[k + 'Hex'], name: p[k + 'Name'] || '', custom: true };
+    if (p[k + 'Hex']) return (p.snapK || []).includes(k) ? { hex: p[k + 'Hex'], name: p[k + 'Name'] || '', snapped: true } : { hex: p[k + 'Hex'], name: p[k + 'Name'] || '', custom: true };
     return { hex: autoColours(p.hex)[k], name: '', auto: true };
   };
   const done = () => { el.view(); api.changed(); };
   const setPaint = (pp) => {
     const p = api.get();
-    if (slot !== 'base' && p) { p[slot + 'Hex'] = pp.hex; p[slot + 'Name'] = pp.name || ''; }
+    if (slot !== 'base' && p) { p[slot + 'Hex'] = pp.hex; p[slot + 'Name'] = pp.name || ''; if (p.snapK) p.snapK = p.snapK.filter(k => k !== slot); } // (chosen by hand: no longer snapped)
     else {
       api.base(pp);
       // v7.8: a Speedpaint brings its own shade and highlight (marked with .tri, so the next base paint puts them back
       // on auto rather than keeping a Speedpaint's colours). v7.9: and the finish that made it look like the poster's
       // painted heads (CONTRAST_FIN; the finish it had before is kept in .triFin and put back after, where unchanged)
       const q = api.get();
-      if (q && pp.contrast && S.paintTri) {
+      if (q && pp.contrast) {
         const fin = contrastFin(pp);
         if (!q.tri) q.triFin = { prev: { shade: q.shade, wash: q.wash, highlight: q.highlight }, set: fin };
         else if (q.triFin) q.triFin.set = fin;
@@ -2229,8 +2229,24 @@ function colourPane(api) {
         const F = q.triFin; if (F) for (const k in F.set) if (q[k] === F.set[k]) { if (F.prev[k] == null) delete q[k]; else q[k] = F.prev[k]; }
         delete q.tri; delete q.triFin;
       }
+      if (q && !q.tri) snapAuto(q);
     }
     done();
+  };
+  // v8.0: with 🎯 Snap to paints on, shade, wash and highlight that would be on auto are the nearest real paints to
+  // their auto colours instead (the wash from the washes, if a range has them), kept in p.snapK so they follow the base
+  // when it changes; with Snap off they go back to auto. A slot chosen by hand is left alone.
+  const snapAuto = (q) => {
+    const keys = ['shade', 'wash', 'hi'], was = q.snapK || [];
+    for (const k of was) { delete q[k + 'Hex']; delete q[k + 'Name']; }
+    delete q.snapK;
+    if (!S.paintSnap) return;
+    const ac = autoColours(q.hex), list = paintsOf('paint'), washes = list.filter(x => /wash/i.test(x.range || ''));
+    const got = [];
+    for (const k of keys) { if (q[k + 'Hex']) continue;
+      const n = nearestPaint(ac[k], k === 'wash' && washes.length ? washes : shownPaints());
+      if (n) { q[k + 'Hex'] = n.p.hex; q[k + 'Name'] = n.p.name; got.push(k); } }
+    if (got.length) q.snapK = got;
   };
   // Base / Shade / Wash / Highlight: the last three start as "auto" (worked out from the base, as before v1.2)
   const slots = h(`<div class="slots"></div>`);
@@ -2244,37 +2260,48 @@ function colourPane(api) {
     <button${id('autoall')} title="Shade, wash and highlight follow the base colour again">↺ Reset to auto</button></div>`);
   autoAll.querySelector('button').onclick = () => { const p = api.get(); if (!p) return;
     for (const k of ['shade', 'wash', 'hi']) { delete p[k + 'Hex']; delete p[k + 'Name']; }
-    slot = 'base'; done(); status('Shade, wash and highlight follow the base colour again', 2000); };
+    delete p.snapK; snapAuto(p); slot = 'base'; done(); status('Shade, wash and highlight follow the base colour again', 2000); };
   // the paints in one strip, two rows high, scrolling sideways; Mix… first. v7.8: a range chooser above it (All, Starter,
-  // my paints, the Army Painter ranges), "3 colours" for Speedpaints (contrast paints: base, shade and highlight from
-  // the paint), and 🎯 Snap: mixed and photo colours become the nearest paint of the range shown
-  const prow = h(`<div class="row small prow"><select class="p-range" title="Which paints to show"></select>
-    <label class="chk p-tri" title="A Speedpaint sets the shade and highlight colours too, from the paint's own three colours"><input type="checkbox"> Speedpaint: 3 colours</label>
-    <label class="chk p-snap" title="Mixed and photo colours become the nearest paint of the range shown"><input type="checkbox"> 🎯 Snap to paints</label></div>`);
-  const rsel = prow.querySelector('.p-range'), tri = prow.querySelector('.p-tri input'), snap = prow.querySelector('.p-snap input');
-  const rangeNames = [...new Set(S.paints.map(p => p.range || 'My paints'))];
-  rsel.innerHTML = ['All paints', ...rangeNames].map(r => `<option>${esc(r)}</option>`).join('');
-  rsel.value = rangeNames.includes(S.paintRange) ? S.paintRange : 'All paints';
-  tri.checked = S.paintTri; snap.checked = S.paintSnap;
-  tri.onchange = () => { S.paintTri = tri.checked; localStorage.setItem('mp-tri', tri.checked ? '1' : '0'); };
-  snap.onchange = () => { S.paintSnap = snap.checked; localStorage.setItem('mp-snap', snap.checked ? '1' : '0'); el.view(); };
-  const shown = () => rsel.value === 'All paints' ? S.paints : S.paints.filter(p => (p.range || 'My paints') === rsel.value);
+  // my paints, the Army Painter ranges) and 🎯 Snap: mixed and photo colours become the nearest paint of the range shown.
+  // v8.0: 🎨 Paints / ⚡ Speedpaints, either or (the owner: not mixed up). A Speedpaint is its three colours (base, shade,
+  // highlight) and a finish; while a colour is on one, Shade / Wash / Highlight can't be set on their own. In Speedpaints
+  // mode, Mix…, 📷 Photo colour and 🎯 give the nearest Speedpaint.
+  const prow = h(`<div class="prow"><div class="seg p-kind"><button data-k="paint">🎨 Paints</button><button data-k="speed">⚡ Speedpaints</button></div>
+    <div class="row small"><select class="p-range grow" title="Which paints to show"></select>
+    <label class="chk p-snap" title="Mixed and photo colours become the nearest paint of the range shown, and so do shade, wash and highlight"><input type="checkbox"> 🎯 Snap to paints</label></div></div>`);
+  const rsel = prow.querySelector('.p-range'), snap = prow.querySelector('.p-snap input');
+  let kind = api.get()?.tri ? 'speed' : 'paint'; let seenTri = api.get()?.tri || '';
+  const paintsOf = (k) => S.paints.filter(p => !!p.contrast === (k === 'speed'));
+  const shownPaints = () => { const list = paintsOf(kind); return rsel.value === 'All paints' || kind === 'speed' ? list : list.filter(p => (p.range || 'My paints') === rsel.value); };
+  const shown = shownPaints;
+  const fillRanges = () => {
+    const names = [...new Set(paintsOf(kind).map(p => p.range || 'My paints'))];
+    rsel.innerHTML = ['All paints', ...names].map(r => `<option>${esc(r)}</option>`).join('');
+    rsel.value = kind === 'paint' && names.includes(S.paintRange) ? S.paintRange : 'All paints';
+    rsel.classList.toggle('hidden', kind === 'speed' && names.length < 2);
+    prow.querySelector('.p-snap').classList.toggle('hidden', kind === 'speed');
+    prow.querySelectorAll('.p-kind button').forEach(b => b.classList.toggle('on', b.dataset.k === kind));
+  };
+  snap.checked = S.paintSnap;
+  snap.onchange = () => { S.paintSnap = snap.checked; localStorage.setItem('mp-snap', snap.checked ? '1' : '0');
+    const q = api.get(); if (q && !q.tri) { snapAuto(q); api.changed(); } el.view(); };
   const grid = h(`<div class="swatches strip"></div>`);
   const mixBtn = h(`<button class="swatch mix" title="Mix any colour"><span>Mix…</span></button>`);
   const fillGrid = () => {
     grid.innerHTML = ''; grid.appendChild(mixBtn);
-    prow.querySelector('.p-tri').classList.toggle('hidden', !shown().some(p => p.contrast));
     shown().forEach(p => {
       const bg = p.contrast ? `background:linear-gradient(135deg,${p.hiHex} 0 30%,${p.hex} 30% 65%,${p.shadeHex} 65%)` // (Speedpaints: their three colours)
         : `background:${p.hex}${p.metal ? ';background-image:linear-gradient(135deg,rgba(255,255,255,.45),transparent 45%,rgba(0,0,0,.3))' : ''}`;
       const b = h(`<button class="swatch" title="${esc(p.name)}${p.range && p.range !== 'Starter' && p.range !== 'My paints' ? ' (' + esc(p.range) + ')' : ''}" data-hex="${p.hex}" data-name="${esc(p.name)}" style="${bg}"><span>${esc(p.name)}</span></button>`);
-      b.onclick = () => setPaint(p); grid.appendChild(b);
+      b.onclick = () => { if (slot !== 'base' && (p.contrast || api.get()?.tri)) slot = 'base'; setPaint(p); }; grid.appendChild(b);
     });
   };
-  rsel.onchange = () => { S.paintRange = rsel.value; localStorage.setItem('mp-range', rsel.value); fillGrid(); el.view(); grid.scrollLeft = 0; };
-  fillGrid();
-  // 🎯: the nearest paint (CIE Lab distance) among those shown
-  const snapped = (pp) => { if (!S.paintSnap) return pp; const n = nearestPaint(pp.hex, shown()); return n ? n.p : pp; };
+  const setKind = (k) => { kind = k; if (k === 'speed') slot = 'base'; fillRanges(); fillGrid(); grid.scrollLeft = 0; el.view(); };
+  prow.querySelectorAll('.p-kind button').forEach(b => b.onclick = () => { if (b.dataset.k !== kind) setKind(b.dataset.k); });
+  rsel.onchange = () => { if (kind === 'paint') { S.paintRange = rsel.value; localStorage.setItem('mp-range', rsel.value); } fillGrid(); el.view(); grid.scrollLeft = 0; };
+  fillRanges(); fillGrid();
+  // 🎯: the nearest paint (CIE Lab distance) among those shown (in Speedpaints mode always)
+  const snapped = (pp) => { if (!S.paintSnap && kind !== 'speed') return pp; const n = nearestPaint(pp.hex, shown()); return n ? n.p : pp; };
   // 🎛 Mix: Colour (hue), Strength and Light sliders, or a hex code; the picture follows as you drag (v3.0)
   const mix = h(`<div class="mixer${S.mixOpen ? '' : ' hidden'}">
     <div class="slider"><span>Colour</span><input type="range" min="0" max="359" step="1"><output></output></div>
@@ -2312,7 +2339,7 @@ function colourPane(api) {
   // grid of preset colours first and whose sliders didn't start at the current colour)
   top.querySelector('.ce-color').onclick = () => { if (mix.classList.contains('hidden')) mixBtn.click(); else mixFrom();
     mix.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
-  top.querySelector('.ce-auto').onclick = () => { const p = api.get(); if (p && slot !== 'base') { delete p[slot + 'Hex']; delete p[slot + 'Name']; done(); } };
+  top.querySelector('.ce-auto').onclick = () => { const p = api.get(); if (p && slot !== 'base') { delete p[slot + 'Hex']; delete p[slot + 'Name']; snapAuto(p); done(); } };
   if (api.photo) top.querySelector('.ce-photo').onclick = () => { const pp = api.photo(); if (pp) { slot = 'base'; const sp = snapped(pp); setPaint(sp === pp ? pp : { ...sp }); status(sp === pp ? `Colour from the photo: ${pp.hex}` : `Colour from the photo: ${pp.hex}, nearest paint ${sp.name}`, 2500); } };
   top.querySelector('.ce-near').onclick = () => { const c = colourOf(slot); const n = c && nearestPaint(c.hex, shown()); if (n) { setPaint(n.p); status(`Nearest paint: ${n.p.name}`, 2000); } };
   // the finish (v4.0: back under the colours, in two columns)
@@ -2331,9 +2358,12 @@ function colourPane(api) {
   el.append(slots, autoAll, prow, mix, grid, top, fin);
   el.view = () => {
     const p = api.get();
+    if (p && p.tri && slot !== 'base') slot = 'base';
+    // (the colour put on or taken off a Speedpaint from elsewhere: paste, scheme, undo, the group: the mode follows)
+    const tr = p?.tri || ''; if (tr !== seenTri) { const k = tr ? 'speed' : seenTri ? 'paint' : kind; seenTri = tr; if (k !== kind) { kind = k; fillRanges(); fillGrid(); } }
     const c = colourOf(slot), label = SLOTS.find(x => x[0] === slot)[1];
     top.querySelector('.ce-sw').style.background = c ? c.hex : 'repeating-conic-gradient(#555 0 25%,#333 0 50%) 0/10px 10px';
-    top.querySelector('.ce-name').textContent = !c ? 'Unpainted' : slot === 'base' ? (c.name || 'Custom colour') : `${label}: ${c.auto ? 'auto' : (c.name || 'custom colour')}`;
+    top.querySelector('.ce-name').textContent = !c ? 'Unpainted' : slot === 'base' ? (c.name || 'Custom colour') : `${label}: ${c.auto ? 'auto' : c.snapped ? '🎯 ' + c.name : p.tri ? c.name + ' (from the Speedpaint)' : (c.name || 'custom colour')}`;
     top.querySelector('.ce-hex').textContent = !c ? 'shows the bare photo' : c.auto ? 'worked out from the base colour' : c.hex;
     top.querySelector('.ce-auto').classList.toggle('hidden', !(c && c.custom));
     // 🎯 the nearest paint, offered when the colour isn't one of the paints shown
@@ -2341,13 +2371,13 @@ function colourPane(api) {
     near.classList.toggle('hidden', !n); if (n) near.innerHTML = `🎯 <span class="sw" style="background:${n.p.hex}"></span> ${esc(n.p.name)}`;
     slots.querySelectorAll('.slot').forEach(b => {
       const k = b.dataset.slot, cc = colourOf(k);
-      b.classList.toggle('on', k === slot); b.disabled = !p && k !== 'base';
+      b.classList.toggle('on', k === slot); b.disabled = (!p || !!p.tri) && k !== 'base';
       b.querySelector('.sw').style.background = cc ? cc.hex : 'repeating-conic-gradient(#555 0 25%,#333 0 50%) 0/8px 8px';
-      b.querySelector('small').textContent = !cc ? '' : cc.auto ? 'auto' : (cc.name || cc.hex);
+      b.querySelector('small').textContent = !cc ? '' : cc.auto ? 'auto' : cc.snapped ? '🎯 ' + cc.name : (cc.name || cc.hex);
     });
     sl.forEach(s => s.sync());
     metal.querySelector('input').checked = !!metalOf(); metal.querySelector('input').disabled = !p;
-    autoAll.classList.toggle('hidden', !(p && (p.shadeHex || p.washHex || p.hiHex)));
+    autoAll.classList.toggle('hidden', !(p && !p.tri && ['shade', 'wash', 'hi'].some(k => p[k + 'Hex'] && !(p.snapK || []).includes(k))));
     grid.querySelectorAll('.swatch:not(.mix)').forEach(s => s.classList.toggle('on', !!c && !c.auto && s.dataset.hex === c.hex && s.dataset.name === c.name));
     if (!mixing && !mix.classList.contains('hidden')) mixFrom();
   };
@@ -2856,6 +2886,7 @@ async function importScheme(obj, P = S.mini ? projById(S.mini.projectId) : proje
       wash: +v.wash || 0, highlight: +v.highlight || 0, shade: v.shade == null ? 1 : +v.shade };
     for (const k of ['shade', 'wash', 'hi']) if (/^#[0-9a-f]{6}$/i.test(v[k + 'Hex'] || '')) { spec[k + 'Hex'] = v[k + 'Hex']; spec[k + 'Name'] = String(v[k + 'Name'] || '').slice(0, 40); }
     if (v.tri) spec.tri = String(v.tri).slice(0, 40);
+    if (Array.isArray(v.snapK)) { const k = v.snapK.filter(x => ['shade', 'wash', 'hi'].includes(x) && spec[x + 'Hex']); if (k.length) spec.snapK = k; }
     if (v.triFin && v.triFin.prev && v.triFin.set) { const num = (o) => Object.fromEntries(['shade', 'wash', 'highlight'].filter(k => typeof o[k] === 'number').map(k => [k, o[k]])); spec.triFin = { prev: num(v.triFin.prev), set: num(v.triFin.set) }; }
     roles[String(k).slice(0, 40)] = spec;
   }

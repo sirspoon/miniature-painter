@@ -697,6 +697,18 @@
   contrast 44.6 v the poster's 42.6). Tuned on one studio photo of a near-white model; the owner's photos may differ.
   Comparison sheets: tools/out/speedpaint-check-*.jpg (not committed: they hold the poster's photos). Test:
   brand-paints-test (17).
+- v8.0 (2026-12-05): **🎨 Paints / ⚡ Speedpaints, either or; Snap covers shade, wash and highlight.** The owner: with Snap
+  on, do the other colours change to real paints when the base changes (they didn't: they stayed auto), and "the normal
+  paints and the Speedpaints need to be either or and not mixed up" (a Speedpaint could be picked for a normal paint's
+  shade, and "All paints" mixed both). `colourPane`: a Paints / Speedpaints switch (`kind`, from the colour: `p.tri` →
+  Speedpaints; it follows the colour when that's changed from elsewhere, `seenTri`). Paints mode lists ordinary ranges
+  only; Speedpaints mode only Speedpaints (no range chooser or Snap: Mix…, 📷 and 🎯 always give the nearest Speedpaint).
+  A Speedpaint always brings its 3 colours + finish (the "Speedpaint: 3 colours" tick box and `mp-tri` are gone); while a
+  colour is on one, Shade / Wash / Highlight are disabled. Switching to Paints changes nothing until a paint is chosen.
+  Snap (`snapAuto`): shade, wash and highlight that would be auto become the nearest paints to their auto colours
+  (`autoColours`; the wash from ranges named *Wash*, so the Fanatic washes), listed in `p.snapK` so they follow every
+  base change; shown as "🎯 name" (not as chosen by hand: no ↺ Reset row); Snap off puts them back on auto at once; one
+  chosen by hand leaves `snapK` and stays. Test: brand-paints-test (23).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

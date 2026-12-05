@@ -6,7 +6,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '7.1';
+export const VERSION = '7.2';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -3061,7 +3061,7 @@ async function openHome(view = 'projects') {
     chips.querySelectorAll('.chip[data-n]').forEach(b => { const n = lc(b.dataset.n), g = groupOf(p, n);
       b.classList.toggle('sel', sel.has(n)); b.classList.toggle('grp', !!g);
       b.style.setProperty('--g', g ? GROUP_COLS[p.groups.indexOf(g) % GROUP_COLS.length] : '');
-      b.title = (g ? `Grouped with ${g.filter(x => x !== n).map(x => all.find(y => lc(y) === x) || x).join(', ')}. ` : '') + (sel.size ? 'Tap to select or deselect' : `Rename, or take it out of the project${inUse.has(n) ? '' : ' (not painted on any model)'}`); });
+      b.title = (g ? `Grouped with ${g.filter(x => x !== n).map(x => all.find(y => lc(y) === x) || x).join(', ')}. ` : '') + (sel.size ? 'Tap to select or deselect' : `${projKey(p, n) ? 'Change its colour, rename it' : 'Rename it'}, or take it out of the project${inUse.has(n) ? '' : ' (not painted on any model)'}`); });
     const S2 = [...sel], gs = [...new Set(S2.map(n => groupOf(p, n)).filter(Boolean))];
     const same = gs.length === 1 && S2.every(n => gs[0].includes(n));
     gbar.classList.toggle('hidden', !sel.size);
@@ -3078,10 +3078,10 @@ async function openHome(view = 'projects') {
   all.forEach(n => { const k = projKey(p, n);
     const b = h(`<button class="chip${inUse.has(lc(n)) ? '' : ' unused'}" data-n="${esc(n)}">${k ? `<span class="sw" style="background:${p.paint[k].hex}"></span>` : ''}${esc(n)}</button>`);
     b.onclick = (e) => { if (dragSort.justDropped()) return;
-      if (e.shiftKey || e.ctrlKey || e.metaKey || sel.size) toggle(n); else renameSheet(p, n, 'project'); };
+      if (e.shiftKey || e.ctrlKey || e.metaKey || sel.size) toggle(n); else if (projKey(p, n)) schemeColourSheet(null, p, projKey(p, n)); else renameSheet(p, n, 'project'); }; // (v7.2: its colour, to change)
     chips.appendChild(b); });
   inner.appendChild(chips); inner.appendChild(gbar); dragSort(chips, '.chip[data-n]', (names) => setOrder(p, names), toggle); selView();
-  if (all.length) inner.appendChild(h('<div class="small dim">Tap a name to rename it on all the models (their colours stay the same). Hold one and drag to change the colours’ order; hold it and let go to select it, then hold (or shift-click) others to 🔗 group them: a change to one colour in a group is made to the rest. A red outline: not painted on any model.</div>'));
+  if (all.length) inner.appendChild(h('<div class="small dim">Tap a name to change its colour on all the models (or rename it). Hold one and drag to change the colours’ order; hold it and let go to select it, then hold (or shift-click) others to 🔗 group them: a change to one colour in a group is made to the rest. A red outline: not painted on any model.</div>'));
   const more = h('<div class="row" style="margin-top:8px"><button class="hp-addname">＋ Add a name</button></div>');
   more.querySelector('.hp-addname').onclick = async () => { const n = (prompt('Part name (e.g. Cloak, Skin, Gems):') || '').trim().slice(0, 40); if (!n) return; addProjName(p, n); await saveProject(p); openHome(p.id); };
   inner.appendChild(more);
@@ -3149,38 +3149,44 @@ function dragSort(box, sel, onDrop, onHold = null) {
 dragSort.justDropped = () => false; // (v7.1: the click after a lift is stopped in dragSort itself)
 // v7.0: change a scheme's colours from the project screen, stepping through them with ‹ ›. The models on the scheme
 // (and the project's colours) take the changes when the sheet is closed, if that's ticked.
+// v7.2: sc null: the project's own colours (a name tapped under Part names and colours), going on all its models.
 function schemeColourSheet(sc, p, name) {
-  const names = Object.keys(sc.roles).sort((a, b) => byOrder(p, a, b)); let k = Math.max(0, names.indexOf(name));
+  const map = sc ? sc.roles : p.paint;
+  const names = Object.keys(map).sort((a, b) => byOrder(p, a, b)); let k = Math.max(0, names.indexOf(name));
   const changed = new Set(); let onModels = null, saveT2 = null;
-  const save = () => { clearTimeout(saveT2); saveT2 = setTimeout(async () => { sc.updated = Date.now(); await DB.put('schemes', sc); }, 400); };
-  openSheet(`${sc.name}: colours`, async (body) => {
+  const store = async () => { if (sc) { sc.updated = Date.now(); await DB.put('schemes', sc); } else await saveProject(p); };
+  const save = () => { clearTimeout(saveT2); saveT2 = setTimeout(store, 400); };
+  openSheet(sc ? `${sc.name}: colours` : `${p.name}: colours`, async (body) => {
     const nav = h(`<div class="row scnav"><button class="scn-prev" title="Previous colour">‹</button><span class="sw scn-sw"></span><b class="grow scn-name"></b><span class="small dim scn-pos"></span><button class="scn-next" title="Next colour">›</button></div>`);
     body.appendChild(nav); const holder = h('<div></div>'); body.appendChild(holder);
     let before = null;
-    const show = () => { const n = names[k]; holder.innerHTML = ''; before = clone(sc.roles[n] || null);
+    const show = () => { const n = names[k]; holder.innerHTML = ''; before = clone(map[n] || null);
       const mates = (groupOf(p, n) || []).filter(x => x !== lc(n)).map(x => names.find(y => lc(y) === x) || x);
       if (mates.length) holder.appendChild(h(`<div class="small pe-grp">🔗 Grouped with ${mates.map(x => `<b>${esc(x)}</b>`).join(', ')}: changes go to them too</div>`));
       nav.querySelector('.scn-name').textContent = n; nav.querySelector('.scn-pos').textContent = `${k + 1} of ${names.length}`;
-      nav.querySelector('.scn-sw').style.background = sc.roles[n].hex;
-      const pane = colourPane({ get: () => sc.roles[n], defs: () => specFromPaint({}),
-        changed: () => { changed.add(n); nav.querySelector('.scn-sw').style.background = sc.roles[n].hex;
-          for (const x of groupSync(p, sc.roles, Object.keys(sc.roles), n, before)) changed.add(x); // (v7.1: and the rest of its group)
-          before = clone(sc.roles[n]); save(); },
-        base: (pp) => { const old = sc.roles[n]; sc.roles[n] = old ? { ...old, name: pp.name, hex: pp.hex, metal: !!pp.metal } : specFromPaint(pp); } });
-      holder.appendChild(pane); pane.view(); };
+      nav.querySelector('.scn-sw').style.background = map[n].hex;
+      const pane = colourPane({ get: () => map[n], defs: () => specFromPaint({}),
+        changed: () => { changed.add(n); nav.querySelector('.scn-sw').style.background = map[n].hex;
+          for (const x of groupSync(p, map, Object.keys(map), n, before)) changed.add(x); // (v7.1: and the rest of its group)
+          before = clone(map[n]); save(); },
+        base: (pp) => { const old = map[n]; map[n] = old ? { ...old, name: pp.name, hex: pp.hex, metal: !!pp.metal } : specFromPaint(pp); } });
+      holder.appendChild(pane); pane.view();
+      if (!sc) { const rn = h('<p><button class="scn-rename">✎ Rename or take out of the project…</button></p>'); holder.appendChild(rn);
+        rn.querySelector('button').onclick = () => renameSheet(p, n, 'project'); } };
     nav.querySelector('.scn-prev').onclick = () => { k = (k + names.length - 1) % names.length; show(); };
     nav.querySelector('.scn-next').onclick = () => { k = (k + 1) % names.length; show(); };
     show();
-    const ms = (await DB.all('minis')).filter(m => m.projectId === p.id && m.schemeId === sc.id);
-    const foot = h(`<div class="row" style="margin-top:10px"><label class="chk grow"><input type="checkbox" class="scn-models"${ms.length ? ' checked' : ' disabled'}> ${ms.length ? `Also change it on the ${ms.length} model${ms.length === 1 ? '' : 's'} using this scheme` : 'No model uses this scheme yet (Apply to all models puts it on them)'}</label><button class="primary scn-done">Done</button></div>`);
+    const ms = (await DB.all('minis')).filter(m => m.projectId === p.id && (!sc || m.schemeId === sc.id));
+    const what = sc ? `Also change it on the ${ms.length} model${ms.length === 1 ? '' : 's'} using this scheme` : `Also change it on the project’s ${ms.length === 1 ? 'model' : ms.length + ' models'} now`;
+    const foot = h(`<div class="row" style="margin-top:10px"><label class="chk grow"><input type="checkbox" class="scn-models"${ms.length ? ' checked' : ' disabled'}> ${ms.length ? what : sc ? 'No model uses this scheme yet (Apply to all models puts it on them)' : 'No models in the project yet'}</label><button class="primary scn-done">Done</button></div>`);
     body.appendChild(foot); onModels = foot.querySelector('.scn-models');
     foot.querySelector('.scn-done').onclick = () => closeSheet();
-    S.sheetOnClose = async () => { clearTimeout(saveT2); sc.updated = Date.now(); await DB.put('schemes', sc);
+    S.sheetOnClose = async () => { clearTimeout(saveT2); await store();
       if (changed.size && onModels && onModels.checked && ms.length) {
-        for (const n of changed) { const pk = projKey(p, n); if (pk && pk !== n) delete p.paint[pk]; p.paint[pk || n] = clone(sc.roles[n]); }
-        await saveProject(p);
+        if (sc) { for (const n of changed) { const pk = projKey(p, n); if (pk && pk !== n) delete p.paint[pk]; p.paint[pk || n] = clone(map[n]); }
+          await saveProject(p); }
         for (const m0 of ms) { const m = S.mini && S.mini.id === m0.id ? S.mini : m0;
-          for (const n of changed) { const r = m.roles.find(x => lc(x) === lc(n)); if (r) m.paint[r] = withPlace(sc.roles[n], m.paint[r]); }
+          for (const n of changed) { const r = m.roles.find(x => lc(x) === lc(n)); if (r) m.paint[r] = withPlace(map[n], m.paint[r]); }
           m.updated = Date.now(); await DB.put('minis', m); if (m === S.mini) { partsChanged(); markLeaveSnap(); } }
         status(`Changed on ${ms.length} model${ms.length === 1 ? '' : 's'}`, 2000);
       }

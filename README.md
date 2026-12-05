@@ -134,6 +134,8 @@ between its models, ⇄ Transfer, and older models going into "My models".
 `node tools/edgeflames-test.js` (quick, no AI): Edge flames along a part's edge (makes its own test picture).
 `node tools/project-colours-test.js [photo]` (quick, no AI): project screen: change a scheme's colours there, hold and drag
 to order the colours (the palette follows), red outline on colours no model uses; 🧩 Parts → ❔ Unnamed.
+`node tools/project-names-test.js [photo]` (quick, no AI, phone touch): tapping a name on the project screen opens its colour to
+change, Done puts it on the project's models, ✎ Rename is in that sheet.
 `node tools/groups-test.js [photo]` (quick, no AI): select names on the project screen (hold, shift-click), 🔗 Group them, a change
 to one colour goes to the group (paint editor and a scheme's colour sheet), Break up group keeps the colours.
 `node tools/brush-transfers-test.js` (quick, no AI): a Parts Brush stroke from inside the chosen part takes over the part it

@@ -623,6 +623,11 @@
   headers say "🔗 Grouped with …". Renames / taking a name out update the groups; ⇄ Transfer copies them. Also: the click
   after a hold is now eaten in dragSort itself (a quick tap on another chip straight after counts).
   Tests: tools/brush-transfers-test.js (11), tools/groups-test.js (21).
+- v7.2 (2026-12-05): **Tap a name on the project screen = change its colour.** The owner expected a tap on a name under
+  Part names and colours to show its colour (it opened Rename; the editable scheme swatches are further down).
+  `schemeColourSheet(null, p, name)` now edits the project's own colours (`p.paint`, saved with saveProject), ‹ › through
+  them, "Also change it on the project's N models now" (ticked) applies on close; ✎ Rename or take out of the
+  project… is in the sheet; a name without a colour still opens Rename. Test: tools/project-names-test.js (8, phone touch).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

@@ -49,6 +49,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await page.evaluate((id) => MP.openHome(id), d.p.id); await page.waitForSelector('.proj-names .chip');
   ok(/rename/i.test(await page.textContent('#home')), 'the project screen says a name can be tapped to rename it');
   await page.click('.proj-names .chip:has-text("Skin")'); await page.waitForSelector('#sheet:not(.hidden)');
+  if (await page.$('#sheet .scn-rename')) { await page.click('#sheet .scn-rename'); await page.waitForSelector('#sheet:not(.hidden) input.grow'); } // (v7.2: a name with a colour opens the colour; ✎ Rename is there)
   await page.fill('#sheet-body input.grow', 'armour'); await page.waitForSelector('#sheet .rn-join .chip');
   await page.screenshot({ path: path.join(__dirname, 'out', 'rename-join.png') });
   ok(/already a name/.test(await page.textContent('#sheet .rn-join')), 'a name that’s already used: it says the two become one, and asks whose colour stays');

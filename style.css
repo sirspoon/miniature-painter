@@ -214,3 +214,4 @@ select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(
 .dots.all i{width:16px;height:16px;border-radius:4px}
 .sc-btns{gap:6px;margin-top:6px;flex-wrap:wrap}
 .sc-item{align-items:flex-start}
+.leave-opts{display:flex;flex-direction:column;gap:10px;margin:6px 0}.leave-opts .chk{font-size:15px;color:inherit;gap:8px}.leave-opts .chk input{width:20px;height:20px}.leave-opts .lv-name{margin-left:28px;width:calc(100% - 28px)}

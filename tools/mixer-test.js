@@ -6,6 +6,7 @@ const photo = process.argv[2] || 'tools/out/elf.jpg';
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 (async () => {
   const b = await chromium.launch(); const page = await b.newPage({ viewport: { width: 400, height: 840 }, hasTouch: true });
+  await page.addInitScript(() => { window.MP_NOLEAVE = true; }); // (v6.9: no leave-the-model question here; tools/leave-test.js tests it)
   page.on('pageerror', e => { console.log('ERR', e.message); fails++; });
   await page.goto('http://localhost:8765/'); await page.evaluate(() => indexedDB.deleteDatabase('mini-painter')); await page.reload();
   await page.evaluate(() => { const e = document.getElementById('home'); if (e && !e.classList.contains('hidden')) MP.closeHome(); });

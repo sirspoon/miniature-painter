@@ -579,6 +579,18 @@
   feathers (Shading 150% with a black shade colour: now three quarters black). Transfers get their area's cdf / lo.
   Tests: finish-test (9; new: the share near a chosen shade colour 0 / 9 / 19 / 30% at 0 / 50 / 100 / 150%);
   edgeflames-test now paints the pad with Shading 0 (its gradient's lower half was shade-dark, hiding the flames).
+- v6.9 (2026-12-05): **Leaving a model after changing colours asks about the scheme.** Owner: changes could be lost if
+  you forget to save / apply the scheme. (The model's own colours were never lost: saved as you go, and the project's
+  colours follow it, so other models take them when opened; what wasn't kept was the saved scheme.) `leaveCheck()`
+  runs before ☰ (to the project screen), the project screen's Open (another model) and adding a photo. It asks only if
+  a colour the model uses differs from `S.leaveSnap` (each name's paint when the model was opened or last asked: the
+  project's, then the model's; pattern placement ignored). Colours given automatically (naming a part: the project's,
+  the photo's or a default colour, in ensureRole / openPartAt) are re-baselined (`leaveBase`), so setting up a new model
+  doesn't ask. Sheet "Keep your colour changes?": tick boxes Update the scheme “X” (if the model has a scheme and differs
+  from it) or Save them as a new scheme (+ name, default the project's name), and Put them on the other N models in the
+  project now (unticked; the model's used colours by name, pattern placement kept, models put on the saved scheme);
+  Save / Don't save / Stay here (✕ = stay). Nothing to offer (on its scheme already and no other models) = no question.
+  Older tests set `window.MP_NOLEAVE` (addInitScript) to skip it. Test: tools/leave-test.js (15).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

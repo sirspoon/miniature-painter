@@ -19,6 +19,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
   const browser = await chromium.launch({ proxy });
   const ctx = await browser.newContext({ ...devices['Pixel 7'] });
   const page = await ctx.newPage();
+  await page.addInitScript(() => { window.MP_NOLEAVE = true; }); // (v6.9: no leave-the-model question here; tools/leave-test.js tests it)
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });

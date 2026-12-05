@@ -6,7 +6,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '6.8';
+export const VERSION = '6.9';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1385,16 +1385,17 @@ function ensureRole(n) {
     // (an existing colour is never replaced by the project's here: that undid changes not saved yet, v4.7; opening
     // the model brings the project's colours in. Only a default colour nothing's painted with yet takes it, once.)
     if (fresh) { const pp = pk ? clone(S.project.paint[pk]) : photoPaint(r);
-      if (pp) { m.paint[r] = !pk && m.paint[r]?.pattern ? { ...pp, pattern: m.paint[r].pattern } : pp; (m.photoPaint ||= {})[r] = 1; } } // (keeping a pattern or blend added meanwhile)
+      if (pp) { m.paint[r] = !pk && m.paint[r]?.pattern ? { ...pp, pattern: m.paint[r].pattern } : pp; (m.photoPaint ||= {})[r] = 1; leaveBase(r); } } // (keeping a pattern or blend added meanwhile)
     return i;
   }
   if (m.roles.length >= 250) return -1;
   if (pk) n = pk;
   m.roles.push(n); i = m.roles.length - 1;
-  if (pk) { m.paint[n] = clone(S.project.paint[pk]); return i; }
+  if (pk) { m.paint[n] = clone(S.project.paint[pk]); leaveBase(n); return i; }
   const pp = photoPaint(n);
   if (pp) { m.paint[n] = pp; (m.photoPaint ||= {})[n] = 1; }
   else if (!m.paint[n]) m.paint[n] = specFromPaint(paintByName(DEFAULT_PAINT[n]) || S.paints[(i * 7 + 3) % S.paints.length]);
+  leaveBase(n); // (a colour given automatically isn't a change to ask about when leaving, v6.9)
   return i;
 }
 // The photo's colour of the parts named n (or, with none, of what's painted with colour n): the median colour of
@@ -1698,7 +1699,7 @@ function openPartAt(ix, iy) {
     let i = nm ? ensureRole(nm) : -1;
     if (i < 0) { const n = uniqueRole('Colour ' + (m.roles.length + 1)); m.roles.push(n); i = m.roles.length - 1; S.keepRole = n; }
     k = i + 1; relabelPart(id, k);
-    const n = m.roles[i]; if (!m.paint[n] || !nm) m.paint[n] = photoPaint(n) || m.paint[n] || specFromPaint(S.paints[(i * 7 + 3) % S.paints.length]);
+    const n = m.roles[i]; if (!m.paint[n] || !nm) { m.paint[n] = photoPaint(n) || m.paint[n] || specFromPaint(S.paints[(i * 7 + 3) % S.paints.length]); leaveBase(n); }
     S.active = i; S.edRole = null; partsChanged(); updateHint();
     status(`${what} wasn't painted: it's now “${n}”. Choose its paint below.`, 3000);
   } else { S.active = k - 1; S.edRole = null; renderPalette(); updateHint();
@@ -1878,7 +1879,7 @@ function openSheet(title, build) {
   $('sheet').classList.remove('hidden'); S.sheetAt = performance.now();
   S.sheetFromTap = performance.now() - (S.tapAt || 0) < 100; // (opened by a tap on the picture: see below)
 }
-function closeSheet() { $('sheet').classList.add('hidden'); }
+function closeSheet() { $('sheet').classList.add('hidden'); if (S.leaveResolve) S.leaveResolve(false); } // (closing the leave question = stay)
 $('sheet-close').onclick = closeSheet;
 // A tap on the picture that opens a sheet (🏷 Name) is followed by the browser's click at the same spot, which then lands
 // on the sheet: on its backdrop (closing it) or, v5.2, on a name that opened under the finger (naming the part with a
@@ -2579,6 +2580,71 @@ function updateScheme(sc, m) {
   for (const [r, sp] of Object.entries(usedPaint(m))) { const k = Object.keys(sc.roles).find(x => lc(x) === lc(r)); if (k && k !== r) delete sc.roles[k]; sc.roles[r] = sp; }
   sc.updated = Date.now();
 }
+// v6.9: leaving a model after changing its colours asks whether to save them in the scheme and/or put them on the
+// project's other models (the owner: they could be lost if you forget to). The model itself keeps its colours either
+// way (it's saved as you go, and the project's colours follow it). S.leaveSnap: each colour name's paint when the model
+// was opened or last asked (the project's, then the model's own), so a part named after a project colour isn't a change.
+const specKey = (v) => { const c = clone(v); if (c.pattern) for (const key of PLACE_KEYS) delete c.pattern[key]; return JSON.stringify(c); };
+function markLeaveSnap() { const m = S.mini; if (!m) { S.leaveSnap = null; return; }
+  const P = projById(m.projectId), b = {};
+  for (const [k, v] of Object.entries(P ? P.paint : {})) b[lc(k)] = specKey(v);
+  for (const [k, v] of Object.entries(m.paint)) if (v) b[lc(k)] = specKey(v);
+  S.leaveSnap = b; }
+function leaveBase(r) { if (S.leaveSnap && S.mini && S.mini.paint[r]) S.leaveSnap[lc(r)] = specKey(S.mini.paint[r]); }
+const leaveChanged = (used) => Object.entries(used).some(([r, sp]) => S.leaveSnap[lc(r)] !== specKey(sp));
+// true = go on (leave the model), false = stay
+async function leaveCheck() {
+  const m = S.mini; if (!m || !S.orig || !S.leaveSnap || window.MP_NOLEAVE) return true; // (MP_NOLEAVE: older tests)
+  const used = usedPaint(m); if (!leaveChanged(used)) return true;
+  const P = projById(m.projectId), mine = schemesOf(P), sc = m.schemeId ? mine.find(x => x.id === m.schemeId) : null;
+  const scDiff = sc && Object.entries(used).some(([r, sp]) => { const k = Object.keys(sc.roles).find(x => lc(x) === lc(r));
+    return !k || specKey(sp) !== specKey(sc.roles[k]); });
+  const others = P ? (await DB.all('minis')).filter(x => x.projectId === P.id && x.id !== m.id) : [];
+  if (sc && !scDiff && !others.length) { markLeaveSnap(); return true; }
+  await saveNow();
+  return new Promise(res => {
+    let done = false; const fin = (v) => { if (done) return; done = true; S.leaveResolve = null; closeSheet(); res(v); };
+    openSheet('Keep your colour changes?', (body) => {
+      body.appendChild(h(`<p class="small">You changed colours on “${esc(m.name)}”. The model keeps them either way; this is about its scheme${others.length ? ' and the project’s other models' : ''}.</p>`));
+      const box = h('<div class="leave-opts"></div>'); body.appendChild(box);
+      let nameIn = null, upd = null, mk = null, app = null;
+      if (sc && scDiff) { upd = h(`<label class="chk"><input type="checkbox" class="lv-update" checked> Update the scheme “${esc(sc.name)}”</label>`); box.appendChild(upd); }
+      else if (!sc) {
+        mk = h(`<label class="chk"><input type="checkbox" class="lv-new" checked> Save them as a new scheme</label>`); box.appendChild(mk);
+        let nm = P ? P.name : m.name; if (mine.some(x => lc(x.name) === lc(nm))) { let k = 2; while (mine.some(x => lc(x.name) === lc(nm + ' ' + k))) k++; nm += ' ' + k; }
+        nameIn = h(`<input type="text" class="lv-name" maxlength="60">`); nameIn.value = nm; box.appendChild(nameIn);
+        mk.querySelector('input').onchange = (e) => { nameIn.disabled = !e.target.checked; };
+      }
+      if (others.length) { app = h(`<label class="chk"><input type="checkbox" class="lv-apply"> Put them on the other ${others.length} model${others.length === 1 ? '' : 's'} in “${esc(P.name)}” now</label>`); box.appendChild(app); }
+      const row = h(`<div class="row" style="margin-top:12px"><button class="primary lv-save">Save</button><button class="lv-skip">Don’t save</button><button class="lv-stay">Stay here</button></div>`);
+      body.appendChild(row);
+      row.querySelector('.lv-stay').onclick = () => fin(false);
+      row.querySelector('.lv-skip').onclick = () => { markLeaveSnap(); fin(true); };
+      row.querySelector('.lv-save').onclick = async () => {
+        let target = sc, msg = [];
+        if (upd && upd.querySelector('input').checked) { updateScheme(sc, m); await DB.put('schemes', sc); msg.push(`updated “${sc.name}”`); }
+        if (mk && mk.querySelector('input').checked) { const name = (nameIn.value || '').trim().slice(0, 60) || 'My scheme';
+          target = { id: DB.uid(), name, roles: used, updated: Date.now(), projectId: P?.id }; await DB.put('schemes', target); S.schemes.push(target);
+          m.schemeId = target.id; m.schemeName = name; msg.push(`saved “${name}”`); }
+        if (app && app.querySelector('input').checked) {
+          // the colours this model uses go onto the others (same names, case aside; a pattern's placement stays theirs)
+          const keep = target && (target !== sc || (upd && upd.querySelector('input').checked)) ? target : null;
+          for (const mm of others) { migrate(mm);
+            for (const [r, sp] of Object.entries(used)) { let k = mm.roles.find(x => lc(x) === lc(r));
+              if (!k) { if (mm.roles.length >= 250) continue; mm.roles.push(k = r); }
+              mm.paint[k] = withPlace(sp, mm.paint[k]); }
+            if (keep) { mm.schemeId = keep.id; mm.schemeName = keep.name; }
+            mm.updated = Date.now(); await DB.put('minis', mm); }
+          msg.push(`put on ${others.length} other model${others.length === 1 ? '' : 's'}`);
+        }
+        await saveNow(); markLeaveSnap(); renderPalette();
+        if (msg.length) status('Colours ' + msg.join(', '), 2500);
+        fin(true);
+      };
+    });
+    S.leaveResolve = fin;
+  });
+}
 function openSchemes() {
   const P = S.mini ? projById(S.mini.projectId) : projectFor(), mine = schemesOf(P);
   openSheet(P ? `Colour schemes in “${P.name}”` : 'Colour schemes', async (body) => {
@@ -2892,7 +2958,7 @@ async function openHome(view = 'projects') {
     const it = h(`<div class="item${S.mini && S.mini.id === mm.id ? ' cur' : ''}"><img src="${mm.thumb}" alt=""><div class="grow"><b>${esc(mm.name)}</b>${schemeDots(mm.paint)}</div></div>`);
     const btns = h('<div class="row"></div>');
     const add = (label, fn, cls) => { const b = h(`<button${cls ? ` class="${cls}"` : ''}>${label}</button>`); b.onclick = fn; btns.appendChild(b); };
-    add('Open', async () => { await saveNow(); await openMini(mm.id); }, 'primary');
+    add('Open', async () => { if (S.mini && S.mini.id !== mm.id && !await leaveCheck()) return; await saveNow(); await openMini(mm.id); }, 'primary');
     add('⋯', () => modelMenu(mm, p));
     it.appendChild(btns); list.appendChild(it);
   });
@@ -3010,7 +3076,7 @@ function modelMenu(mm, p) {
   });
 }
 function openLibrary() { openHome(S.project ? S.project.id : 'projects'); }
-$('btn-library').onclick = openLibrary;
+$('btn-library').onclick = async () => { if (await leaveCheck()) openLibrary(); };
 
 // ---------- menu ----------
 $('btn-menu').onclick = () => openSheet('More', (body) => {
@@ -3121,6 +3187,7 @@ $('btn-import-empty').onclick = () => $('file-photo').click();
 $('file-photo').onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   closeSheet();
+  if (!await leaveCheck()) return;
   try { await importPhoto(f, f.name.replace(/\.[^.]+$/, '')); } catch (err) { alert('Could not open that image: ' + err.message); }
 };
 export async function importPhoto(blob, name) {
@@ -3175,7 +3242,7 @@ async function openMini(id) {
   setImage(bmp);
   showEmpty(false);
   setTool('fill'); setMode(m.parts && m.parts.some(v => v) ? 'paint' : 'parts'); // a new photo opens in 🧩 Parts (v2.5), one with parts found in 🎨 Paint (v6.3)
-  partsChanged(); fitView();
+  partsChanged(); fitView(); markLeaveSnap();
   embedCurrent(); updateNameBtn();
   if (m.shape === 'ai' && !m.depth) wantDepth(); // (e.g. restored from a back-up, which leaves the depth map out)
 }
@@ -3273,6 +3340,6 @@ async function start() {
   }
 }
 start();
-window.MP = { S, updateScheme, placeTransfer, renderTransfers, newProject, schemesOf, loadLibraries, schemeMenu, sideBySideSheet, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
+window.MP = { S, leaveCheck, updateScheme, placeTransfer, renderTransfers, newProject, schemesOf, loadLibraries, schemeMenu, sideBySideSheet, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
   nameFromProject, applyNames, closeHome, closeSheet, setPartName,
   blendHandles: () => { const bc = blendCtx(); if (!bc) return null; const q = blendPts(bc.P, bc.box), v = S.view, r = cv.getBoundingClientRect(), o = {}; for (const k of ["from", "to", "centre"]) if (q[k]) o[k] = [r.left + v.x + q[k][0] * v.s, r.top + v.y + q[k][1] * v.s]; return o; } };

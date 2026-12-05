@@ -542,6 +542,12 @@
   log slider 0.3–12%) instead of v6.4's `width` (× height; converted when the transfer is opened: gap = width × size),
   so Height only changes how far in. New **Thickness** (`t.thick`, 0.3–2: the tongues' half-width × it, capped at
   touching). Speed: 2000 px, all round a big part, skip 1%: 0.45 s for the field. Test: tools/edgeflames-test.js (12).
+- v6.6 (2026-12-05): **Shading is only the shadows.** Owner: the Shading slider also exaggerated the highlights. paintPx
+  used `pt.shade` for both sides of the reference lightness. Now the lit side scales with Edge highlight:
+  (highlight / 0.35)^0.7 (× 1.45 for metal, as Shading had), so at the default 35% it's exactly as before (checked
+  against v6.5: same averages); Shading 30–150% leaves the lit side alone; Edge highlight 0% = no brightening (lit side
+  ≈ the flat paint), 100% near white on the brightest parts. Edge detail (d) still also follows Edge highlight.
+  Test: tools/finish-test.js (4 checks).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

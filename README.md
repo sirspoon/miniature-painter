@@ -128,6 +128,7 @@ between its models, ⇄ Transfer, and older models going into "My models".
 `node tools/colsplit-test.js` (quick, no AI): Find parts' split by paint colour on made-up painted / unpainted pictures; `node tools/colsplit-eval.js` on the owner's saved parts (tools/out).
 `node tools/scheme-test.js [photo]` (quick, no AI): applying / updating schemes keeps colours a model has and the scheme lacks, and each project keeps its own schemes.
 `node tools/edgeflames-test.js` (quick, no AI): Edge flames along a part's edge (makes its own test picture).
+`node tools/finish-test.js [photo]` (quick, no AI): Shading changes only the shadows, Edge highlight the lit side.
 `node tools/mixer-test.js [photo]` (quick, no AI): the any-colour button opens the Mix sliders at the current colour.
 `node tools/sidebyside-test.js` (quick, no AI): 🖼 Side by side on the project screen (photos on top, painted beneath).
 `node tools/rename-test.js [photo]` (quick, no AI): renaming a name on all the project's models, this model only, joining two names.

@@ -417,7 +417,10 @@ function paintPx(out, p, pt, ref, l0, d) {
       if (t * 1.3 > 1) L *= Math.max(0, 1 - (t * 1.3 - 1) * 0.6);
     } else L = Lt * Math.max(0, 1 - t);
   } else {
-    const t = ((l0 - ref) / (100.5 - ref)) * s * (pt.metal ? 1.1 : 0.75);
+    // v6.6: the lit side follows Edge highlight (the owner: Shading brightened the highlights too); at the usual 35% it's as
+    // bright as Shading 100% made it before, and Shading is only the shadows now
+    const hl = Math.pow(Math.max(0, pt.highlight ?? 0.35) / 0.35, 0.7) * (pt.metal ? 1.45 : 1);
+    const t = ((l0 - ref) / (100.5 - ref)) * hl * (pt.metal ? 1.1 : 0.75);
     if (HL) { const k = Math.min(1, t * 1.3); L = Lt + (HL[0] - Lt) * k; A += (HL[1] - A) * k; B += (HL[2] - B) * k; }
     else L = Lt + (100 - Lt) * t;
   }

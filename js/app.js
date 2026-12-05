@@ -6,7 +6,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '7.5';
+export const VERSION = '7.6';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -63,7 +63,7 @@ function beforeAfter() {
 // v5.7: a model's photo and painted picture (canvases), for the project's side-by-side image. The open model as it is;
 // another is painted off-screen: its data is swapped into S just for the paint, which is synchronous, so nothing else
 // ever sees the swap. It's painted in the project's colours, as it would be when opened.
-const SWAP = ['mini', 'orig', 'prep', 'refs', 'refsDirty', 'band', 'bandKey', 'warp', 'blendBX', 'blendRefKey', 'out', 'outCv', 'cleanPrep', 'cleanFor', 'cleanKey', 'partsVer', 'stroke'];
+const SWAP = ['mini', 'orig', 'prep', 'refs', 'refsDirty', 'band', 'bandKey', 'warp', 'blendBX', 'blendRefKey', 'out', 'outCv', 'cleanPrep', 'cleanFor', 'cleanKey', 'partsVer', 'stroke', 'outFor'];
 const newCv = (w, hh) => { const c = document.createElement('canvas'); c.width = w; c.height = hh; return c; };
 // v7.4: sc: painted in that saved scheme instead (on a copy: the model itself isn't changed)
 async function paintedOf(m, p, sc = null) {
@@ -905,7 +905,7 @@ function endStroke() {
 // ---------- undo ----------
 function pushUndo() {
   const m = S.mini, labels = m.labels.slice();
-  S.undo.push({ labels, roles: clone(m.roles), paint: clone(m.paint), parts: m.parts ? m.parts.slice() : null, names: clone(m.partNames || {}), clean: { ...(m.clean || {}) }, tr: clone(m.transfers || []) });
+  S.undo.push({ labels, roles: clone(m.roles), paint: clone(m.paint), parts: m.parts ? m.parts.slice() : null, names: clone(m.partNames || {}), clean: { ...(m.clean || {}) }, tr: clone(m.transfers || []), scheme: [m.schemeId || null, m.schemeName || null] });
   if (S.undo.length > 15) S.undo.shift();
   updateUndo();
   return labels;
@@ -922,6 +922,7 @@ function doUndo() {
   if ('parts' in u) { S.mini.parts = u.parts; S.joinSel = 0; }
   if (u.names) S.mini.partNames = u.names;
   if (u.clean) S.mini.clean = u.clean;
+  if (u.scheme) { S.mini.schemeId = u.scheme[0]; S.mini.schemeName = u.scheme[1]; } // (v7.6: ↶ after putting a scheme on puts the model back on its old one too)
   if (u.tr) { S.mini.transfers = u.tr; S.trSel = Math.min(S.trSel ?? -1, u.tr.length - 1); renderTransfers(); }
   S.edRole = null; S.grpSnap = null; // the paint editor shows the restored paint
   S.active = Math.min(S.active, S.mini.roles.length - 1);
@@ -1019,7 +1020,7 @@ function paintNow(noDraw = false) {
       paint: { lab: hexToLab(t.hex), shade: t.shade ?? TR_DEFS.shade, wash: t.wash ?? TR_DEFS.wash, highlight: t.highlight ?? TR_DEFS.highlight, metal: !!t.metal,
         shadeLab: lab(t.shadeHex), washLab: lab(t.washHex), hiLab: lab(t.hiHex) } }; }) : [];
   render(S.out, S.orig, paintPrep(), m.labels, areaRole, paints, S.refs, S.stroke || window.MP_NOBAND ? null : S.band, S.warp, trs); // (MP_NOBAND: for comparing in tests)
-  S.outCv.getContext('2d').putImageData(S.out, 0, 0);
+  S.outCv.getContext('2d').putImageData(S.out, 0, 0); S.outFor = m.id; // (v7.6: which model S.outCv shows, for its thumbnail)
   if (!noDraw) draw();
 }
 
@@ -2604,6 +2605,31 @@ function applyNames(names, join, tiny) {
 const schemeDots = (roles, all = false) => all // (all: every colour, wrapping, each named on hover / long press; v6.1)
   ? `<span class="dots all">${Object.entries(roles).map(([n, p]) => `<i style="background:${p.hex}" title="${esc(n)}"></i>`).join('')}</span>`
   : `<span class="dots">${Object.values(roles).slice(0, 10).map(p => `<i style="background:${p.hex}"></i>`).join('')}</span>`;
+// v7.6: a model as it looks when opened (the project's colours on it; the open model as it is), for the project screen's
+// colour dots and painted picture. lookDots: the colours it really uses, in the project's order.
+function modelLook(mm, p) { if (S.mini && S.mini.id === mm.id) return S.mini;
+  const t = { ...mm, roles: [...mm.roles], paint: clone(mm.paint) }; applyProjectTo(t, p); return t; }
+function lookDots(t, p) { const up = usedPaint(t), o = {}; Object.keys(up).sort((a, b) => byOrder(p, a, b)).forEach(k => { o[k] = up[k]; }); return schemeDots(o); }
+// what its picture depends on: the colours it uses, the transfers shown, its scheme (a short hash, kept with the picture)
+function lookKey(t) { const str = JSON.stringify([usedPaint(t), (t.transfers || []).filter(tr => trShown(t, tr)), t.schemeId || null, t.labels ? t.labels.length : 0]);
+  let x = 2166136261; for (let i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 16777619); } return (x >>> 0).toString(36) + str.length; }
+const mThumb = (mm) => mm.pthumb || mm.thumb; // (painted, else the photo)
+// the painted pictures that are out of date (the project's colours or a scheme changed since), painted again one by one
+// in the background; each <img data-mid> showing one is updated
+async function freshenThumbs(ms, p, box, tok) {
+  for (const mm of ms) { if (tok !== S.homeTok) return;
+    const live = S.mini && S.mini.id === mm.id, t = modelLook(mm, p), key = lookKey(t);
+    if ((live ? S.mini.pthumbKey : mm.pthumbKey) === key) continue;
+    let url;
+    if (live) { if (S.outFor !== S.mini.id) continue; url = S.mini.pthumb = thumbOf(S.outCv); S.mini.pthumbKey = key; }
+    else { await new Promise(r => setTimeout(r, 30)); if (tok !== S.homeTok) return;
+      const [, b] = await paintedOf(mm, p); url = thumbOf(b);
+      if (S.mini && S.mini.id === mm.id) { S.mini.pthumb = url; S.mini.pthumbKey = key; }
+      else { const f = await DB.get('minis', mm.id); if (f) { f.pthumb = url; f.pthumbKey = key; await DB.put('minis', f); } } }
+    mm.pthumb = url; mm.pthumbKey = key;
+    box.querySelectorAll(`img[data-mid="${mm.id}"]`).forEach(im => { im.src = url; });
+  }
+}
 // a scheme on every model of a project, and as the project's colours (v4.6; v6.1 also from the project screen)
 async function applySchemeToProject(sc, P) {
   for (const [k, sp] of Object.entries(sc.roles)) { const pk = projKey(P, k); if (pk && pk !== k) delete P.paint[pk]; P.paint[k] = clone(sp); }
@@ -3081,7 +3107,7 @@ async function openHome(view = 'projects') {
       const list = h('<div class="list"></div>');
       S.projects.filter(q => q.category === c).sort((a, b) => b.updated - a.updated).forEach(q => {
         const ms = minis.filter(m => m.projectId === q.id);
-        const it = h(`<button class="item proj${S.project && S.project.id === q.id ? ' cur' : ''}" data-id="${q.id}">${ms[0] ? `<img src="${ms[0].thumb}" alt="">` : '<span class="noimg">🗂</span>'}<div class="grow"><b>${esc(q.name)}</b>${schemeDots(q.paint)}
+        const it = h(`<button class="item proj${S.project && S.project.id === q.id ? ' cur' : ''}" data-id="${q.id}">${ms[0] ? `<img src="${mThumb(S.mini && S.mini.id === ms[0].id ? S.mini : ms[0])}" alt="">` : '<span class="noimg">🗂</span>'}<div class="grow"><b>${esc(q.name)}</b>${schemeDots(q.paint)}
           <div class="small">${ms.length} model${ms.length === 1 ? '' : 's'}${q.names.length ? ' · ' + q.names.length + ' part name' + (q.names.length === 1 ? '' : 's') : ''}</div></div><span class="small">›</span></button>`);
         it.onclick = () => openHome(q.id); list.appendChild(it);
       });
@@ -3103,14 +3129,15 @@ async function openHome(view = 'projects') {
   const list = h('<div class="list"></div>');
   if (!ms.length) list.appendChild(h('<div class="small">No models yet: add a photo of one.</div>'));
   ms.forEach(mm => {
-    const it = h(`<div class="item${S.mini && S.mini.id === mm.id ? ' cur' : ''}"><img src="${mm.thumb}" alt=""><div class="grow"><b>${esc(mm.name)}</b>${schemeDots(mm.paint)}</div></div>`);
+    const look = modelLook(mm, p), live = S.mini && S.mini.id === mm.id, fresh = (live ? S.mini : mm).pthumbKey === lookKey(look);
+    const it = h(`<div class="item${live ? ' cur' : ''}"><img data-mid="${mm.id}" src="${fresh ? mThumb(live ? S.mini : mm) : mm.thumb}" alt=""><div class="grow"><b>${esc(mm.name)}</b>${lookDots(look, p)}</div></div>`);
     const btns = h('<div class="row"></div>');
     const add = (label, fn, cls) => { const b = h(`<button${cls ? ` class="${cls}"` : ''}>${label}</button>`); b.onclick = fn; btns.appendChild(b); };
     add('Open', async () => { if (S.mini && S.mini.id !== mm.id && !await leaveCheck()) return; await saveNow(); await openMini(mm.id); }, 'primary');
     add('⋯', () => modelMenu(mm, p));
     it.appendChild(btns); list.appendChild(it);
   });
-  inner.appendChild(list);
+  inner.appendChild(list); freshenThumbs(ms, p, list, tok); // (v7.6: painted pictures, as the models look now)
   inner.appendChild(h(`<div class="sec">Part names and colours</div>`));
   const chips = h('<div class="chips proj-names"></div>');
   const all = [...p.names]; Object.keys(p.paint).forEach(k => { if (!all.some(x => lc(x) === lc(k))) all.push(k); }); all.sort((a, b) => byOrder(p, a, b));
@@ -3537,6 +3564,7 @@ async function saveNow() {
   clearTimeout(saveT);
   if (!S.mini) return;
   S.mini.updated = Date.now();
+  if (S.outFor === S.mini.id && S.outCv) { S.mini.pthumb = thumbOf(S.outCv); S.mini.pthumbKey = lookKey(S.mini); } // (v7.6: as it looks now)
   await DB.put('minis', S.mini);
   storeFeat(); // (v5.4: the parts' fingerprints, for naming other models in the project)
   const p = projById(S.mini.projectId); if (p && syncProjectFrom(S.mini, p)) await saveProject(p);

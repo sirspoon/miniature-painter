@@ -654,6 +654,16 @@
   (confirmed: focused without it, not with it). New project no longer focuses its name box. Test: tools/title-test.js
   (11, phone touch incl. landscape). name-tap-test and scheme-test can fail once when run alongside the AI smoke test
   (timing); they pass alone.
+- v7.6 (2026-12-05): **Model cards show the model as it looks.** The project screen's colour dots were the first 10
+  of all a model's colours (starter colours it never used included) from its saved copy, which only takes the
+  project's colours when opened: so every Ork showed the same row. Now `modelLook(mm, p)` (a copy with `applyProjectTo`;
+  the open model as it is) → `lookDots`: the colours it uses (`usedPaint`), in the project's order. The picture is a
+  painted thumbnail (`m.pthumb`, with `m.pthumbKey` = `lookKey`: a hash of the used colours, transfers shown, scheme):
+  saveNow makes it for the open model from S.outCv (`S.outFor` says which model S.outCv shows; in SWAP); the project
+  screen shows it when its key matches, else the photo while `freshenThumbs` paints it again in the background
+  (`paintedOf`, one by one; saved on the DB copy, only those two fields). The projects list uses it too. Also fixed:
+  ↶ after putting a scheme on now puts the model back on its old scheme (pushUndo keeps schemeId/Name); that was why
+  scheme-test failed now and then. Test: tools/model-cards-test.js (6).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

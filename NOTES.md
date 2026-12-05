@@ -709,6 +709,17 @@
   (`autoColours`; the wash from ranges named *Wash*, so the Fanatic washes), listed in `p.snapK` so they follow every
   base change; shown as "🎯 name" (not as chosen by hand: no ↺ Reset row); Snap off puts them back on auto at once; one
   chosen by hand leaves `snapK` and stays. Test: brand-paints-test (23).
+- v8.1 (2026-12-05): **🎯 Snap all colours of a scheme to paints.** The owner asked for it "so they could be done in one go".
+  A scheme's ⋯ menu (Schemes sheet and project screen) → `snapSchemeSheet`: 🎨 Paints (a range, and "Shade, wash and
+  highlight too", default on) or ⚡ Speedpaints; a preview list (each colour: now → the paint it becomes, with its shade /
+  wash / highlight; "already paints" when nothing changes), then "🎯 Snap N colours"; "Also change it on the N models
+  using this scheme" (default on; and the project's colours; ↶ undoes it on the open model). `snapSpec(spec, kind, list,
+  slotsToo)`: Paints: base → nearest paint of the range (metallic to metallic, if the range has any), a hand-picked
+  shade / wash / highlight that isn't a real paint → the nearest one (wash from the washes), the auto ones snapped
+  (`snapAutoSpec`, as Snap does), a pattern's second colour too; a Speedpaint colour → the nearest ordinary paint (its
+  finish back). Speedpaints: each colour → the nearest Speedpaint (`speedOn`). The Speedpaint / snap code moved out of
+  `colourPane` into `speedOn`, `speedOff`, `snapAutoSpec`, `ordinaryPaints`, `washPaints` for this. Test:
+  tools/snap-scheme-test.js (13).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

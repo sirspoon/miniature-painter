@@ -258,3 +258,12 @@ select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(
 .prow .seg button:last-child{border-radius:0 8px 8px 0}
 .prow .seg button.on{background:var(--acc);color:#111;font-weight:600}
 .prow .row{flex-wrap:wrap;gap:6px 10px}
+/* v8.1: snap a scheme to paints */
+.ss-list{max-height:46vh;overflow-y:auto;margin-bottom:10px}
+.ss-row{display:grid;grid-template-columns:minmax(70px,1fr) auto auto auto;gap:6px;align-items:center;padding:6px 8px}
+.ss-row.same{opacity:.55}
+.ss-row .ss-from,.ss-row .ss-to{display:flex;align-items:center;gap:5px;min-width:0}
+.ss-row .ss-from .small,.ss-row .ss-to .small{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ss-row .sw{width:22px;height:22px;border-radius:5px;flex:none;display:inline-block}
+.ss-row .sw.mini{width:10px;height:22px;border-radius:3px}
+.ss-row .ss-slots{display:flex;gap:2px}

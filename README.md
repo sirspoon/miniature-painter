@@ -24,7 +24,8 @@ shading. Every area with the same colour takes the same paint.
    photos of a model painted with each one); while a colour is on one, its shade, wash and highlight aren't set
    separately. **🎯 Snap to paints** turns mixed and photo colours into the nearest paint of the range shown, and shade,
    wash and highlight into the nearest real paints too (following the base); a 🎯 button beside a colour offers the
-   nearest paint. **Base / Shade / Wash / Highlight** at the top choose which colour the paints below set: shade,
+   nearest paint. A scheme's ⋯ menu has **🎯 Snap all colours to paints…**, which does every colour of the scheme at once
+   (to a range of paints, or to Speedpaints), after showing what each becomes. **Base / Shade / Wash / Highlight** at the top choose which colour the paints below set: shade,
    wash and highlight start on *auto* (worked out from the base colour) and can each be set to any paint (↺ Auto
    puts one back). **+ Colour** adds one. Hold **◐ Original** to compare (held 0.8 s it stays on, and the picture can still be moved and zoomed, until you tap it again or anything below). **⛶** (top bar) goes full screen; once on, it comes back with the first tap after opening.
 3. **✦ Tap fill**: tap a part and it's painted. **− Smaller / + Larger** change that tap: SAM offers roughly

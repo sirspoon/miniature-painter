@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '8.0';
+export const VERSION = '8.1';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -2198,6 +2198,56 @@ function hexToHsl(hx) {
 // hiHex/Name}) or null (unpainted); base(paint) sets its base colour; changed() after every change; defs() → the
 // finish values to show where the spec has none of its own; photo() (optional) → 📷 Photo colour; ids: the main
 // colour's pane keeps the element ids (#pe-name …) it had before.
+// v7.8-v8.1: a colour onto a Speedpaint pp (its three colours and finish; marked with .tri, so leaving it puts its colours
+// back on auto; v7.9: the finish it had is kept in .triFin and put back after, where unchanged), and off one again
+function speedOn(q, pp) {
+  const fin = contrastFin(pp);
+  if (!q.tri) q.triFin = { prev: { shade: q.shade, wash: q.wash, highlight: q.highlight }, set: fin };
+  else if (q.triFin) q.triFin.set = fin;
+  delete q.snapK; delete q.washHex; delete q.washName;
+  Object.assign(q, { name: pp.name, hex: pp.hex, metal: !!pp.metal, shadeHex: pp.shadeHex, shadeName: pp.name, hiHex: pp.hiHex, hiName: pp.name, tri: pp.name }, fin);
+}
+function speedOff(q) {
+  if (q.shadeName === q.tri) { delete q.shadeHex; delete q.shadeName; } if (q.hiName === q.tri) { delete q.hiHex; delete q.hiName; }
+  const F = q.triFin; if (F) for (const k in F.set) if (q[k] === F.set[k]) { if (F.prev[k] == null) delete q[k]; else q[k] = F.prev[k]; }
+  delete q.tri; delete q.triFin;
+}
+// v8.0: with 🎯 Snap to paints on, shade, wash and highlight that would be on auto are the nearest real paints to their
+// auto colours instead (the wash from the washes, if a range has them), kept in q.snapK so they follow the base when it
+// changes; with Snap off they go back to auto. A slot chosen by hand is left alone. list: the paints to snap to.
+const ordinaryPaints = () => S.paints.filter(p => !p.contrast), washPaints = () => ordinaryPaints().filter(x => /wash/i.test(x.range || ''));
+function snapAutoSpec(q, on, list) {
+  for (const k of q.snapK || []) { delete q[k + 'Hex']; delete q[k + 'Name']; }
+  delete q.snapK;
+  if (!on) return;
+  const ac = autoColours(q.hex), washes = washPaints(), got = [];
+  for (const k of ['shade', 'wash', 'hi']) { if (q[k + 'Hex']) continue;
+    const n = nearestPaint(ac[k], k === 'wash' && washes.length ? washes : list);
+    if (n) { q[k + 'Hex'] = n.p.hex; q[k + 'Name'] = n.p.name; got.push(k); } }
+  if (got.length) q.snapK = got;
+}
+// v8.1: a whole colour (spec) onto real paints, for 🎯 Snap all on a scheme. kind 'speed': the nearest Speedpaint (one
+// already on a Speedpaint stays). kind 'paint': list = the ordinary paints to use (metallic colours to metallic paints,
+// if the list has any); its base, then (with slotsToo) a shade / wash / highlight chosen by hand that isn't a real
+// paint, and the auto ones (as Snap does); a Speedpaint colour becomes the nearest ordinary paint. Returns a new spec.
+const isPaint = (hex, name, list) => list.some(p => p.hex === hex && p.name === name);
+function snapSpec(sp, kind, list, slotsToo = true) {
+  const q = clone(sp);
+  if (kind === 'speed') { if (q.tri && isPaint(q.hex, q.tri, list)) return q;
+    const n = nearestPaint(q.hex, list); if (n) speedOn(q, n.p); return q; }
+  if (q.tri) speedOff(q);
+  const metals = list.filter(p => !!p.metal === !!q.metal), base = metals.length ? metals : list;
+  if (!isPaint(q.hex, q.name, list)) { const n = nearestPaint(q.hex, base); if (n) Object.assign(q, { hex: n.p.hex, name: n.p.name, metal: !!n.p.metal }); }
+  if (slotsToo) {
+    const all = ordinaryPaints(), washes = washPaints();
+    for (const k of ['shade', 'wash', 'hi']) if (q[k + 'Hex'] && !(q.snapK || []).includes(k) && !isPaint(q[k + 'Hex'], q[k + 'Name'] || '', all)) {
+      const n = nearestPaint(q[k + 'Hex'], k === 'wash' && washes.length ? washes : list); if (n) { q[k + 'Hex'] = n.p.hex; q[k + 'Name'] = n.p.name; } }
+    snapAutoSpec(q, true, list);
+  }
+  if (q.pattern && /^#[0-9a-f]{6}$/i.test(q.pattern.hex || '')) { const P = q.pattern, pm = list.filter(p => !!p.metal === !!P.metal);
+    if (!isPaint(P.hex, P.name || '', list)) { const n = nearestPaint(P.hex, pm.length ? pm : list); if (n) { P.hex = n.p.hex; P.name = n.p.name; } } }
+  return q;
+}
 function colourPane(api) {
   const id = (k) => api.ids ? ` id="pe-${k}"` : '';
   const el = h(`<div class="cpane"></div>`);
@@ -2219,16 +2269,8 @@ function colourPane(api) {
       // on auto rather than keeping a Speedpaint's colours). v7.9: and the finish that made it look like the poster's
       // painted heads (CONTRAST_FIN; the finish it had before is kept in .triFin and put back after, where unchanged)
       const q = api.get();
-      if (q && pp.contrast) {
-        const fin = contrastFin(pp);
-        if (!q.tri) q.triFin = { prev: { shade: q.shade, wash: q.wash, highlight: q.highlight }, set: fin };
-        else if (q.triFin) q.triFin.set = fin;
-        q.shadeHex = pp.shadeHex; q.shadeName = pp.name; q.hiHex = pp.hiHex; q.hiName = pp.name; q.tri = pp.name; Object.assign(q, fin);
-      } else if (q && q.tri) {
-        if (q.shadeName === q.tri) { delete q.shadeHex; delete q.shadeName; } if (q.hiName === q.tri) { delete q.hiHex; delete q.hiName; }
-        const F = q.triFin; if (F) for (const k in F.set) if (q[k] === F.set[k]) { if (F.prev[k] == null) delete q[k]; else q[k] = F.prev[k]; }
-        delete q.tri; delete q.triFin;
-      }
+      if (q && pp.contrast) speedOn(q, pp);
+      else if (q && q.tri) speedOff(q);
       if (q && !q.tri) snapAuto(q);
     }
     done();
@@ -2236,18 +2278,7 @@ function colourPane(api) {
   // v8.0: with 🎯 Snap to paints on, shade, wash and highlight that would be on auto are the nearest real paints to
   // their auto colours instead (the wash from the washes, if a range has them), kept in p.snapK so they follow the base
   // when it changes; with Snap off they go back to auto. A slot chosen by hand is left alone.
-  const snapAuto = (q) => {
-    const keys = ['shade', 'wash', 'hi'], was = q.snapK || [];
-    for (const k of was) { delete q[k + 'Hex']; delete q[k + 'Name']; }
-    delete q.snapK;
-    if (!S.paintSnap) return;
-    const ac = autoColours(q.hex), list = paintsOf('paint'), washes = list.filter(x => /wash/i.test(x.range || ''));
-    const got = [];
-    for (const k of keys) { if (q[k + 'Hex']) continue;
-      const n = nearestPaint(ac[k], k === 'wash' && washes.length ? washes : shownPaints());
-      if (n) { q[k + 'Hex'] = n.p.hex; q[k + 'Name'] = n.p.name; got.push(k); } }
-    if (got.length) q.snapK = got;
-  };
+  const snapAuto = (q) => snapAutoSpec(q, S.paintSnap, shownPaints());
   // Base / Shade / Wash / Highlight: the last three start as "auto" (worked out from the base, as before v1.2)
   const slots = h(`<div class="slots"></div>`);
   for (const [k, label] of SLOTS) {
@@ -2271,7 +2302,7 @@ function colourPane(api) {
     <label class="chk p-snap" title="Mixed and photo colours become the nearest paint of the range shown, and so do shade, wash and highlight"><input type="checkbox"> 🎯 Snap to paints</label></div></div>`);
   const rsel = prow.querySelector('.p-range'), snap = prow.querySelector('.p-snap input');
   let kind = api.get()?.tri ? 'speed' : 'paint'; let seenTri = api.get()?.tri || '';
-  const paintsOf = (k) => S.paints.filter(p => !!p.contrast === (k === 'speed'));
+  const paintsOf = (k) => k === 'speed' ? S.paints.filter(p => p.contrast) : ordinaryPaints();
   const shownPaints = () => { const list = paintsOf(kind); return rsel.value === 'All paints' || kind === 'speed' ? list : list.filter(p => (p.range || 'My paints') === rsel.value); };
   const shown = shownPaints;
   const fillRanges = () => {
@@ -2858,6 +2889,7 @@ function schemeMenu(sc, back = openSchemes) {
     const add = (label, fn, cls) => { const b = h(`<button${cls ? ` class="${cls}"` : ''}>${label}</button>`); b.onclick = fn; menu.appendChild(b); };
     add('Rename', async () => { const n = (prompt('Scheme name:', sc.name) || '').trim(); if (!n) return; sc.name = n; await DB.put('schemes', sc); back(); });
     add('Duplicate', async () => { const c = { ...clone(sc), id: DB.uid(), name: sc.name + ' (copy)', updated: Date.now() }; await DB.put('schemes', c); S.schemes.push(c); back(); });
+    add('🎯 Snap all colours to paints…', () => snapSchemeSheet(sc, back));
     if (S.projects.length > 1) add('⇄ Copy to another project…', () => openSheet(`Copy “${sc.name}” to`, (b2) => {
       b2.appendChild(h('<p class="small">The copy is the other project’s own: changing or deleting either doesn’t touch the other.</p>'));
       const l = h('<div class="menu"></div>');
@@ -2875,6 +2907,65 @@ function schemeMenu(sc, back = openSchemes) {
     add('Delete', async () => { if (!confirm(`Delete scheme "${sc.name}"${projById(sc.projectId) ? ` from “${projById(sc.projectId).name}”` : ''}?`)) return; await DB.del('schemes', sc.id); S.schemes = S.schemes.filter(s => s.id !== sc.id); back(); }, 'danger');
     add('← Back', back);
     body.appendChild(menu);
+  });
+}
+// v8.1: 🎯 Snap all: every colour of a scheme onto real paints in one go (the owner asked), with a preview first: to the
+// ordinary paints of a range (and shade, wash and highlight too, if ticked) or to the nearest Speedpaints. Optionally
+// put on the models using the scheme (and the project's colours), as the scheme's colour sheet does.
+function snapSchemeSheet(sc, back = openSchemes) {
+  const p = projById(sc.projectId);
+  openSheet(`🎯 Snap “${sc.name}” to paints`, async (body) => {
+    body.appendChild(h(`<p class="small">Each colour becomes the nearest real paint. Check the list, then snap them all.</p>`));
+    const ctl = h(`<div class="prow"><div class="seg p-kind"><button data-k="paint" class="on">🎨 Paints</button><button data-k="speed">⚡ Speedpaints</button></div>
+      <div class="row small"><select class="p-range grow"></select><label class="chk ss-slots"><input type="checkbox" checked> Shade, wash and highlight too</label></div></div>`);
+    body.appendChild(ctl);
+    const rsel = ctl.querySelector('.p-range'), slotsIn = ctl.querySelector('.ss-slots input');
+    const ranges = [...new Set(ordinaryPaints().map(q => q.range || 'My paints'))];
+    rsel.innerHTML = ['All paints', ...ranges].map(r => `<option>${esc(r)}</option>`).join('');
+    rsel.value = ranges.includes(S.paintRange) ? S.paintRange : 'All paints';
+    let kind = 'paint';
+    const list = () => kind === 'speed' ? S.paints.filter(q => q.contrast) : rsel.value === 'All paints' ? ordinaryPaints() : ordinaryPaints().filter(q => (q.range || 'My paints') === rsel.value);
+    const names = Object.keys(sc.roles).sort((a, b) => p ? byOrder(p, a, b) : a.localeCompare(b));
+    const box = h('<div class="list ss-list"></div>'); body.appendChild(box);
+    let plan = {};
+    const sw = (sp) => sp.tri ? `<span class="sw" style="background:linear-gradient(135deg,${sp.hiHex} 0 30%,${sp.hex} 30% 65%,${sp.shadeHex} 65%)"></span>`
+      : `<span class="sw" style="background:${sp.hex}"></span>`;
+    const slotTxt = (sp) => sp.tri ? 'Speedpaint' : ['shade', 'wash', 'hi'].map(k => sp[k + 'Hex'] ? `<span class="sw mini" style="background:${sp[k + 'Hex']}" title="${esc(k === 'hi' ? 'Highlight' : k[0].toUpperCase() + k.slice(1))}: ${esc(sp[k + 'Name'] || sp[k + 'Hex'])}"></span>` : '').join('');
+    const go = h(`<div class="row" style="margin-top:10px"><button class="primary ss-go"></button><button class="ss-back">← Back</button></div>`);
+    const view = () => {
+      const L = list(); plan = {}; box.innerHTML = '';
+      for (const n of names) { const a = sc.roles[n]; if (!a || !/^#[0-9a-f]{6}$/i.test(a.hex || '')) continue;
+        const b = snapSpec(a, kind, L, slotsIn.checked), same = specKey(a) === specKey(b); if (!same) plan[n] = b;
+        box.appendChild(h(`<div class="item ss-row${same ? ' same' : ''}" data-n="${esc(n)}"><b class="ss-n">${esc(n)}</b>
+          <span class="ss-from">${sw(a)}<span class="small">${esc(a.name || a.hex)}</span></span><span class="dim">→</span>
+          <span class="ss-to">${same ? '<span class="small dim">already paints</span>' : `${sw(b)}<span class="small"><b>${esc(b.name)}</b></span><span class="ss-slots">${slotTxt(b)}</span>`}</span></div>`)); }
+      const k = Object.keys(plan).length;
+      go.querySelector('.ss-go').textContent = k ? `🎯 Snap ${k} colour${k === 1 ? '' : 's'}` : 'Nothing to change'; go.querySelector('.ss-go').disabled = !k;
+      ctl.querySelectorAll('.p-kind button').forEach(b => b.classList.toggle('on', b.dataset.k === kind));
+      rsel.classList.toggle('hidden', kind === 'speed'); ctl.querySelector('.ss-slots').classList.toggle('hidden', kind === 'speed');
+    };
+    ctl.querySelectorAll('.p-kind button').forEach(b => b.onclick = () => { kind = b.dataset.k; view(); });
+    rsel.onchange = view; slotsIn.onchange = view;
+    const ms = p ? (await DB.all('minis')).filter(m => m.projectId === p.id && m.schemeId === sc.id) : [];
+    const foot = h(`<label class="chk"><input type="checkbox" class="ss-models"${ms.length ? ' checked' : ' disabled'}> ${ms.length ? `Also change it on the ${ms.length} model${ms.length === 1 ? '' : 's'} using this scheme` : 'No model uses this scheme yet'}</label>`);
+    body.appendChild(foot); body.appendChild(go);
+    go.querySelector('.ss-back').onclick = () => schemeMenu(sc, back);
+    go.querySelector('.ss-go').onclick = async () => {
+      const changed = Object.keys(plan); if (!changed.length) return;
+      for (const n of changed) sc.roles[n] = plan[n];
+      sc.updated = Date.now(); await DB.put('schemes', sc);
+      if (foot.querySelector('input').checked && ms.length) {
+        if (p) { for (const n of changed) { const pk = projKey(p, n); if (pk && pk !== n) delete p.paint[pk]; p.paint[pk || n] = clone(sc.roles[n]); } await saveProject(p); }
+        for (const m0 of ms) { const m = S.mini && S.mini.id === m0.id ? S.mini : m0;
+          if (m === S.mini) pushUndo();
+          for (const n of changed) { const r = m.roles.find(x => lc(x) === lc(n)); if (r) m.paint[r] = withPlace(sc.roles[n], m.paint[r]); }
+          m.updated = Date.now(); await DB.put('minis', m); if (m === S.mini) { partsChanged(); markLeaveSnap(); if (S.edRole) openPaintEditor(S.edRole); } }
+      }
+      status(`Snapped ${changed.length} colour${changed.length === 1 ? '' : 's'} of “${sc.name}” to paints${foot.querySelector('input').checked && ms.length ? `, on ${ms.length} model${ms.length === 1 ? '' : 's'}` : ''}`, 2500);
+      back();
+      if (p && !$('home').classList.contains('hidden') && S.homeView === p.id) openHome(p.id);
+    };
+    view();
   });
 }
 async function importScheme(obj, P = S.mini ? projById(S.mini.projectId) : projectFor()) {

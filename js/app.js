@@ -5,7 +5,7 @@ import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 
-export const VERSION = '6.2';
+export const VERSION = '6.3';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -3124,7 +3124,7 @@ async function openMini(id) {
   const bmp = await createImageBitmap(m.photo);
   setImage(bmp);
   showEmpty(false);
-  setTool('fill'); setMode('parts'); // models open in 🧩 Parts (v2.5)
+  setTool('fill'); setMode(m.parts && m.parts.some(v => v) ? 'paint' : 'parts'); // a new photo opens in 🧩 Parts (v2.5), one with parts found in 🎨 Paint (v6.3)
   partsChanged(); fitView();
   embedCurrent(); updateNameBtn();
   if (m.shape === 'ai' && !m.depth) wantDepth(); // (e.g. restored from a back-up, which leaves the depth map out)

@@ -514,6 +514,9 @@
   a copy in each project whose models use it (those models remapped to their copy), else the project its name holds
   ("nobles black and purple" → Nobles; a trailing s ignored), else unused → every project. On backup5: the dragons
   scheme → My models, the three nobles schemes → Nobles. Test: tools/scheme-test.js (15 checks).
+- v6.3 (2026-12-05): **Mode tabs stand out; models with parts open in Paint.** The chosen tab (Parts / Paint /
+  Transfers) is filled in the accent colour with dark bold text, the others dimmed (was a thin underline). `openMini`
+  opens a model in 🎨 Paint when it already has parts (`m.parts` not all 0), a fresh photo still in 🧩 Parts.
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

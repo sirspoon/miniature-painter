@@ -21,7 +21,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
     MP.partsChanged(); await MP.saveNow(); });
   await page.click('[data-mode="paint"]'); await page.waitForTimeout(300);
   const pal = () => page.evaluate(() => [...document.querySelectorAll('#chips .chip.pal')].map(e => e.dataset.n));
-  const box = async (n) => { const r = await page.locator(`#chips .chip.pal[data-n="${n}"]`).boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+  const box = async (n) => { await page.locator(`#chips .chip.pal[data-n="${n}"]`).scrollIntoViewIfNeeded(); const r = await page.locator(`#chips .chip.pal[data-n="${n}"]`).boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
   // touch hold, optionally dragging to (x1, y1)
   const touch = async (n, to = null) => { const [x, y] = await box(n), T = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
     await T('touchStart', x, y); await page.waitForTimeout(550);

@@ -2,11 +2,12 @@ import * as DB from './store.js';
 import { SYMBOLS, symbolMask, symbolThumb } from './symbols.js';
 import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours, rgbToLab, labToHex, valueBoxes, cleanMarkings } from './render.js';
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
+import { BRAND_PAINTS } from './paints-tap.js';
 import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '7.7';
+export const VERSION = '7.8';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -19,6 +20,7 @@ const DEFAULT_PAINT = {
 // Tools: Tap fill (the AI finds the piece you tap and paints it the active colour), Brush and Eraser
 // (a tap with the Eraser unpaints the piece you tap). The latest tap can be made smaller or larger afterwards.
 const S = {
+  paintRange: localStorage.getItem('mp-range') || 'All paints', paintTri: localStorage.getItem('mp-tri') !== '0', paintSnap: localStorage.getItem('mp-snap') === '1',
   projects: [], project: null, // (v4.6) all projects, and the open model's
   mini: null,          // saved record: {id,name,w,h,photo,labels,parts?,roles,paint,schemeId,schemeName,thumb,updated}
   orig: null, prep: null, edges: null, out: null, refs: null, refsDirty: true,
@@ -38,6 +40,13 @@ const S = {
 // ---------- helpers ----------
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const paintByName = (n) => S.paints.find(p => p.name === n);
+const LABS = new WeakMap();
+// v7.8: the paint of list nearest to a colour (distance in CIE Lab), with that distance; null for an empty list
+function nearestPaint(hex, list) {
+  const [l, a, b] = hexToLab(hex); let best = null, bd = 1e9;
+  for (const p of list) { let q = LABS.get(p); if (!q || q.hex !== p.hex) LABS.set(p, q = Object.assign(hexToLab(p.hex), { hex: p.hex })); const d = Math.hypot(q[0] - l, q[1] - a, q[2] - b); if (d < bd) { bd = d; best = p; } }
+  return best && { p: best, d: bd };
+}
 function specFromPaint(p) { return { name: p.name, hex: p.hex, metal: !!p.metal, wash: 0.5, highlight: 0.35, shade: 1 }; }
 function status(msg, ms) {
   const el = $('status');
@@ -1416,7 +1425,7 @@ function ensureRole(n) {
   if (pk) { m.paint[n] = clone(S.project.paint[pk]); leaveBase(n); return i; }
   const pp = photoPaint(n);
   if (pp) { m.paint[n] = pp; (m.photoPaint ||= {})[n] = 1; }
-  else if (!m.paint[n]) m.paint[n] = specFromPaint(paintByName(DEFAULT_PAINT[n]) || S.paints[(i * 7 + 3) % S.paints.length]);
+  else if (!m.paint[n]) m.paint[n] = specFromPaint(paintByName(DEFAULT_PAINT[n]) || STARTER_PAINTS[(i * 7 + 3) % STARTER_PAINTS.length]);
   leaveBase(n); // (a colour given automatically isn't a change to ask about when leaving, v6.9)
   return i;
 }
@@ -1721,7 +1730,7 @@ function openPartAt(ix, iy) {
     let i = nm ? ensureRole(nm) : -1;
     if (i < 0) { const n = uniqueRole('Colour ' + (m.roles.length + 1)); m.roles.push(n); i = m.roles.length - 1; S.keepRole = n; }
     k = i + 1; relabelPart(id, k);
-    const n = m.roles[i]; if (!m.paint[n] || !nm) { m.paint[n] = photoPaint(n) || m.paint[n] || specFromPaint(S.paints[(i * 7 + 3) % S.paints.length]); leaveBase(n); }
+    const n = m.roles[i]; if (!m.paint[n] || !nm) { m.paint[n] = photoPaint(n) || m.paint[n] || specFromPaint(STARTER_PAINTS[(i * 7 + 3) % STARTER_PAINTS.length]); leaveBase(n); }
     S.active = i; S.edRole = null; partsChanged(); updateHint();
     status(`${what} wasn't painted: it's now “${n}”. Choose its paint below.`, 3000);
   } else { S.active = k - 1; S.edRole = null; renderPalette(); updateHint();
@@ -1831,7 +1840,7 @@ function addRole() {
   if (!n) return null;
   if (!S.mini.roles.includes(n)) S.mini.roles.push(n);
   const i = S.mini.roles.indexOf(n); S.keepRole = n;
-  if (!S.mini.paint[n]) S.mini.paint[n] = specFromPaint(paintByName(DEFAULT_PAINT[n]) || S.paints[(i * 7 + 3) % S.paints.length]);
+  if (!S.mini.paint[n]) S.mini.paint[n] = specFromPaint(paintByName(DEFAULT_PAINT[n]) || STARTER_PAINTS[(i * 7 + 3) % STARTER_PAINTS.length]);
   setActive(i); saveSoon();
   return n;
 }
@@ -2199,7 +2208,14 @@ function colourPane(api) {
   const setPaint = (pp) => {
     const p = api.get();
     if (slot !== 'base' && p) { p[slot + 'Hex'] = pp.hex; p[slot + 'Name'] = pp.name || ''; }
-    else api.base(pp);
+    else {
+      api.base(pp);
+      // v7.8: a Speedpaint brings its own shade and highlight (marked with .tri, so the next base paint puts them back
+      // on auto rather than keeping a Speedpaint's colours)
+      const q = api.get();
+      if (q && pp.contrast && S.paintTri) { q.shadeHex = pp.shadeHex; q.shadeName = pp.name; q.hiHex = pp.hiHex; q.hiName = pp.name; q.tri = pp.name; }
+      else if (q && q.tri) { if (q.shadeName === q.tri) { delete q.shadeHex; delete q.shadeName; } if (q.hiName === q.tri) { delete q.hiHex; delete q.hiName; } delete q.tri; }
+    }
     done();
   };
   // Base / Shade / Wash / Highlight: the last three start as "auto" (worked out from the base, as before v1.2)
@@ -2215,14 +2231,36 @@ function colourPane(api) {
   autoAll.querySelector('button').onclick = () => { const p = api.get(); if (!p) return;
     for (const k of ['shade', 'wash', 'hi']) { delete p[k + 'Hex']; delete p[k + 'Name']; }
     slot = 'base'; done(); status('Shade, wash and highlight follow the base colour again', 2000); };
-  // all the paints in one strip, two rows high, scrolling sideways (starter paints, then my paints); Mix… first
-  const ranges = {}; S.paints.forEach(p => (ranges[p.range || 'My paints'] ||= []).push(p));
+  // the paints in one strip, two rows high, scrolling sideways; Mix… first. v7.8: a range chooser above it (All, Starter,
+  // my paints, the Army Painter ranges), "3 colours" for Speedpaints (contrast paints: base, shade and highlight from
+  // the paint), and 🎯 Snap: mixed and photo colours become the nearest paint of the range shown
+  const prow = h(`<div class="row small prow"><select class="p-range" title="Which paints to show"></select>
+    <label class="chk p-tri" title="A Speedpaint sets the shade and highlight colours too, from the paint's own three colours"><input type="checkbox"> Speedpaint: 3 colours</label>
+    <label class="chk p-snap" title="Mixed and photo colours become the nearest paint of the range shown"><input type="checkbox"> 🎯 Snap to paints</label></div>`);
+  const rsel = prow.querySelector('.p-range'), tri = prow.querySelector('.p-tri input'), snap = prow.querySelector('.p-snap input');
+  const rangeNames = [...new Set(S.paints.map(p => p.range || 'My paints'))];
+  rsel.innerHTML = ['All paints', ...rangeNames].map(r => `<option>${esc(r)}</option>`).join('');
+  rsel.value = rangeNames.includes(S.paintRange) ? S.paintRange : 'All paints';
+  tri.checked = S.paintTri; snap.checked = S.paintSnap;
+  tri.onchange = () => { S.paintTri = tri.checked; localStorage.setItem('mp-tri', tri.checked ? '1' : '0'); };
+  snap.onchange = () => { S.paintSnap = snap.checked; localStorage.setItem('mp-snap', snap.checked ? '1' : '0'); el.view(); };
+  const shown = () => rsel.value === 'All paints' ? S.paints : S.paints.filter(p => (p.range || 'My paints') === rsel.value);
   const grid = h(`<div class="swatches strip"></div>`);
-  for (const list of Object.values(ranges)) list.forEach(p => {
-    const b = h(`<button class="swatch" title="${esc(p.name)}" data-hex="${p.hex}" style="background:${p.hex}${p.metal ? ';background-image:linear-gradient(135deg,rgba(255,255,255,.45),transparent 45%,rgba(0,0,0,.3))' : ''}"><span>${esc(p.name)}</span></button>`);
-    b.onclick = () => setPaint(p); grid.appendChild(b);
-  });
-  const mixBtn = h(`<button class="swatch mix" title="Mix any colour"><span>Mix…</span></button>`); grid.prepend(mixBtn);
+  const mixBtn = h(`<button class="swatch mix" title="Mix any colour"><span>Mix…</span></button>`);
+  const fillGrid = () => {
+    grid.innerHTML = ''; grid.appendChild(mixBtn);
+    prow.querySelector('.p-tri').classList.toggle('hidden', !shown().some(p => p.contrast));
+    shown().forEach(p => {
+      const bg = p.contrast ? `background:linear-gradient(135deg,${p.hiHex} 0 30%,${p.hex} 30% 65%,${p.shadeHex} 65%)` // (Speedpaints: their three colours)
+        : `background:${p.hex}${p.metal ? ';background-image:linear-gradient(135deg,rgba(255,255,255,.45),transparent 45%,rgba(0,0,0,.3))' : ''}`;
+      const b = h(`<button class="swatch" title="${esc(p.name)}${p.range && p.range !== 'Starter' && p.range !== 'My paints' ? ' (' + esc(p.range) + ')' : ''}" data-hex="${p.hex}" data-name="${esc(p.name)}" style="${bg}"><span>${esc(p.name)}</span></button>`);
+      b.onclick = () => setPaint(p); grid.appendChild(b);
+    });
+  };
+  rsel.onchange = () => { S.paintRange = rsel.value; localStorage.setItem('mp-range', rsel.value); fillGrid(); el.view(); grid.scrollLeft = 0; };
+  fillGrid();
+  // 🎯: the nearest paint (CIE Lab distance) among those shown
+  const snapped = (pp) => { if (!S.paintSnap) return pp; const n = nearestPaint(pp.hex, shown()); return n ? n.p : pp; };
   // 🎛 Mix: Colour (hue), Strength and Light sliders, or a hex code; the picture follows as you drag (v3.0)
   const mix = h(`<div class="mixer${S.mixOpen ? '' : ' hidden'}">
     <div class="slider"><span>Colour</span><input type="range" min="0" max="359" step="1"><output></output></div>
@@ -2243,9 +2281,9 @@ function colourPane(api) {
   };
   const mixFrom = () => { const c = colourOf(slot); hsl = hexToHsl(c ? c.hex : '#808080'); mixShow(); };
   const metalOf = () => { const p = api.get(); return p ? p.metal ?? api.defs().metal : false; };
-  mixIn.forEach((inp, k) => inp.oninput = () => { hsl[k] = +inp.value; mixShow(); mixing = true; setPaint({ name: '', hex: hslToHex(...hsl), metal: metalOf() }); mixing = false; });
+  mixIn.forEach((inp, k) => inp.oninput = () => { hsl[k] = +inp.value; mixShow(); mixing = true; setPaint(snapped({ name: '', hex: hslToHex(...hsl), metal: metalOf() })); mixing = false; });
   mixHex.oninput = () => { const m6 = /^#?([0-9a-f]{6})$/i.exec(mixHex.value.trim()); if (!m6) return;
-    hsl = hexToHsl('#' + m6[1]); mixing = true; setPaint({ name: '', hex: '#' + m6[1].toLowerCase(), metal: metalOf() }); mixing = false; mixShow(); };
+    hsl = hexToHsl('#' + m6[1]); mixing = true; setPaint(snapped({ name: '', hex: '#' + m6[1].toLowerCase(), metal: metalOf() })); mixing = false; mixShow(); };
   mixBtn.onclick = () => { S.mixOpen = mix.classList.contains('hidden'); mix.classList.toggle('hidden', !S.mixOpen); mixBtn.classList.toggle('on', S.mixOpen); if (S.mixOpen) mixFrom(); };
   mix.querySelector('.mixdone').onclick = () => { S.mixOpen = false; mix.classList.add('hidden'); mixBtn.classList.remove('on'); };
   mixBtn.classList.toggle('on', !!S.mixOpen);
@@ -2253,6 +2291,7 @@ function colourPane(api) {
   const top = h(`<div class="row"><span class="sw ce-sw"${id('sw')} style="width:44px;height:44px;border-radius:10px"></span>
     <div class="grow"><b class="ce-name"${id('name')}></b><div class="small ce-hex"${id('hex')}></div></div>
     <button class="ce-auto hidden"${id('auto')} title="Work this colour out from the base colour again">↺ Auto</button>
+    <button class="ce-near hidden"${id('near')} title="Use the nearest paint of the range shown"></button>
     ${api.photo ? `<button class="ce-photo"${id('photo')} title="The colour of these parts in the photo">📷 Photo colour</button>` : ''}
     <button class="ce-color"${id('color')} title="Any colour: mix it with sliders" aria-label="Any colour"></button></div>`);
   // (v5.8: the app's own sliders, starting at this colour, in place of the phone's colour picker, which opened on a
@@ -2260,7 +2299,8 @@ function colourPane(api) {
   top.querySelector('.ce-color').onclick = () => { if (mix.classList.contains('hidden')) mixBtn.click(); else mixFrom();
     mix.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
   top.querySelector('.ce-auto').onclick = () => { const p = api.get(); if (p && slot !== 'base') { delete p[slot + 'Hex']; delete p[slot + 'Name']; done(); } };
-  if (api.photo) top.querySelector('.ce-photo').onclick = () => { const pp = api.photo(); if (pp) { slot = 'base'; setPaint(pp); status(`Colour from the photo: ${pp.hex}`, 2000); } };
+  if (api.photo) top.querySelector('.ce-photo').onclick = () => { const pp = api.photo(); if (pp) { slot = 'base'; const sp = snapped(pp); setPaint(sp === pp ? pp : { ...sp }); status(sp === pp ? `Colour from the photo: ${pp.hex}` : `Colour from the photo: ${pp.hex}, nearest paint ${sp.name}`, 2500); } };
+  top.querySelector('.ce-near').onclick = () => { const c = colourOf(slot); const n = c && nearestPaint(c.hex, shown()); if (n) { setPaint(n.p); status(`Nearest paint: ${n.p.name}`, 2000); } };
   // the finish (v4.0: back under the colours, in two columns)
   const fin = h(`<div class="sl2 finish"></div>`), sl = [];
   const mk = (key, label, max) => {
@@ -2274,7 +2314,7 @@ function colourPane(api) {
   const metal = h(`<label class="chk"><input type="checkbox"> Metallic</label>`);
   metal.querySelector('input').onchange = (e) => { const p = api.get(); if (p) { p.metal = e.target.checked; done(); } };
   fin.appendChild(metal);
-  el.append(slots, autoAll, mix, grid, top, fin);
+  el.append(slots, autoAll, prow, mix, grid, top, fin);
   el.view = () => {
     const p = api.get();
     const c = colourOf(slot), label = SLOTS.find(x => x[0] === slot)[1];
@@ -2282,6 +2322,9 @@ function colourPane(api) {
     top.querySelector('.ce-name').textContent = !c ? 'Unpainted' : slot === 'base' ? (c.name || 'Custom colour') : `${label}: ${c.auto ? 'auto' : (c.name || 'custom colour')}`;
     top.querySelector('.ce-hex').textContent = !c ? 'shows the bare photo' : c.auto ? 'worked out from the base colour' : c.hex;
     top.querySelector('.ce-auto').classList.toggle('hidden', !(c && c.custom));
+    // 🎯 the nearest paint, offered when the colour isn't one of the paints shown
+    const near = top.querySelector('.ce-near'), n = c && !c.auto && !shown().some(q => q.hex === c.hex && q.name === c.name) && nearestPaint(c.hex, shown());
+    near.classList.toggle('hidden', !n); if (n) near.innerHTML = `🎯 <span class="sw" style="background:${n.p.hex}"></span> ${esc(n.p.name)}`;
     slots.querySelectorAll('.slot').forEach(b => {
       const k = b.dataset.slot, cc = colourOf(k);
       b.classList.toggle('on', k === slot); b.disabled = !p && k !== 'base';
@@ -2291,7 +2334,7 @@ function colourPane(api) {
     sl.forEach(s => s.sync());
     metal.querySelector('input').checked = !!metalOf(); metal.querySelector('input').disabled = !p;
     autoAll.classList.toggle('hidden', !(p && (p.shadeHex || p.washHex || p.hiHex)));
-    grid.querySelectorAll('.swatch:not(.mix)').forEach(s => s.classList.toggle('on', !!c && !c.auto && s.dataset.hex === c.hex && s.title === c.name));
+    grid.querySelectorAll('.swatch:not(.mix)').forEach(s => s.classList.toggle('on', !!c && !c.auto && s.dataset.hex === c.hex && s.dataset.name === c.name));
     if (!mixing && !mix.classList.contains('hidden')) mixFrom();
   };
   el.setSlot = (k) => { slot = k; el.view(); };
@@ -2798,6 +2841,7 @@ async function importScheme(obj, P = S.mini ? projById(S.mini.projectId) : proje
     const spec = { name: String(v.name || '').slice(0, 40), hex: v.hex, metal: !!v.metal,
       wash: +v.wash || 0, highlight: +v.highlight || 0, shade: v.shade == null ? 1 : +v.shade };
     for (const k of ['shade', 'wash', 'hi']) if (/^#[0-9a-f]{6}$/i.test(v[k + 'Hex'] || '')) { spec[k + 'Hex'] = v[k + 'Hex']; spec[k + 'Name'] = String(v[k + 'Name'] || '').slice(0, 40); }
+    if (v.tri) spec.tri = String(v.tri).slice(0, 40);
     roles[String(k).slice(0, 40)] = spec;
   }
   const sc = { id: DB.uid(), name: String(obj.name || 'Imported scheme').slice(0, 60), roles, updated: Date.now(), projectId: P?.id }; // (into the open project, v6.2)
@@ -3404,7 +3448,7 @@ function openAbout() {
       <li>Depth Anything V2 Small model (onnx-community/depth-anything-v2-small), for the optional AI 3D shape – Apache License 2.0</li>
     </ul>
     <p class="small">Full notices: <a href="THIRD_PARTY_NOTICES.md" target="_blank" style="color:var(--acc)">THIRD_PARTY_NOTICES.md</a>.
-    Paint names in the starter list are generic descriptions, not product names.</p></div>`)));
+    Paint names in the starter list are generic descriptions, not product names. The Army Painter, Warpaints Fanatic and Speedpaint are trademarks of their owner; the colours of those paints here are approximations sampled from the company's published colour charts.</p></div>`)));
 }
 
 function openPaints() {
@@ -3420,20 +3464,20 @@ function openPaints() {
       await DB.put('paints', p); S.paints.push(p); openPaints();
     };
     const list = h(`<div class="list"></div>`);
-    S.paints.filter(p => p.range !== 'Starter').forEach(p => {
+    S.paints.filter(p => !p.builtin && p.range !== 'Starter').forEach(p => {
       const it = h(`<div class="item"><span class="sw" style="width:30px;height:30px;border-radius:6px;background:${p.hex}"></span><div class="grow"><b>${esc(p.name)}</b><div class="small">${esc(p.range)} · ${p.hex}${p.metal ? ' · metal' : ''}</div></div><button class="danger">Delete</button></div>`);
       it.querySelector('button').onclick = async () => { await DB.del('paints', p.id); S.paints = S.paints.filter(x => x !== p); openPaints(); };
       list.appendChild(it);
     });
     body.appendChild(list);
-    body.appendChild(h(`<div class="small" style="margin-top:8px">Plus ${STARTER_PAINTS.length} starter paints.</div>`));
+    body.appendChild(h(`<div class="small" style="margin-top:8px">Plus ${STARTER_PAINTS.length} starter paints and ${BRAND_PAINTS.length} built-in paints from The Army Painter (${[...new Set(BRAND_PAINTS.map(p => p.range))].join(', ')}).</div>`));
   });
 }
 
 async function backup() {
   const minis = await DB.all('minis');
   const toUrl = (b) => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
-  const out = { type: 'mini-painter-backup', version: 2, projects: S.projects, schemes: S.schemes, paints: S.paints.filter(p => p.range !== 'Starter'), minis: [] };
+  const out = { type: 'mini-painter-backup', version: 2, projects: S.projects, schemes: S.schemes, paints: S.paints.filter(p => !p.builtin && p.range !== 'Starter'), minis: [] };
   for (const m of minis) out.minis.push({ ...m, depth: undefined, photo: await toUrl(m.photo), labels: await toUrl(new Blob([m.labels])), parts: m.parts ? await toUrl(new Blob([m.parts])) : null });
   download('mini-painter-backup.json', new Blob([JSON.stringify(out)], { type: 'application/json' }));
 }
@@ -3579,7 +3623,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveN
 // ---------- start ----------
 async function loadLibraries() {
   const mine = await DB.all('paints');
-  S.paints = [...STARTER_PAINTS, ...mine];
+  S.paints = [...STARTER_PAINTS, ...mine, ...BRAND_PAINTS];
   S.schemes = await DB.all('schemes');
   S.projects = await DB.all('projects');
   await adoptOrphans();

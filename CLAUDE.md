@@ -18,4 +18,6 @@ how it works and where things live.
 ## Product constraints (the owner may sell it)
 - No open-source licence. Don't ship Games Workshop / Citadel names, logos or paint-name lists, and don't bundle
   sample photos of other people's sculpts.
+- Exception, by the owner's choice while it isn't for sale: The Army Painter's paint ranges in `js/paints-tap.js` (see NOTES.md,
+  Decisions). Remove them, or get permission, before any commercial release.
 - Keep third-party licence notices (transformers.js and SAM: Apache-2.0; ONNX Runtime: MIT).

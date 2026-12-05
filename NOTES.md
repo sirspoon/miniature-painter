@@ -671,6 +671,20 @@
   `#title` is now visible in index.html from the start; its Open last project / Projects buttons are disabled until
   `openTitle` runs; `MP_NOTITLE` hides it at module start. Tests: project-names-test (+2: scroll), title-test (+1: the
   title is showing at DOMContentLoaded).
+- v7.8 (2026-12-05): **The Army Painter paints; Speedpaints with 3 colours; snap to paints.** The owner asked for the
+  colours from The Army Painter's downloadable posters ("not going to sell this for now, so let's get these in").
+  `js/paints-tap.js` (`BRAND_PAINTS`, `builtin: true`, after the starter and my paints in `S.paints`): Warpaints
+  Fanatic 162, Fanatic Metallics 18 (metal), Fanatic Washes 17, Fanatic Effects 13, Speedpaint 2.0 89 (`contrast: true`
+  with `shadeHex` / `hiHex`: the three faces of each paint's swatch cube on the poster). How they were sampled:
+  tools/posters/README.md. Paint editor (`colourPane`, so also Colour 2, transfers and the project screen's colour
+  sheet): a range chooser above the strip (All paints / each range; `mp-range`), "Speedpaint: 3 colours" (`mp-tri`,
+  default on; shown when the range has Speedpaints): a Speedpaint as base also sets shade and highlight, marked with
+  `p.tri` so the next ordinary base paint puts them back on auto (a shade chosen by hand stays); "🎯 Snap to paints"
+  (`mp-snap`, default off): Mix… and 📷 Photo colour give the nearest paint of the range shown (`nearestPaint`, CIE Lab
+  distance); and a 🎯 button beside the colour offering the nearest paint whenever the colour isn't one of the paints
+  shown. Colours a new model gets automatically still come from the starter paints. Built-in paints aren't in backups
+  or the Paints screen's list. Test: tools/brand-paints-test.js (14); palette-groups-test now scrolls a chip into view
+  before touching it (the taller editor pushed the chips off-screen).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.
@@ -690,6 +704,8 @@
   heavier models (inpainting) and do real-phone testing over USB.
 
 ## Decisions
+- Brand paints (v7.8): The Army Painter ranges are in by the owner's choice while the app isn't for sale. They live only in
+  `js/paints-tap.js` (+ its import in app.js and sw.js): take them out, or get permission, before any commercial release.
 - v0.8: paint directly, no selection step; what you see is what's saved. Keep it that way (the owner found the
   select-then-assign flow confusing).
 - Taps stay local (v1.1): never paint separate far-off pieces; zoomed in, prefer the piece on screen.

@@ -591,6 +591,19 @@
   project now (unticked; the model's used colours by name, pattern placement kept, models put on the saved scheme);
   Save / Don't save / Stay here (✕ = stay). Nothing to offer (on its scheme already and no other models) = no question.
   Older tests set `window.MP_NOLEAVE` (addInitScript) to skip it. Test: tools/leave-test.js (15).
+- v7.0 (2026-12-05): **Project screen colours; colour order; unused colours; ❔ Unnamed.** Owner asked for four things.
+  (1) Each scheme on the project screen shows its colours as 30 px swatches (`schemeSwatches`); a tap opens
+  `schemeColourSheet` (the usual `colourPane` on `sc.roles[name]`, ‹ › step through the scheme's colours, saved to the
+  scheme as you go). Tick box (on when models use the scheme) "Also change it on the N models using this scheme": on
+  closing (Done, ✕ or another sheet: new `S.sheetOnClose` hook in closeSheet / openSheet, which the v6.9 leave question
+  now uses too) the changed colours go into the project's colours and those models (open model re-rendered, leave
+  snapshot re-baselined). (2) Hold a colour ~0.4 s (scheme swatches or the "Part names and colours" chips) to lift it,
+  then drag (`dragSort`: pointer events; a non-passive touchmove stops scrolling once lifted; a swipe before that
+  still scrolls; the click after a drop is ignored). The order is the project's: `p.order` (names, lower case),
+  `byOrder(p, a, b)` (then A to Z), used by the project screen's lists and the palette under a model (was A to Z).
+  (3) `usedNames(ms)`: colour names painted on any of the project's models; scheme swatches and name chips of others get
+  a red outline (.unused). (4) 🧩 Parts → ❔ Unnamed (`S.unnamedOnly`, #btn-unnamed in the parts options): parts
+  without a name striped pink, named ones darkened; the parts count adds "N unnamed". Test: tools/project-colours-test.js (14).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

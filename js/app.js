@@ -6,7 +6,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '6.9';
+export const VERSION = '7.0';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1063,7 +1063,7 @@ function updateOverlay() {
   const tp = !inParts && S.mode === 'paint' && S.byParts ? S.tapPart : 0;
   const tr = Math.max(1, Math.round(Math.max(w, h) / 350)); // (its outline's width: thick enough to see on a phone)
   if (P) { // guessed parts: a tint each on what's still unpainted, and a light line between parts
-    S.ovOn = true;
+    S.ovOn = true; const NM = S.mini.partNames || {};
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x, id = P[i], p = i * 4;
       if (tp && id === tp && ((x < w - tr && P[i + tr] !== id) || (y < h - tr && P[i + tr * w] !== id) || x < tr || y < tr || P[i - tr] !== id || P[i - tr * w] !== id)) { // the part tapped in Paint (v5.0)
@@ -1076,6 +1076,10 @@ function updateOverlay() {
       if (!id) continue;
       if (sel && id === sel) { const c = PART_COLS[id % PART_COLS.length]; d[p] = c[0]; d[p + 1] = c[1]; d[p + 2] = c[2]; d[p + 3] = 175; continue; }
       if (id === S.joinSel) { const s = ((x + y) >> 2) & 1; d[p] = 255; d[p + 1] = 190; d[p + 2] = 40; d[p + 3] = s ? 190 : 110; continue; }
+      if (inParts && S.unnamedOnly) { // v7.0: ❔ Unnamed: the parts without a name striped bright, the named ones darkened
+        if (NM[id]) { d[p] = d[p + 1] = d[p + 2] = 0; d[p + 3] = 110; }
+        else { const s = ((x + y) >> (2 + (tr >> 1))) & 1; d[p] = 255; d[p + 1] = s ? 40 : 120; d[p + 2] = s ? 200 : 230; d[p + 3] = s ? 190 : 140; }
+        continue; }
       const c = PART_COLS[id % PART_COLS.length]; d[p] = c[0]; d[p + 1] = c[1]; d[p + 2] = c[2]; d[p + 3] = inParts ? (sel ? 45 : 110) : 60; // other parts dimmed while one is chosen
     }
   }
@@ -1286,7 +1290,9 @@ function updateToolOpts() {
 function updatePartsCount() {
   const P = S.mini && S.mini.parts; let n = 0;
   if (P) { const seen = new Uint8Array(256); for (let i = 0; i < P.length; i++) seen[P[i]] = 1; for (let k = 1; k < 256; k++) n += seen[k]; }
-  $('parts-count').textContent = P ? `${n} part${n === 1 ? '' : 's'}` : 'no parts yet';
+  let un = 0; if (P && S.unnamedOnly) { const N = S.mini.partNames || {}, seen = new Uint8Array(256); for (let i = 0; i < P.length; i++) seen[P[i]] = 1; for (let k = 1; k < 256; k++) if (seen[k] && !N[k]) un++; }
+  $('parts-count').textContent = P ? `${n} part${n === 1 ? '' : 's'}${S.unnamedOnly ? `, ${un} unnamed` : ''}` : 'no parts yet';
+  $('btn-unnamed').disabled = !P; $('btn-unnamed').classList.toggle('on', !!S.unnamedOnly);
   $('btn-parts-clear').disabled = !P;
   $('btn-tidy').disabled = !P || !!S.tidying;
   $('btn-namefrom').classList.toggle('hidden', !S.refN || !P); $('btn-namefrom').disabled = !!S.naming;
@@ -1765,6 +1771,8 @@ $('last-smaller').onclick = () => stepLast(-1);
 $('last-larger').onclick = () => stepLast(1);
 $('last-undo').onclick = doUndo;
 $('last-ok').onclick = finishLast;
+$('btn-unnamed').onclick = () => { S.unnamedOnly = !S.unnamedOnly; updateOverlay(); draw();
+  if (S.unnamedOnly) status('Striped: parts without a name. 🏷 Name, then tap one to name it.', 2500); };
 $('outlines').onchange = (e) => { S.outlines = e.target.checked; updateOverlay(); draw(); };
 $('btn-undo').onclick = doUndo;
 // ⛶ Full screen (v3.8): hides the browser's bars. Browsers only allow it from a tap, so once it's been switched on it
@@ -1834,7 +1842,7 @@ function renderPalette() {
   for (const v of m.labels) used[v] = 1;
   const shown = shownRoles(m, used);
   if (!shown[S.active]) { const i = shown.findIndex(v => v === 1); if (i >= 0) S.active = i; else { const j = shown.findIndex(v => v); if (j >= 0) S.active = j; } }
-  const byName = (x, y) => abc(m.roles[x], m.roles[y]);
+  const byName = (x, y) => byOrder(projById(m.projectId), m.roles[x], m.roles[y]); // (v7.0: the project's colour order, set by dragging on the project screen)
   const order = [...m.roles.keys()].filter(i => shown[i] === 1).sort(byName).concat([...m.roles.keys()].filter(i => shown[i] === 2).sort(byName));
   let also = false;
   order.forEach((i) => { const r = m.roles[i];
@@ -1873,13 +1881,14 @@ function namesToPaint(m) {
 
 // ---------- sheets ----------
 function openSheet(title, build) {
+  { const f = S.sheetOnClose; S.sheetOnClose = null; if (f) f(); } // (a sheet replaced by another: as if closed)
   $('sheet-title').textContent = title;
   const body = $('sheet-body'); body.innerHTML = '';
   build(body);
   $('sheet').classList.remove('hidden'); S.sheetAt = performance.now();
   S.sheetFromTap = performance.now() - (S.tapAt || 0) < 100; // (opened by a tap on the picture: see below)
 }
-function closeSheet() { $('sheet').classList.add('hidden'); if (S.leaveResolve) S.leaveResolve(false); } // (closing the leave question = stay)
+function closeSheet() { $('sheet').classList.add('hidden'); const f = S.sheetOnClose; S.sheetOnClose = null; if (f) f(); } // (v7.0: e.g. the leave question = stay; a scheme colour's edits go on the models)
 $('sheet-close').onclick = closeSheet;
 // A tap on the picture that opens a sheet (🏷 Name) is followed by the browser's click at the same spot, which then lands
 // on the sheet: on its backdrop (closing it) or, v5.2, on a name that opened under the finger (naming the part with a
@@ -2603,7 +2612,7 @@ async function leaveCheck() {
   if (sc && !scDiff && !others.length) { markLeaveSnap(); return true; }
   await saveNow();
   return new Promise(res => {
-    let done = false; const fin = (v) => { if (done) return; done = true; S.leaveResolve = null; closeSheet(); res(v); };
+    let done = false; const fin = (v) => { if (done) return; done = true; S.sheetOnClose = null; closeSheet(); res(v); };
     openSheet('Keep your colour changes?', (body) => {
       body.appendChild(h(`<p class="small">You changed colours on “${esc(m.name)}”. The model keeps them either way; this is about its scheme${others.length ? ' and the project’s other models' : ''}.</p>`));
       const box = h('<div class="leave-opts"></div>'); body.appendChild(box);
@@ -2642,7 +2651,7 @@ async function leaveCheck() {
         fin(true);
       };
     });
-    S.leaveResolve = fin;
+    S.sheetOnClose = () => fin(false);
   });
 }
 function openSchemes() {
@@ -2735,6 +2744,10 @@ $('btn-schemes').onclick = openSchemes;
 const lc = (s) => String(s || '').toLowerCase();
 const projById = (id) => S.projects.find(p => p.id === id) || null;
 const projKey = (p, n) => p ? Object.keys(p.paint).find(k => lc(k) === lc(n)) : undefined; // (names match whatever the case)
+// v7.0: the project's colour order (p.order: names, case aside), set by holding and dragging a colour on the project
+// screen; used there and by the colours under a model's picture. Names not in it come after, A to Z.
+function byOrder(p, a, b) { const o = p && p.order ? p.order : [], i = o.indexOf(lc(a)), j = o.indexOf(lc(b));
+  return (i < 0 ? 1e9 : i) - (j < 0 ? 1e9 : j) || abc(a, b); }
 async function saveProject(p) { p.updated = Date.now(); await DB.put('projects', p); }
 async function newProject(name, category, from = null, what = { names: true, paint: true }) {
   const p = { id: DB.uid(), name: name.trim().slice(0, 60) || 'Project', category: (category || '').trim().slice(0, 60),
@@ -2965,14 +2978,15 @@ async function openHome(view = 'projects') {
   inner.appendChild(list);
   inner.appendChild(h(`<div class="sec">Part names and colours</div>`));
   const chips = h('<div class="chips proj-names"></div>');
-  const all = [...p.names]; Object.keys(p.paint).forEach(k => { if (!all.some(x => lc(x) === lc(k))) all.push(k); }); all.sort(abc);
+  const all = [...p.names]; Object.keys(p.paint).forEach(k => { if (!all.some(x => lc(x) === lc(k))) all.push(k); }); all.sort((a, b) => byOrder(p, a, b));
+  const inUse = usedNames(ms); // (v7.0: colours painted on none of the models get a red outline)
   if (!all.length) chips.appendChild(h('<div class="small">None yet. Names given to parts (🧩 Parts → 🏷 Name) and the colours painted on the models collect here.</div>'));
   all.forEach(n => { const k = projKey(p, n);
-    const b = h(`<button class="chip" title="Rename, or take it out of the project">${k ? `<span class="sw" style="background:${p.paint[k].hex}"></span>` : ''}${esc(n)}</button>`);
-    b.onclick = () => renameSheet(p, n, 'project');
+    const b = h(`<button class="chip${inUse.has(lc(n)) ? '' : ' unused'}" data-n="${esc(n)}" title="Rename, or take it out of the project${inUse.has(lc(n)) ? '' : ' (not painted on any model)'}">${k ? `<span class="sw" style="background:${p.paint[k].hex}"></span>` : ''}${esc(n)}</button>`);
+    b.onclick = () => { if (!dragSort.justDropped()) renameSheet(p, n, 'project'); };
     chips.appendChild(b); });
-  inner.appendChild(chips);
-  if (all.length) inner.appendChild(h('<div class="small dim">Tap a name to rename it on all the models (their colours stay the same).</div>'));
+  inner.appendChild(chips); dragSort(chips, '.chip[data-n]', (names) => setOrder(p, names));
+  if (all.length) inner.appendChild(h('<div class="small dim">Tap a name to rename it on all the models (their colours stay the same). Hold one and drag to change the colours’ order. A red outline: not painted on any model.</div>'));
   const more = h('<div class="row" style="margin-top:8px"><button class="hp-addname">＋ Add a name</button></div>');
   more.querySelector('.hp-addname').onclick = async () => { const n = (prompt('Part name (e.g. Cloak, Skin, Gems):') || '').trim().slice(0, 40); if (!n) return; addProjName(p, n); await saveProject(p); openHome(p.id); };
   inner.appendChild(more);
@@ -2983,17 +2997,89 @@ async function openHome(view = 'projects') {
   const mine = schemesOf(p);
   if (!mine.length) sl.appendChild(h('<div class="small">No schemes in this project yet: save its colours as one below, or a model’s colours from Schemes at the top.</div>'));
   [...mine].sort((a, b) => (used.get(b.id) || 0) - (used.get(a.id) || 0) || b.updated - a.updated).forEach(sc => { const u = used.get(sc.id) || 0;
-    const it = h(`<div class="item sc-item${u ? ' cur' : ''}"><div class="grow"><b>${esc(sc.name)}</b>${u ? ` <span class="small dim">On ${u} model${u > 1 ? 's' : ''} here</span>` : ''}${schemeDots(sc.roles, true)}
+    const it = h(`<div class="item sc-item${u ? ' cur' : ''}"><div class="grow"><b>${esc(sc.name)}</b>${u ? ` <span class="small dim">On ${u} model${u > 1 ? 's' : ''} here</span>` : ''}${schemeSwatches(sc, p, inUse)}
       <div class="row sc-btns"><button class="hp-apply"${ms.length ? '' : ' disabled'}>Apply to all models</button><button class="hp-scmenu" title="Rename, copy to another project, delete…">⋯</button></div></div></div>`);
     it.querySelector('.hp-scmenu').onclick = () => schemeMenu(sc, () => { closeSheet(); openHome(p.id); });
+    const sw = it.querySelector('.scols'); dragSort(sw, '.scol', (names) => setOrder(p, names));
+    sw.querySelectorAll('.scol').forEach(b => b.onclick = () => { if (!dragSort.justDropped()) schemeColourSheet(sc, p, b.dataset.n); });
     it.querySelector('.hp-apply').onclick = async () => { if (!confirm(`Apply "${sc.name}" to every model in “${p.name}”? (Their other colours stay.)`)) return;
       await applySchemeToProject(sc, p); status(`Applied “${sc.name}” to every model in “${p.name}”`, 2500); openHome(p.id); };
     sl.appendChild(it); });
   inner.appendChild(sl);
+  if (mine.length) sl.after(h('<div class="small dim">Tap a colour to change it in the scheme; hold and drag to change the order.</div>'));
   const sv = h('<div class="row" style="margin-top:8px"><button class="hp-scheme" title="Keep the project’s colours as a saved scheme">💾 Save the project’s colours as a scheme</button></div>');
   sv.querySelector('.hp-scheme').onclick = async () => { if (!Object.keys(p.paint).length) { status('No colours yet', 1500); return; }
     const sc = { id: DB.uid(), name: p.name, roles: clone(p.paint), updated: Date.now(), projectId: p.id }; await DB.put('schemes', sc); S.schemes.push(sc); status(`Saved as the scheme “${p.name}”`, 2000); openHome(p.id); };
   inner.appendChild(sv);
+}
+// v7.0: the colour names painted on any of these models (case aside)
+function usedNames(ms) { const out = new Set();
+  for (const mm of ms) { const m = S.mini && S.mini.id === mm.id ? S.mini : mm, L = m.labels; if (!L) continue;
+    const used = new Uint8Array(256); for (let i = 0; i < L.length; i++) used[L[i]] = 1;
+    m.roles.forEach((r, i) => { if (used[i + 1]) out.add(lc(r)); }); }
+  return out; }
+// a scheme's colours as swatches to tap (edit) or hold and drag (order), red-outlined where no model uses them
+function schemeSwatches(sc, p, inUse) {
+  return `<span class="scols">${Object.keys(sc.roles).sort((a, b) => byOrder(p, a, b)).map(n =>
+    `<button class="scol${inUse.has(lc(n)) ? '' : ' unused'}" data-n="${esc(n)}" style="background:${sc.roles[n].hex}" title="${esc(n)}${inUse.has(lc(n)) ? '' : ' (not painted on any model)'}"></button>`).join('')}</span>`; }
+async function setOrder(p, names) {
+  const ln = names.map(lc); p.order = [...ln, ...(p.order || []).filter(n => !ln.includes(n))];
+  await saveProject(p); if (S.mini && S.mini.projectId === p.id) renderPalette(); openHome(p.id); }
+// Hold an item (~0.4 s) to lift it, then drag it along the list; onDrop(names in their new order). A tap is still a tap.
+function dragSort(box, sel, onDrop) {
+  let t = null, it = null, lifted = false, x0 = 0, y0 = 0;
+  const end = (drop) => { clearTimeout(t); t = null;
+    if (lifted && it) { it.classList.remove('lift'); box.classList.remove('sorting'); dragSort.dropAt = performance.now();
+      if (drop) onDrop([...box.querySelectorAll(sel)].map(e => e.dataset.n)); }
+    lifted = false; it = null; S.dragLift = false; };
+  box.addEventListener('pointerdown', (e) => { const el = e.target.closest(sel); if (!el || !box.contains(el)) return;
+    it = el; x0 = e.clientX; y0 = e.clientY; lifted = false;
+    t = setTimeout(() => { lifted = true; S.dragLift = true; it.classList.add('lift'); box.classList.add('sorting'); try { navigator.vibrate?.(15); } catch {} }, 400); });
+  box.addEventListener('pointermove', (e) => { if (!it) return;
+    if (!lifted) { if (Math.hypot(e.clientX - x0, e.clientY - y0) > 8) { clearTimeout(t); t = null; it = null; } return; }
+    e.preventDefault();
+    const o = document.elementFromPoint(e.clientX, e.clientY)?.closest(sel); if (!o || o === it || !box.contains(o)) return;
+    const r = o.getBoundingClientRect(), after = e.clientY > r.bottom || (e.clientY >= r.top && e.clientX > r.left + r.width / 2);
+    if (after) o.after(it); else o.before(it); });
+  box.addEventListener('pointerup', () => end(true)); box.addEventListener('pointercancel', () => end(false));
+  box.addEventListener('touchmove', (e) => { if (lifted) e.preventDefault(); }, { passive: false }); // (no scrolling while one is lifted)
+  box.addEventListener('contextmenu', (e) => { if (it || lifted) e.preventDefault(); });
+}
+dragSort.justDropped = () => performance.now() - (dragSort.dropAt || 0) < 350; // (the click after a drop isn't a tap)
+// v7.0: change a scheme's colours from the project screen, stepping through them with ‹ ›. The models on the scheme
+// (and the project's colours) take the changes when the sheet is closed, if that's ticked.
+function schemeColourSheet(sc, p, name) {
+  const names = Object.keys(sc.roles).sort((a, b) => byOrder(p, a, b)); let k = Math.max(0, names.indexOf(name));
+  const changed = new Set(); let onModels = null, saveT2 = null;
+  const save = () => { clearTimeout(saveT2); saveT2 = setTimeout(async () => { sc.updated = Date.now(); await DB.put('schemes', sc); }, 400); };
+  openSheet(`${sc.name}: colours`, async (body) => {
+    const nav = h(`<div class="row scnav"><button class="scn-prev" title="Previous colour">‹</button><span class="sw scn-sw"></span><b class="grow scn-name"></b><span class="small dim scn-pos"></span><button class="scn-next" title="Next colour">›</button></div>`);
+    body.appendChild(nav); const holder = h('<div></div>'); body.appendChild(holder);
+    const show = () => { const n = names[k]; holder.innerHTML = '';
+      nav.querySelector('.scn-name').textContent = n; nav.querySelector('.scn-pos').textContent = `${k + 1} of ${names.length}`;
+      nav.querySelector('.scn-sw').style.background = sc.roles[n].hex;
+      const pane = colourPane({ get: () => sc.roles[n], defs: () => specFromPaint({}),
+        changed: () => { changed.add(n); nav.querySelector('.scn-sw').style.background = sc.roles[n].hex; save(); },
+        base: (pp) => { const old = sc.roles[n]; sc.roles[n] = old ? { ...old, name: pp.name, hex: pp.hex, metal: !!pp.metal } : specFromPaint(pp); } });
+      holder.appendChild(pane); pane.view(); };
+    nav.querySelector('.scn-prev').onclick = () => { k = (k + names.length - 1) % names.length; show(); };
+    nav.querySelector('.scn-next').onclick = () => { k = (k + 1) % names.length; show(); };
+    show();
+    const ms = (await DB.all('minis')).filter(m => m.projectId === p.id && m.schemeId === sc.id);
+    const foot = h(`<div class="row" style="margin-top:10px"><label class="chk grow"><input type="checkbox" class="scn-models"${ms.length ? ' checked' : ' disabled'}> ${ms.length ? `Also change it on the ${ms.length} model${ms.length === 1 ? '' : 's'} using this scheme` : 'No model uses this scheme yet (Apply to all models puts it on them)'}</label><button class="primary scn-done">Done</button></div>`);
+    body.appendChild(foot); onModels = foot.querySelector('.scn-models');
+    foot.querySelector('.scn-done').onclick = () => closeSheet();
+    S.sheetOnClose = async () => { clearTimeout(saveT2); sc.updated = Date.now(); await DB.put('schemes', sc);
+      if (changed.size && onModels && onModels.checked && ms.length) {
+        for (const n of changed) { const pk = projKey(p, n); if (pk && pk !== n) delete p.paint[pk]; p.paint[pk || n] = clone(sc.roles[n]); }
+        await saveProject(p);
+        for (const m0 of ms) { const m = S.mini && S.mini.id === m0.id ? S.mini : m0;
+          for (const n of changed) { const r = m.roles.find(x => lc(x) === lc(n)); if (r) m.paint[r] = withPlace(sc.roles[n], m.paint[r]); }
+          m.updated = Date.now(); await DB.put('minis', m); if (m === S.mini) { partsChanged(); markLeaveSnap(); } }
+        status(`Changed on ${ms.length} model${ms.length === 1 ? '' : 's'}`, 2000);
+      }
+      if (!$('home').classList.contains('hidden') && S.homeView === p.id) openHome(p.id); };
+  });
 }
 const catChips = (inp) => { const cats = [...new Set(S.projects.map(q => q.category).filter(Boolean))].sort();
   const c = h('<div class="chips" style="flex-wrap:wrap"></div>');
@@ -3340,6 +3426,6 @@ async function start() {
   }
 }
 start();
-window.MP = { S, leaveCheck, updateScheme, placeTransfer, renderTransfers, newProject, schemesOf, loadLibraries, schemeMenu, sideBySideSheet, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
+window.MP = { S, leaveCheck, saveScheme: (sc) => DB.put("schemes", sc), updateScheme, placeTransfer, renderTransfers, newProject, schemesOf, loadLibraries, schemeMenu, sideBySideSheet, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
   nameFromProject, applyNames, closeHome, closeSheet, setPartName,
   blendHandles: () => { const bc = blendCtx(); if (!bc) return null; const q = blendPts(bc.P, bc.box), v = S.view, r = cv.getBoundingClientRect(), o = {}; for (const k of ["from", "to", "centre"]) if (q[k]) o[k] = [r.left + v.x + q[k][0] * v.s, r.top + v.y + q[k][1] * v.s]; return o; } };

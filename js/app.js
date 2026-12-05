@@ -6,7 +6,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '7.3';
+export const VERSION = '7.4';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -65,35 +65,45 @@ function beforeAfter() {
 // ever sees the swap. It's painted in the project's colours, as it would be when opened.
 const SWAP = ['mini', 'orig', 'prep', 'refs', 'refsDirty', 'band', 'bandKey', 'warp', 'blendBX', 'blendRefKey', 'out', 'outCv', 'cleanPrep', 'cleanFor', 'cleanKey', 'partsVer', 'stroke'];
 const newCv = (w, hh) => { const c = document.createElement('canvas'); c.width = w; c.height = hh; return c; };
-async function paintedOf(m, p) {
+// v7.4: sc: painted in that saved scheme instead (on a copy: the model itself isn't changed)
+async function paintedOf(m, p, sc = null) {
   const copy = (src) => { const c = newCv(src.width, src.height); c.getContext('2d').drawImage(src, 0, 0); return c; };
-  if (S.mini && S.orig && m.id === S.mini.id) { paintNow(true); return [copy(S.origCv), copy(S.outCv)]; }
-  migrate(m); applyProjectTo(m, p);
-  const bmp = await createImageBitmap(m.photo), w = bmp.width, hh = bmp.height, a = newCv(w, hh), g = a.getContext('2d', { willReadFrequently: true });
-  g.drawImage(bmp, 0, 0); if (!m.labels || m.labels.length !== w * hh) return [a, copy(a)];
-  const orig = g.getImageData(0, 0, w, hh), b = newCv(w, hh), keep = {};
+  const live = !!(S.mini && S.orig && m.id === S.mini.id);
+  if (live && !sc) { paintNow(true); return [copy(S.origCv), copy(S.outCv)]; }
+  if (!live) { migrate(m); applyProjectTo(m, p); } else m = S.mini;
+  if (sc) { m = { ...m, roles: [...m.roles], paint: clone(m.paint) }; applyScheme(m, sc); }
+  let a, orig, prep;
+  if (live) { a = copy(S.origCv); orig = S.orig; prep = S.prep; }
+  else { const bmp = await createImageBitmap(m.photo), w = bmp.width, hh = bmp.height, g = (a = newCv(w, hh)).getContext('2d', { willReadFrequently: true });
+    g.drawImage(bmp, 0, 0); if (!m.labels || m.labels.length !== w * hh) return [a, copy(a)];
+    orig = g.getImageData(0, 0, w, hh); prep = prepare(orig); }
+  const w = orig.width, hh = orig.height, b = newCv(w, hh), keep = {};
   for (const k of SWAP) keep[k] = S[k];
-  try { Object.assign(S, { mini: m, orig, prep: prepare(orig), refs: null, refsDirty: true, band: null, bandKey: null, warp: null, out: new ImageData(w, hh), outCv: b,
+  try { Object.assign(S, { mini: m, orig, prep, refs: null, refsDirty: true, band: null, bandKey: null, warp: null, out: new ImageData(w, hh), outCv: b,
       cleanPrep: null, cleanFor: null, cleanKey: null, partsVer: -1, stroke: null }); paintNow(true); }
   finally { Object.assign(S, keep); }
   return [a, b];
 }
-// the photos side by side along the top, the painted models beneath (each pair lined up), all at one height
-function sideBySide(pairs, names, showNames = true) {
-  const n = pairs.length, ar = pairs.map(([a]) => a.width / a.height), sumAr = ar.reduce((s, x) => s + x, 0);
-  let H = Math.min(1200, Math.max(...pairs.map(([a]) => a.height)));
-  const fit = (H) => H * sumAr + Math.round(H * 0.03) * (n + 1); // (the width: under 12,000 px and 40 M pixels, for phones)
-  while (H > 100 && (fit(H) > 12000 || fit(H) * H * 2.1 > 4e7)) H = Math.floor(H * 0.9);
-  const g = Math.round(H * 0.03), ws = ar.map(x => Math.round(H * x)), c = newCv(ws.reduce((s, x) => s + x, 0) + g * (n + 1), H * 2 + g * 3);
+// v7.4: a grid of pictures (rows of canvases), all at one height, as one image: cols[c] tags the first row's pictures
+// (top left), rows[r] the first picture of each row (bottom left). (v5.7: photos along the top, painted beneath.)
+function sideBySide(grid, cols, rows, showNames = true) {
+  const R = grid.length, ar = grid.map(row => row.map(cv => cv.width / cv.height));
+  const rowW = (H, g) => Math.max(...ar.map(rr => rr.reduce((s, x) => s + Math.round(H * x), 0) + g * (rr.length + 1)));
+  let H = Math.min(1200, Math.max(...grid.flat().map(cv => cv.height)));
+  const fits = (H) => { const g = Math.round(H * 0.03), W = rowW(H, g), T = H * R + g * (R + 1); return W <= 12000 && W * T <= 4e7; }; // (for phones)
+  while (H > 100 && !fits(H)) H = Math.floor(H * 0.9);
+  const g = Math.round(H * 0.03), c = newCv(rowW(H, g), H * R + g * (R + 1));
   const x = c.getContext('2d'); x.fillStyle = '#15171c'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high';
   const fs = Math.max(12, Math.round(H * 0.04)), pad = Math.round(fs * 0.4);
   x.font = `600 ${fs}px system-ui, sans-serif`; x.textBaseline = 'top';
   const tag = (t, ox, oy, maxW) => { while (t.length > 1 && x.measureText(t).width > maxW - pad * 4) t = t.slice(0, -2) + '…';
     const tw = x.measureText(t).width; x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(ox + pad, oy + pad, tw + pad * 2, fs + pad * 1.4);
     x.fillStyle = '#fff'; x.fillText(t, ox + pad * 2, oy + pad * 1.7); };
-  let ox = g;
-  pairs.forEach(([a, b], i) => { x.drawImage(a, ox, g, ws[i], H); x.drawImage(b, ox, g * 2 + H, ws[i], H);
-    if (showNames && names[i]) tag(names[i], ox, g, ws[i]); ox += ws[i] + g; });
+  grid.forEach((row, r) => { let ox = g; const oy = g + r * (H + g);
+    row.forEach((cv, k) => { const w = Math.round(H * ar[r][k]); x.drawImage(cv, ox, oy, w, H);
+      if (showNames && r === 0 && cols[k]) tag(cols[k], ox, oy, w);
+      if (showNames && k === 0 && rows[r]) tag(rows[r], ox, oy + H - fs - pad * 3.4, w);
+      ox += w + g; }); });
   return c;
 }
 function download(name, blobOrUrl) {
@@ -2882,33 +2892,48 @@ function applyProjectTo(m, p) {
     m.paint[r] = src; }
 }
 // ---------- 🖼 Side by side (v5.7): the project's models, photos along the top and painted beneath, as one image ----------
+// v7.4: which pictures: the original photo, each model's colours as they are, and any of the project's saved schemes;
+// the models across with one row each (one model: them side by side), ⇄ swaps rows and columns.
 async function sideBySideSheet(p, ms) {
   const added = (m) => parseInt(m.id.slice(0, -5), 36) || 0; // (ids start with the time they were made: in the order added)
-  let order = ms.slice().sort((a, b) => added(a) - added(b)).map(m => m.id), on = new Set(order), names = true, tok = 0;
-  const byId = new Map(ms.map(m => [m.id, m])), done = new Map(); // (id → [photo, painted] canvases, painted once)
+  let order = ms.slice().sort((a, b) => added(a) - added(b)).map(m => m.id), on = new Set(order), names = true, swap = false, tok = 0;
+  const scs = schemesOf(p), KINDS = [['orig', 'Original photo'], ['cur', 'Current colours'], ...scs.map(sc => [sc.id, sc.name])];
+  const label = (k) => (KINDS.find(x => x[0] === k) || [k, ''])[1], pick = new Set(['orig', 'cur']);
+  const byId = new Map(ms.map(m => [m.id, m])), done = new Map(); // ('id|kind' → canvas, painted once)
   openSheet('🖼 Side by side', (body) => {
-    body.appendChild(h('<p class="small">The photos along the top and the painted models beneath, as one image. Untick models to leave them out; ↑ moves one left.</p>'));
+    body.appendChild(h('<p class="small">The models and their colour schemes as one image. Untick models to leave them out; ↑ moves one left. Each picked row below is a row of the image (with one model, they go side by side).</p>'));
     const list = h('<div class="sbs-list"></div>'), prev = h('<div class="sbs-prev small dim">Painting the models…</div>');
-    const opts = h('<label class="chk small"><input type="checkbox" checked> Names on the photos</label>');
+    const kinds = h(`<div class="sbs-kinds"><div class="small">Show</div><div class="chips" style="flex-wrap:wrap">${KINDS.map(([k, l]) => `<button class="chip" data-k="${esc(k)}">${k === 'orig' ? '📷 ' : k === 'cur' ? '🎨 ' : ''}${esc(l)}</button>`).join('')}</div>${scs.length ? '' : '<div class="small dim">(Save colour schemes in the project to show them here too.)</div>'}</div>`);
+    const opts = h('<div class="row small"><label class="chk"><input type="checkbox" class="sbs-names" checked> Names on the picture</label><label class="chk"><input type="checkbox" class="sbs-swap"> ⇄ Swap rows and columns</label></div>');
     const save = h('<p><button class="primary sbs-save" disabled>⬇ Save image</button></p>');
-    body.append(list, opts, prev, save);
+    body.append(list, kinds, opts, prev, save);
     let img = null;
     const rows = () => { list.innerHTML = '';
       order.forEach((id, i) => { const m = byId.get(id), r = h(`<div class="sbs-row"><label class="chk"><input type="checkbox"${on.has(id) ? ' checked' : ''}></label><img src="${m.thumb}" alt=""><span class="grow">${esc(m.name)}</span><button class="sbs-up" title="Move left"${i ? '' : ' disabled'}>↑</button></div>`);
         r.querySelector('input').onchange = (e) => { e.target.checked ? on.add(id) : on.delete(id); build(); };
         r.querySelector('.sbs-up').onclick = () => { order.splice(i - 1, 0, order.splice(i, 1)[0]); rows(); build(); };
         list.appendChild(r); }); };
-    const build = async () => { const t = ++tok, ids = order.filter(id => on.has(id)); save.firstChild.disabled = true;
-      if (!ids.length) { prev.textContent = 'Tick at least one model.'; img = null; return; }
-      for (const id of ids) if (!done.has(id)) { prev.textContent = `Painting ${byId.get(id).name}…`; await new Promise(r => setTimeout(r, 20));
-        const m = id === S.mini?.id ? S.mini : await DB.get('minis', id); done.set(id, await paintedOf(m, p)); if (t !== tok) return; }
-      img = sideBySide(ids.map(id => done.get(id)), ids.map(id => byId.get(id).name), names);
+    const kview = () => kinds.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', pick.has(b.dataset.k)));
+    kinds.querySelectorAll('.chip').forEach(b => b.onclick = () => { const k = b.dataset.k; pick.has(k) ? pick.delete(k) : pick.add(k); kview(); build(); });
+    const pic = async (id, k, t) => { const key = id + '|' + k; if (done.has(key)) return done.get(key);
+      prev.textContent = `Painting ${byId.get(id).name}${k === 'orig' || k === 'cur' ? '' : ` in “${label(k)}”`}…`; await new Promise(r => setTimeout(r, 20));
+      const m = id === S.mini?.id ? S.mini : await DB.get('minis', id), sc = k === 'orig' || k === 'cur' ? null : scs.find(x => x.id === k);
+      const [a, b] = await paintedOf(m, p, sc); done.set(id + '|orig', a); if (k !== 'orig') done.set(key, b); return t === tok ? done.get(key) : null; };
+    const build = async () => { const t = ++tok, ids = order.filter(id => on.has(id)), ks = KINDS.map(x => x[0]).filter(k => pick.has(k)); save.firstChild.disabled = true;
+      if (!ids.length || !ks.length) { prev.textContent = !ids.length ? 'Tick at least one model.' : 'Pick at least one thing to show.'; img = null; prev.innerHTML = prev.textContent; return; }
+      const across = (ids.length === 1) !== swap; // (true: the schemes across, a row per model)
+      const grid = [];
+      for (const [r, a] of (across ? ids : ks).entries()) { grid.push([]);
+        for (const b of (across ? ks : ids)) { const cv = await pic(across ? a : b, across ? b : a, t); if (t !== tok) return; grid[r].push(cv); } }
+      const mName = (id) => byId.get(id).name;
+      img = across ? sideBySide(grid, ks.map(label), ids.map(mName), names) : sideBySide(grid, ids.map(mName), ks.map(label), names);
       prev.innerHTML = ''; const pv = newCv(1, 1), k = Math.min(1, 1600 / img.width); pv.width = Math.round(img.width * k); pv.height = Math.round(img.height * k);
       pv.getContext('2d').drawImage(img, 0, 0, pv.width, pv.height); prev.appendChild(pv);
       prev.appendChild(h(`<div class="small dim">${img.width} × ${img.height} pixels</div>`)); save.firstChild.disabled = false; };
-    opts.querySelector('input').onchange = (e) => { names = e.target.checked; build(); };
+    opts.querySelector('.sbs-names').onchange = (e) => { names = e.target.checked; build(); };
+    opts.querySelector('.sbs-swap').onchange = (e) => { swap = e.target.checked; build(); };
     save.firstChild.onclick = () => { if (img) img.toBlob(b => download(`${(p.name || 'project').replace(/[^\w -]+/g, '')}-side-by-side.jpg`, b), 'image/jpeg', 0.92); };
-    rows(); build();
+    rows(); kview(); build();
   });
 }
 // ---------- renaming a name (v5.6) ----------

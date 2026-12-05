@@ -233,3 +233,5 @@ select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(
 .scnav button{min-width:44px;font-size:20px;padding:4px 10px}
 .scnav .scn-sw{width:26px;height:26px;border-radius:6px;display:inline-block}
 #btn-unnamed.on{border-color:#ff50c8;box-shadow:0 0 0 1px #ff50c8;font-weight:600}
+.sbs-kinds{margin:8px 0 4px}
+.sbs-kinds .chip.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc);font-weight:600;background:#3a3220} /* v7.4: picked rows */

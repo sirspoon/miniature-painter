@@ -636,6 +636,13 @@
   keeps the reordered names in the places they had among the project's other colours (a model's or a scheme's colours
   no longer jump to the front) and re-renders the project screen only if it's showing. Test:
   tools/palette-groups-test.js (13, phone touch).
+- v7.4 (2026-12-05): **🖼 Side by side: schemes as rows.** The sheet has "Show" chips: 📷 Original photo, 🎨 Current
+  colours (as before: each model's own, in the project's colours) and each of the project's saved schemes; models across,
+  one row per pick (`sideBySide(grid, cols, rows, names)` now draws any grid: column labels top left of the first row,
+  row labels bottom left of each row's first picture; rows can differ in width). One model ticked: the picks go side by
+  side (a row per model); ⇄ Swap rows and columns flips either way. `paintedOf(m, p, sc)` paints a copy in a scheme
+  (`applyScheme` on a copy of roles/paint, so its transfers for that scheme show; the open model reuses S.orig/S.prep and
+  isn't changed). Pictures cached per model and row. Test: tools/sidebyside-test.js (13).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

@@ -4,8 +4,9 @@ import { prepare, roleRefs, render, edgeBand, surfaceWarp, hexToLab, autoColours
 import { STARTER_PAINTS, DEFAULT_ROLES } from './paints.js';
 import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
+import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '6.3';
+export const VERSION = '6.4';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -995,7 +996,8 @@ function paintNow(noDraw = false) {
   }
   S.blendBX = BX.l ? BX : null; S.blendRefKey = null; // (for the blend handles on the picture)
   // transfers: where on the picture, which area they sit on (they stay inside it), their paint, shaded like the paint under them
-  const trs = S.warp ? TR.map(t => { const sm = symbolMask(t.shape), cx = t.x * W, cy = t.y * H;
+  const trs = S.warp ? TR.map(t => { if (SYMBOLS[t.shape]?.edge) return edgeTransfer(t, W, H, areaRole);
+    const sm = symbolMask(t.shape), cx = t.x * W, cy = t.y * H;
     const ci = Math.max(0, Math.min(H - 1, Math.round(cy))) * W + Math.max(0, Math.min(W - 1, Math.round(cx))), r = areaRole[m.labels[ci]], an = (t.angle || 0) * Math.PI / 180;
     return { mask: sm.mask, S: sm.S, cx, cy, wcIdx: ci, region: S.warp.reg[ci], size: Math.max(4, t.size * Math.max(W, H)), c: Math.cos(an), s: Math.sin(an),
       curve: t.curve ?? 1, folds: t.folds ?? 0.5, op: t.opacity ?? 1, ref: r >= 0 && S.refs[r] ? S.refs[r] : 60,
@@ -1004,6 +1006,30 @@ function paintNow(noDraw = false) {
   render(S.out, S.orig, paintPrep(), m.labels, areaRole, paints, S.refs, S.stroke || window.MP_NOBAND ? null : S.band, S.warp, trs); // (MP_NOBAND: for comparing in tests)
   S.outCv.getContext('2d').putImageData(S.out, 0, 0);
   if (!noDraw) draw();
+}
+
+// v6.4: a transfer along an edge (Edge flames): the area nearest its anchor (which can be just off the part), the
+// stretch of that area's edge it runs along and how far in (edgeField, kept until the area, the anchor, the stretch or
+// the height change), and its tongues' shape (cheap, so the sliders show at once)
+const EDGE_DEFS = { size: 0.035, width: 0.6, span: 0.4, lean: 0.4, vary: 0.5, join: 0 };
+function edgeTransfer(t, W, H, areaRole) {
+  const m = S.mini, reg = S.warp.reg, M = Math.max(W, H), ax = t.x * W, ay = t.y * H;
+  let ci = -1; // (the nearest painted pixel)
+  for (let r = 0, X = Math.round(ax), Y = Math.round(ay), R = Math.round(M / 15); r <= R && ci < 0; r++) { let bd = Infinity;
+    ring(X, Y, r, W, H, (x, y) => { const i = y * W + x; if (!reg[i]) return; const d = (x - ax) ** 2 + (y - ay) ** 2; if (d < bd) { bd = d; ci = i; } }); }
+  if (ci < 0) return { edge: true, field: null };
+  const Hp = Math.max(3, (t.size ?? EDGE_DEFS.size) * M), span = (t.span ?? EDGE_DEFS.span) >= 0.999 ? Infinity : null;
+  S.edgeCache ||= new WeakMap(); let C = S.edgeCache.get(S.warp); if (!C) S.edgeCache.set(S.warp, C = new Map());
+  // (the stretch: a share of the area's whole edge, so first the whole edge's length, kept per area)
+  const reg0 = reg[ci], full = C.get('len' + reg0) ?? (() => { const f = edgeField(reg, W, H, reg0, ci % W, Math.floor(ci / W), Infinity, 0); const L = f ? f.edgeLen : 0; C.set('len' + reg0, L); return L; })();
+  const spanPx = span ?? Math.max(Hp, (t.span ?? EDGE_DEFS.span) * full), key = [reg0, Math.round(ax), Math.round(ay), Math.round(spanPx), Math.round(Hp)].join();
+  let field = C.get(key); if (!field) { field = edgeField(reg, W, H, reg0, ax, ay, spanPx, Hp + 2); C.set(key, field);
+    if (C.size > 24) for (const k of C.keys()) { if (!k.startsWith('len')) { C.delete(k); break; } } } // (sliders make a new one each step: the oldest go)
+  const r = areaRole[m.labels[ci]];
+  return { edge: true, field, H: Hp, P: Math.max(2, Hp * (t.width ?? EDGE_DEFS.width)), lean: t.lean ?? EDGE_DEFS.lean, vary: t.vary ?? EDGE_DEFS.vary, join: t.join ?? 0,
+    half: spanPx / 2, op: t.opacity ?? 1, ref: r >= 0 && S.refs[r] ? S.refs[r] : 60,
+    paint: { lab: hexToLab(t.hex), shade: t.shade ?? TR_DEFS.shade, wash: t.wash ?? TR_DEFS.wash, highlight: t.highlight ?? TR_DEFS.highlight, metal: !!t.metal,
+      shadeLab: t.shadeHex ? hexToLab(t.shadeHex) : null, washLab: t.washHex ? hexToLab(t.washHex) : null, hiLab: t.hiHex ? hexToLab(t.hiHex) : null } };
 }
 
 // ---------- overlay ----------
@@ -1870,7 +1896,7 @@ function renderTransfers() {
   // v3.8: the placed transfers first (wrapping, so all of them show), then ＋ Add, which opens the symbols to choose from
   const adding = !T.length || S.trAdd;
   if (S.trPlace) { const v = SYMBOLS[S.trPlace];
-    const r = h(`<div class="row tr-tip"><span class="grow">Tap the picture where the <b>${esc(v.name.toLowerCase())}</b> goes</span><button>Cancel</button></div>`);
+    const r = h(`<div class="row tr-tip"><span class="grow">${v.edge ? `Tap the picture on (or just by) the edge of a part where the <b>${esc(v.name.toLowerCase())}</b> go` : `Tap the picture where the <b>${esc(v.name.toLowerCase())}</b> goes`}</span><button>Cancel</button></div>`);
     r.querySelector('button').onclick = () => { S.trPlace = null; renderTransfers(); }; box.appendChild(r);
   } else if (S.trMove) box.appendChild(h(`<div class="small tr-tip">Moving: tap where it goes, or drag anywhere on the picture to slide it.</div>`));
   const list = h('<div class="chips tr-list"></div>'); // the placed ones: tap one to change it
@@ -1915,9 +1941,22 @@ function renderTransfers() {
     const inp = row.querySelector('input'); inp.oninput = () => { t[key] = map ? map.to(+inp.value) : +inp.value; row.querySelector('output').textContent = fmt(t[key]); requestPaint(); saveSoon(); };
     sl2.appendChild(row);
   };
-  pp.appendChild(shapeRow());
-  const sl2 = h('<div class="sl2"></div>'); pp.appendChild(sl2);
+  const sl2 = h('<div class="sl2"></div>');
   showT(S.trTab === 'place' ? 'place' : 'colour');
+  if (SYMBOLS[t.shape]?.edge) { // v6.4: Edge flames: along the edge nearest where it was put (✥ Move puts it on another edge)
+    pp.appendChild(h('<div class="small">Flames grow in from the part’s edge nearest where you put them (✥ Move to put them on another edge).</div>'));
+    pp.appendChild(sl2);
+    for (const k of Object.keys(EDGE_DEFS)) t[k] ??= EDGE_DEFS[k];
+    mk('size', 'Height', 0, 1000, 1, v => (Math.round(v * 1000) / 10) + '%',
+      { to: (p) => 0.005 * Math.pow(0.25 / 0.005, p / 1000), from: (v) => Math.round(1000 * Math.log(Math.max(0.005, v) / 0.005) / Math.log(0.25 / 0.005)) });
+    mk('span', 'Along the edge', 0.05, 1, 0.01, v => v >= 0.999 ? 'All round' : Math.round(v * 100) + '%');
+    mk('width', 'Spacing', 0.25, 1.6, 0.05, v => Math.round(v * 100) + '%');
+    mk('lean', 'Curl', -1, 1, 0.05, v => (v > 0 ? '↻ ' : v < 0 ? '↺ ' : '') + Math.round(Math.abs(v) * 100) + '%');
+    mk('vary', 'Uneven', 0, 1, 0.05, v => Math.round(v * 100) + '%');
+    mk('join', 'Joined', 0, 1, 0.05, v => Math.round(v * 100) + '%');
+    t.opacity ??= 1; mk('opacity', 'Opacity', 0.05, 1, 0.05, v => Math.round(v * 100) + '%');
+  } else {
+  pp.appendChild(shapeRow()); pp.appendChild(sl2);
   // v3.6: size from 0.8% to 50% of the photo, finer at the small end (each step of the slider is the same proportion)
   mk('size', 'Size', 0, 1000, 1, v => (v < 0.1 ? Math.round(v * 1000) / 10 : Math.round(v * 100)) + '%',
     { to: (p) => 0.008 * Math.pow(0.5 / 0.008, p / 1000), from: (v) => Math.round(1000 * Math.log(Math.max(0.008, v) / 0.008) / Math.log(0.5 / 0.008)) });
@@ -1927,6 +1966,7 @@ function renderTransfers() {
   mk('opacity', 'Opacity', 0.05, 1, 0.05, v => Math.round(v * 100) + '%');
   mk('curve', 'Follow surface', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
   mk('folds', 'Follow folds', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
+  }
   acts.querySelector('.tr-move').onclick = () => { S.trMove = !S.trMove; S.trPlace = null; renderTransfers(); if (S.trMove) status(MOVE_TIP, 3500); };
   // ⧉ Copy: the same transfer a little to the side, chosen and ready to move
   acts.querySelector('.tr-copy').onclick = () => { finishLast(); pushUndo();
@@ -2044,9 +2084,11 @@ function placeTransfer(x, y) {
   const m = S.mini; m.transfers ||= [];
   finishLast(); pushUndo();
   if (S.trPlace) {
-    m.transfers.push({ shape: S.trPlace, x, y, size: 0.08, angle: 0, curve: 1, folds: 0.5, hex: '#e8e2d0', metal: false });
+    const edge = SYMBOLS[S.trPlace]?.edge;
+    m.transfers.push(edge ? { shape: S.trPlace, x, y, ...EDGE_DEFS, hex: '#17171a', metal: false }
+      : { shape: S.trPlace, x, y, size: 0.08, angle: 0, curve: 1, folds: 0.5, hex: '#e8e2d0', metal: false });
     S.trSel = m.transfers.length - 1; S.trPlace = null;
-    status('Placed: change its colour, size and angle below. ↶ undoes it.', 3000);
+    status(edge ? 'Placed along the edge nearest the tap: ✥ Place sets how high, how far along and how they curl. ↶ undoes it.' : 'Placed: change its colour, size and angle below. ↶ undoes it.', 3500);
   } else { const t = m.transfers[S.trSel]; if (t) { t.x = x; t.y = y; } } // (Move stays on until ✓ Done: more taps or drags nudge it)
   requestPaint(); saveSoon(); renderTransfers(); draw();
 }
@@ -2986,7 +3028,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p><b>1. Import</b> a photo (＋ Add a model, in a project). Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
     <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Its paint is underneath, in tabs: <b>🎨 Colour</b> (the paint, or Mix… for any colour; its shade, wash and highlight colours start on auto, worked out from the base: tap Shade, Wash or Highlight to choose your own; then the finish: shading, wash, edge highlight, metallic), <b>🎨 Colour 2</b> (a pattern's second colour, with the same options), <b>◆ Pattern</b> (◐ Blend: a transition into the second colour, linear or radial, across each part or the whole colour, with From / To, Angle or Centre, or drag its points on the picture; or diamonds, checks, stripes or scales in a second colour) and <b>⋯ More</b> (save to my paints, rename, delete, outlines, schemes).</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
-    <p><b>⭐ Transfers</b> puts symbols (heart, skull, flames…) on the model: tap one, then the picture; tap a transfer on the picture to choose it: 🎨 Colour has the same options as a colour's paint, ✥ Place its size, angle and the rest. ⧉ Copy makes another; with ✥ Move on, tap where it goes or drag anywhere to slide it.</p>
+    <p><b>⭐ Transfers</b> puts symbols (heart, skull, flames…) on the model: tap one, then the picture; <b>Edge flames</b> grow in from the edge of the part nearest your tap (✥ Place: how high, how far along the edge, spacing, curl, uneven, joined into a band); tap a transfer on the picture to choose it: 🎨 Colour has the same options as a colour's paint, ✥ Place its size, angle and the rest. ⧉ Copy makes another; with ✥ Move on, tap where it goes or drag anywhere to slide it.</p>
     <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between those modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap (or scribble along) a part, <b>✨ Tidy edges</b> pulls all the outlines onto the edges in the photo, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it (a stroke takes over the part it starts on and areas in no part, never other parts, so you can carve a new part out of an old one), the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> (or a double tap on it with the Eraser) removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
     <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>
@@ -3223,6 +3265,6 @@ async function start() {
   }
 }
 start();
-window.MP = { S, updateScheme, newProject, schemesOf, loadLibraries, schemeMenu, sideBySideSheet, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
+window.MP = { S, updateScheme, placeTransfer, renderTransfers, newProject, schemesOf, loadLibraries, schemeMenu, sideBySideSheet, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
   nameFromProject, applyNames, closeHome, closeSheet, setPartName,
   blendHandles: () => { const bc = blendCtx(); if (!bc) return null; const q = blendPts(bc.P, bc.box), v = S.view, r = cv.getBoundingClientRect(), o = {}; for (const k of ["from", "to", "centre"]) if (q[k]) o[k] = [r.left + v.x + q[k][0] * v.s, r.top + v.y + q[k][1] * v.s]; return o; } };

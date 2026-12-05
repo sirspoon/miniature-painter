@@ -45,8 +45,9 @@ shading. Every area with the same colour takes the same paint.
    skull, flames, star, crescent): tap one, then the picture; it
    stays inside the part it's on and bends with it; tap a transfer on the picture (or in the list) to choose it:
    🎨 Colour (Base / Shade / Wash / Highlight and finish, as for a colour's paint), ✥ Place (Size, Angle, Opacity, Follow surface/folds), ⧉ Copy, ✥ Move (tap where it goes, or drag anywhere to slide it;
-   ✓ Done ends it), 🗑 Remove.
-   **🧩 Parts / 🎨 Paint / ⭐ Transfers** at the top of the panel switch between the modes (a model opens in Parts). Once the model
+   ✓ Done ends it), 🗑 Remove. **Edge flames** (js/edgefx.js) grow in from the edge of the part nearest the tap: ✥ Place has
+   Height, Along the edge (up to All round), Spacing, Curl, Uneven, Joined (separate licks … a solid band).
+   **🧩 Parts / 🎨 Paint / ⭐ Transfers** at the top of the panel switch between the modes (a new photo opens in Parts, a model with parts in Paint). Once the model
    has parts, Paint mode is just the colours: a tap on a part opens its colour below (outlining the part; an unpainted
    part gets a colour of its own), and the drawing tools are left to Parts. Above the colour's tabs: **This part:** moves
    the part to another colour or gives it one of its own; **⧉ Copy** / **📋 Paste** copy a colour's whole set-up (paint,
@@ -125,6 +126,7 @@ between its models, ⇄ Transfer, and older models going into "My models".
 `node tools/blend-test.js [photo]` (quick, no AI): ◐ Blend linear / radial / reversed / whole colour, dragging its points.
 `node tools/colsplit-test.js` (quick, no AI): Find parts' split by paint colour on made-up painted / unpainted pictures; `node tools/colsplit-eval.js` on the owner's saved parts (tools/out).
 `node tools/scheme-test.js [photo]` (quick, no AI): applying / updating schemes keeps colours a model has and the scheme lacks, and each project keeps its own schemes.
+`node tools/edgeflames-test.js` (quick, no AI): Edge flames along a part's edge (makes its own test picture).
 `node tools/mixer-test.js [photo]` (quick, no AI): the any-colour button opens the Mix sliders at the current colour.
 `node tools/sidebyside-test.js` (quick, no AI): 🖼 Side by side on the project screen (photos on top, painted beneath).
 `node tools/rename-test.js [photo]` (quick, no AI): renaming a name on all the project's models, this model only, joining two names.

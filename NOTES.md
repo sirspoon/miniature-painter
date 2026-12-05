@@ -517,6 +517,22 @@
 - v6.3 (2026-12-05): **Mode tabs stand out; models with parts open in Paint.** The chosen tab (Parts / Paint /
   Transfers) is filled in the accent colour with dark bold text, the others dimmed (was a thin underline). `openMini`
   opens a model in 🎨 Paint when it already has parts (`m.parts` not all 0), a fresh photo still in 🧩 Parts.
+- v6.4 (2026-12-05): **Edge flames** transfer (owner: flames like the black licks freehanded on an Ork's yellow shoulder
+  pads, along the edges of parts). js/edgefx.js (pure): `edgeField(reg, w, h, region, ax, ay, span, maxD)`: the edge
+  pixel of the area nearest the anchor (the anchor can be just off the part; app.js snaps to the nearest painted pixel
+  first), distance along the edge from it (Dijkstra over 8-connected edge pixels, signed by the first step across the
+  normal), then inwards (each pixel takes its nearest used edge pixel, true distance; Float64: a Float32 store rounded up
+  and re-queued pixels for ever), s = that edge pixel's s + the offset along its tangent, then box-blurred (not across
+  the seam) — without these two the flames had jagged steps. `flameCover(d, s, H, P, lean, vary, half, join)`: tongue k
+  every P along the edge, length H × uneven factor (tapering at the stretch's ends), half-width 0.23 (1−r)^0.9 spacings
+  (separate licks; first tries with tongues as wide as the gaps read as yellow flames on black), centre line curls with
+  lean and wavers; join adds a flare into a solid band. A transfer {shape:'edgeflames', x, y, size (height), span
+  (share of the area's whole edge; ≥ 1 all round), width (spacing / height), lean, vary, join, opacity, colour like
+  other transfers}; render.js draws it over the field's pixels, shaded like paint (no surface warp: the edge carries it).
+  `edgeTransfer` (app.js) caches fields per warp (WeakMap; key area, anchor, stretch, height; ≤ 24 kept). ✥ Place tab for
+  it: Height, Along the edge, Spacing, Curl, Uneven, Joined, Opacity. Speed: 2000 px photo, all round a big part, 5%
+  high: field 0.34 s once, then 0.1 s a slider change (Height / Along the edge recompute the field).
+  Test: tools/edgeflames-test.js (9 checks; makes its own picture).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

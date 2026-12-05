@@ -1,3 +1,4 @@
+import { flameCover } from './edgefx.js';
 // Colour maths and the "paint" renderer.
 // The photo's own lightness is used as the shading: a part keeps its shadows and highlights while taking the paint's colour.
 
@@ -373,6 +374,15 @@ export function valueBoxes(A, w, h, nv) {
 function drawTransfers(dst, prep, transfers, warp, w, h) {
   const { L: L0, D } = prep;
   for (const t of transfers) {
+    if (t.edge) { // v6.4: along an edge (edgefx.js): the pixels near it, each covered as much as the flames cover it
+      const F = t.field; if (!F) continue;
+      for (let k = 0; k < F.idx.length; k++) {
+        const al = flameCover(F.d[k], F.s[k], t.H, t.P, t.lean, t.vary, t.half, t.join) * t.op; if (al < 0.01) continue;
+        const i = F.idx[k]; WV = prep.W[i]; paintPx(T1, 0, t.paint, t.ref, Math.min(L0[i], t.ref + 10), D[i]);
+        const p = i * 4; dst[p] += (T1[0] - dst[p]) * al; dst[p + 1] += (T1[1] - dst[p + 1]) * al; dst[p + 2] += (T1[2] - dst[p + 2]) * al;
+      }
+      continue;
+    }
     const m = t.mask, S = t.S, wc = t.wcIdx;
     const w0x = warp.dx[wc] * t.curve + warp.fx[wc] * t.folds, w0y = warp.dy[wc] * t.curve + warp.fy[wc] * t.folds;
     const R = t.size * (0.75 + 0.5 * t.curve) + 6 + Math.max(w, h) / 100 * t.folds;

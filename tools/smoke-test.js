@@ -492,7 +492,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
       S.mini.parts = keep; S.selPart = 0; document.getElementById('give').checked = true; document.getElementById('snap').checked = true; MP.updateOverlay();
       return r;
     });
-    ok(ed.brushOut === 1 && ed.brushOther === 2, `Parts 🖌 Brush adds to the chosen part where there's no part, and leaves other parts alone (${ed.brushOut}, ${ed.brushOther})`);
+    ok(ed.brushOut === 1 && ed.brushOther === 1, `Parts 🖌 Brush adds to the chosen part where there's no part, and (v7.1) a stroke from inside it takes over the part it goes into (${ed.brushOut}, ${ed.brushOther})`);
     ok(ed.carve === 3 && ed.carveOther === 1, `a Brush stroke takes over the part it starts on (carving a new part: ${ed.carve}), but not a third part (${ed.carveOther})`);
     ok(ed.speck === 1, `a stray speck of another part inside it is tidied away (${ed.speck})`);
     ok(ed.on.other === 2 && ed.off.other === 2, `Parts ⌫ Eraser only rubs out the chosen part (${ed.on.other}, ${ed.off.other})`);

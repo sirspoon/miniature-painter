@@ -604,6 +604,25 @@
   (3) `usedNames(ms)`: colour names painted on any of the project's models; scheme swatches and name chips of others get
   a red outline (.unused). (4) 🧩 Parts → ❔ Unnamed (`S.unnamedOnly`, #btn-unnamed in the parts options): parts
   without a name striped pink, named ones darkened; the parts count adds "N unnamed". Test: tools/project-colours-test.js (14).
+- v7.1 (2026-12-05): **Brush from inside a part; transfers per scheme; grouped colours.** (1) 🧩 Parts → Brush: a
+  stroke started inside the chosen part used to do nothing with "Keep other parts" on once ✨ Find parts had covered
+  everything (it could only take the part it started on, i.e. its own, plus areas in no part). `strokeMay` now lets such
+  a stroke take over the first other part it goes into (`st.next`), and no third one. (2) A transfer can belong to a
+  scheme (`t.scheme` = scheme id): shown (paintNow, list, taps) only while the model is on that scheme; deleted scheme =
+  shown always. New transfers go with the model's scheme (if any); each transfer's row has "Only with “X”" /
+  "With every scheme". Saving the colours as a new scheme (Schemes → new, or the leave question) copies the transfers
+  shown only with the old scheme to the new one (`trCarry`), so nothing vanishes. Patterns already followed schemes (part
+  of a colour's spec). (3) Groups: `p.groups` (lists of lower-case names). On the project screen's names: hold and let go
+  (`dragSort`'s new onHold: held, not moved) or shift-click selects; with any selected a tap selects too; a bar shows
+  "N selected", 🔗 Group (2+ selected, not already one group; merges groups they're in) and Break up group (any selected
+  in a group; colours stay), ✕ clears. Grouped chips get an underline in the group's colour. A change in the paint editor
+  is copied to the group (`groupTick` in requestPaint diffs the colour against `S.grpSnap`, only within 800 ms of an
+  input in #pe or a blend handle drag, so schemes put on, ↶ etc. aren't copied): only the keys that changed
+  (`diffCopy`; a pattern of a new kind comes whole, placement stays theirs), on the model's colours and the project's
+  colours not on this model (others take them when opened). The scheme colour sheet does the same in `sc.roles`. Editor
+  headers say "🔗 Grouped with …". Renames / taking a name out update the groups; ⇄ Transfer copies them. Also: the click
+  after a hold is now eaten in dragSort itself (a quick tap on another chip straight after counts).
+  Tests: tools/brush-transfers-test.js (11), tools/groups-test.js (21).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

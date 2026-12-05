@@ -6,7 +6,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '7.0';
+export const VERSION = '7.1';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -806,7 +806,11 @@ const strokeLayer = (layer) => layer === 'parts' ? S.mini.parts : S.mini.labels;
 // begun on a speck of another colour seemed to do nothing (v0.9).
 function strokeMay(st, v) {
   if (st.erase || !st.protect) return true;
-  return !v || v === st.value || v === st.start;
+  if (!v || v === st.value || v === st.start || v === st.next) return true;
+  // v7.1: a Parts Brush stroke started inside the chosen part takes over the first other part it goes into, as if it
+  // had started there (before, it could only fill areas in no part, so starting inside did nothing after ✨ Find parts)
+  if (st.layer === 'parts' && st.start === st.value && !st.next) { st.next = v; return true; }
+  return false;
 }
 function dab(ix, iy) {
   const st = S.stroke; if (!st) return;
@@ -909,7 +913,7 @@ function doUndo() {
   if (u.names) S.mini.partNames = u.names;
   if (u.clean) S.mini.clean = u.clean;
   if (u.tr) { S.mini.transfers = u.tr; S.trSel = Math.min(S.trSel ?? -1, u.tr.length - 1); renderTransfers(); }
-  S.edRole = null; // the paint editor shows the restored paint
+  S.edRole = null; S.grpSnap = null; // the paint editor shows the restored paint
   S.active = Math.min(S.active, S.mini.roles.length - 1);
   partsChanged(); updateUndo();
 }
@@ -955,6 +959,7 @@ function paintPrep() {
 }
 let paintQueued = false;
 function requestPaint() {
+  groupTick(); // (v7.1: a change in the paint editor goes to the rest of the colour's group)
   if (paintQueued) return; paintQueued = true;
   requestAnimationFrame(() => { paintQueued = false; paintNow(); });
 }
@@ -987,7 +992,7 @@ function paintNow(noDraw = false) {
     S.band = edgeBand(S.orig, m.labels, isP, w, h, Math.max(3, Math.round(Math.max(w, h) / 280))); S.bandKey = pk;
     S.warp = null;
   }
-  const TR = m.transfers || [];
+  const TR = (m.transfers || []).filter(t => trShown(m, t)); // (v7.1: a transfer tied to another scheme isn't shown)
   if (!S.warp && (TR.length || paints.some(p => p && p.pat))) // (only once a pattern or transfer needs it)
     S.warp = surfaceWarp(m.labels, m.parts && m.parts.length === m.labels.length ? m.parts : null, W, H, paintPrep().L, m.shape === 'ai' ? m.depth || null : null);
   if (paints.some(p => p && p.pat && p.pat.kind === 'blend')) { // (each part's box, and each colour's)
@@ -1732,7 +1737,7 @@ const PHINTS = {
   split: 'Tap a part to break it into smaller parts (the AI takes a few seconds).',
   join: 'Tap a part, then the parts to join to it.',
   name: 'Tap a part to name it. Give parts the names of colours (Armour, Skin…) and in 🎨 Paint, 🏷 Paint parts by their names paints them all at once.',
-  brush: 'Tap a part to choose it, then drag to add to it. A stroke takes over the part it starts on (and areas in no part), never other parts. ＋ New part to draw a new one.',
+  brush: 'Tap a part to choose it, then drag to add to it. A stroke takes over the part it starts on, or (started inside the chosen part) the first part it goes into, and areas in no part; never more. ＋ New part to draw a new one.',
   erase: 'Tap a part to choose it, then drag to rub out of it (other parts are left alone; with "Give to the part next to it", the part next door takes it over).',
   none: 'Nothing chosen: drag to move the picture, pinch to zoom.',
 };
@@ -1832,6 +1837,8 @@ function shownRoles(m, used) {
   return m.roles.map((r, i) => !names.size || names.has(r.toLowerCase()) ? 1 : used[i + 1] || r === S.keepRole ? 2 : 0); // keepRole: just added with + Colour
 }
 // The colour palette: tap a colour to paint with it; tap the chosen one again to change its paint.
+// v7.1: what's done in the paint editor counts as a change to the colour, which goes to the rest of its group
+for (const ev of ['pointerdown', 'input', 'change', 'click', 'keydown']) $('pe').addEventListener(ev, () => { S.grpAt = performance.now(); }, true);
 function renderPalette() {
   const m = S.mini, box = $('chips');
   box.innerHTML = '';
@@ -1866,7 +1873,7 @@ function renderPalette() {
   else if (S.edRole !== r || S.edMini !== m) openPaintEditor(r);
   else S.edView?.(); // (its paint may have changed elsewhere, e.g. a part's name took the photo's colour)
   $('btn-byname').classList.toggle('hidden', !namesToPaint(m));
-  if (S.trMini !== m || !$('tr').children.length) renderTransfers();
+  if (S.trMini !== m || !$('tr').children.length || S.trScheme !== m.schemeId) renderTransfers(); // (v7.1: and when the scheme changes: transfers belong to schemes)
   updateByParts();
   $('scheme-name').textContent = m.schemeName ? `Scheme: ${m.schemeName}` : '';
 }
@@ -1903,23 +1910,33 @@ const refitSoon = () => requestAnimationFrame(() => { if (S.orig && S.view.fit) 
 // Single symbols on the model (mini.transfers: {shape, x, y (fractions of the photo), size (fraction of its long side),
 // angle, curve, folds, hex, metal}). Tap a symbol, then the picture: it's placed there, inside the part under it, and
 // bends with that part like a pattern. The chosen one (S.trSel) can be recoloured, resized, turned, moved or removed.
+// v7.1: a transfer can belong to a scheme (t.scheme): it shows only while the model is on that scheme. New transfers
+// belong to the model's scheme (if it has one); "With every scheme" frees one. One whose scheme was deleted shows always.
+const trScheme = (t) => t.scheme ? S.schemes.find(sc => sc.id === t.scheme) || null : null;
+const trShown = (m, t) => !trScheme(t) || t.scheme === m.schemeId;
+// the model's colours saved as a new scheme: the transfers shown only with its old scheme are copied to the new one too
+// (what's on the model stays as it looks; the old scheme keeps its own)
+function trCarry(m, id) { const T = m.transfers || [];
+  for (const t of T.filter(t => t.scheme && t.scheme === m.schemeId && trScheme(t))) T.push({ ...clone(t), scheme: id }); }
 function renderTransfers() {
-  const box = $('tr'), m = S.mini; if (!box) return; box.innerHTML = ''; S.trMini = m; if (!m) return;
-  const T = m.transfers || [];
-  if (S.trSel >= T.length) S.trSel = -1;
+  const box = $('tr'), m = S.mini; if (!box) return; box.innerHTML = ''; S.trMini = m; if (!m) return; S.trScheme = m.schemeId;
+  const T = m.transfers || [], nShown = T.filter(t => trShown(m, t)).length;
+  if (S.trSel >= T.length || (T[S.trSel] && !trShown(m, T[S.trSel]))) S.trSel = -1;
   // v3.8: the placed transfers first (wrapping, so all of them show), then ＋ Add, which opens the symbols to choose from
-  const adding = !T.length || S.trAdd;
+  const adding = !nShown || S.trAdd;
   if (S.trPlace) { const v = SYMBOLS[S.trPlace];
     const r = h(`<div class="row tr-tip"><span class="grow">${v.edge ? `Tap the picture on (or just by) the edge of a part where the <b>${esc(v.name.toLowerCase())}</b> go` : `Tap the picture where the <b>${esc(v.name.toLowerCase())}</b> goes`}</span><button>Cancel</button></div>`);
     r.querySelector('button').onclick = () => { S.trPlace = null; renderTransfers(); }; box.appendChild(r);
   } else if (S.trMove) box.appendChild(h(`<div class="small tr-tip">Moving: tap where it goes, or drag anywhere on the picture to slide it.</div>`));
   const list = h('<div class="chips tr-list"></div>'); // the placed ones: tap one to change it
-  T.forEach((t, i) => {
+  T.forEach((t, i) => { if (!trShown(m, t)) return;
     const b = h(`<button class="chip${i === S.trSel ? ' on' : ''}" title="Transfer ${i + 1}"><span class="sw" style="background:${t.hex}"></span><img src="${symbolThumb(t.shape)}" width="20" height="20" alt=""><small>${i + 1}</small></button>`);
     b.onclick = () => { S.trSel = i === S.trSel ? -1 : i; S.trMove = false; S.trAdd = false; renderTransfers(); draw(); };
     list.appendChild(b);
   });
-  if (T.length) {
+  if (T.length > nShown) { const others = [...new Set(T.filter(t => !trShown(m, t)).map(t => trScheme(t).name))];
+    box.appendChild(h(`<div class="small dim tr-hidden">${T.length - nShown} more with ${others.length === 1 ? `the scheme “${esc(others[0])}”` : 'other schemes'} (they show when the model is on ${others.length === 1 ? 'it' : 'theirs'})</div>`)); }
+  if (nShown) {
     const add = h(`<button class="chip tr-add${adding ? ' on' : ''}" title="Put a new transfer on the model">＋ Add</button>`);
     add.onclick = () => { S.trAdd = !S.trAdd; S.trPlace = null; S.trMove = false; renderTransfers(); };
     list.appendChild(add); box.appendChild(list);
@@ -1933,10 +1950,14 @@ function renderTransfers() {
     }
     box.appendChild(pick);
   }
-  if (!T.length || adding) return;
+  if (!nShown || adding) return;
   const t = T[S.trSel]; if (!t) { box.appendChild(h('<div class="small">Tap a transfer above, or on the picture, to change its colour, size or angle.</div>')); return; }
   const acts = h(`<div class="row tr-acts"><button class="tr-copy" title="Make another one just like it">⧉ Copy</button><button class="tr-move${S.trMove ? ' primary' : ''}" title="Then tap the picture where it should go, or drag anywhere on it to slide it">${S.trMove ? '✓ Done' : '✥ Move'}</button><span class="grow"></span><button class="danger tr-del" title="Remove this transfer">🗑 Remove</button></div>`);
   box.appendChild(acts);
+  { const cur = S.schemes.find(sc => sc.id === m.schemeId), own = trScheme(t);
+    if (cur || own) { const r = h(`<div class="row small tr-schemerow"><span class="grow">${own ? `Shown only with the scheme “${esc(own.name)}”` : 'Shown with every scheme'}</span><button class="tr-scheme">${own ? 'With every scheme' : `Only with “${esc(cur.name)}”`}</button></div>`);
+      r.querySelector('.tr-scheme').onclick = () => { pushUndo(); if (own) delete t.scheme; else t.scheme = cur.id; saveSoon(); renderTransfers(); };
+      box.appendChild(r); } }
   // v4.0: the chosen transfer's 🎨 Colour (Base / Shade / Wash / Highlight, the paints and its finish, as a colour's
   // paint) and ✥ Place (shape, size, angle, opacity, following the surface) in two tabs
   const tt = h(`<div class="petabs trtabs"><button data-t="colour">🎨 Colour</button><button data-t="place">✥ Place</button></div>`);
@@ -2048,7 +2069,7 @@ function blendHit(sx, sy) {
   return best;
 }
 function dragBlend(k, X, Y) {
-  const bc = blendCtx(); if (!bc) return;
+  const bc = blendCtx(); if (!bc) return; S.grpAt = performance.now(); // (a change in the editor, for its group)
   const P = bc.P, b = bc.box, [x0, y0, x1, y1] = b, pts = blendPts(P, b), clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   if (P.type !== 'radial') {
     // v5.1: From and To each go where they're dragged (the other stays put); the middle handle slides the whole blend
@@ -2094,7 +2115,7 @@ const MOVE_TIP = 'Tap where it goes, or drag anywhere on the picture to slide it
 function pickTransfer(x, y) {
   const T = S.mini.transfers || [], W = S.orig.width, H = S.orig.height, M = Math.max(W, H);
   let best = -1, bd = Infinity;
-  T.forEach((t, i) => { const d = Math.hypot((t.x - x) * W, (t.y - y) * H); if (d < Math.max(t.size * M * 0.62, 24 / S.view.s) && d < bd) { bd = d; best = i; } });
+  T.forEach((t, i) => { if (!trShown(S.mini, t)) return; const d = Math.hypot((t.x - x) * W, (t.y - y) * H); if (d < Math.max(t.size * M * 0.62, 24 / S.view.s) && d < bd) { bd = d; best = i; } });
   if (best < 0 && !T.length) { status('Tap a symbol below, then the picture where it goes', 2200); return; }
   S.trSel = best; S.trAdd = false; renderTransfers(); draw();
 }
@@ -2105,6 +2126,7 @@ function placeTransfer(x, y) {
     const edge = SYMBOLS[S.trPlace]?.edge;
     m.transfers.push(edge ? { shape: S.trPlace, x, y, ...EDGE_DEFS, hex: '#17171a', metal: false }
       : { shape: S.trPlace, x, y, size: 0.08, angle: 0, curve: 1, folds: 0.5, hex: '#e8e2d0', metal: false });
+    if (S.schemes.some(sc => sc.id === m.schemeId)) m.transfers[m.transfers.length - 1].scheme = m.schemeId; // (v7.1: it goes with the model's scheme)
     S.trSel = m.transfers.length - 1; S.trPlace = null;
     status(edge ? 'Placed along the edge nearest the tap: ✥ Place sets how high, how far along and how they curl. ↶ undoes it.' : 'Placed: change its colour, size and angle below. ↶ undoes it.', 3500);
   } else { const t = m.transfers[S.trSel]; if (t) { t.x = x; t.y = y; } } // (Move stays on until ✓ Done: more taps or drags nudge it)
@@ -2258,7 +2280,7 @@ function colourPane(api) {
 // (the pattern's second colour, once there's a pattern), ◆ Pattern, ⋯ More.
 function openPaintEditor(role) {
   const m = S.mini;
-  S.edRole = role; S.edMini = m;
+  S.edRole = role; S.edMini = m; S.grpSnap = { m, role, json: JSON.stringify(m.paint[role] || null) };
   const body = $('pe'); body.innerHTML = '';
   const cur = () => m.paint[role];
   const TABS = [['colour', '🎨 Colour'], ['colour2', '🎨 Colour 2'], ['pattern', '◆ Pattern'], ['more', '⋯ More']];
@@ -2391,8 +2413,10 @@ function peHead(role) {
   const others = parts.length - (tp ? 1 : 0);
   const line = tp ? `${nm ? '“' + esc(nm) + '”' : 'This part'}${nm.toLowerCase() === role.toLowerCase() ? '' : ` · in <b>${esc(role)}</b>`}${others ? ` <span class="dim">(+ ${others} other part${others > 1 ? 's' : ''})</span>` : ''}`
     : `<b>${esc(role)}</b>${parts.length ? ` <span class="dim">· ${parts.length} part${parts.length > 1 ? 's' : ''}</span>` : ''}`;
+  const grp = groupOf(projById(m.projectId), role), mates = grp ? grp.filter(n => n !== lc(role)).map(n => (m.roles.find(r => lc(r) === n) || n)) : [];
+  const gline = mates.length ? `<div class="small pe-grp" title="Changes to this colour are made to the others in its group too (group or ungroup on the project screen)">🔗 Grouped with ${mates.map(n => `<b>${esc(n)}</b>`).join(', ')}</div>` : '';
   const el = h(`<div class="pehead"><div class="row"><span class="grow small pe-what">${line}</span>
-    <button class="pe-copy" title="Copy this colour's set-up">⧉ Copy</button><button class="pe-paste" title="Paste a copied colour set-up here">📋 Paste</button></div>
+    <button class="pe-copy" title="Copy this colour's set-up">⧉ Copy</button><button class="pe-paste" title="Paste a copied colour set-up here">📋 Paste</button></div>${gline}
     <div class="row small pe-part hidden"><span>This part:</span><select class="grow"></select></div>
     <label class="chk small pe-clean hidden" title="Smooths out decals, freehand symbols or old paint lines on this part, so they don't show through the new paint"><input type="checkbox"> Remove markings on this part <span class="dim">(decals, symbols)</span></label>
     <div class="row small pe-pastewhere hidden"><span class="grow">Paste <b class="pe-clipname"></b> onto:</span><button data-w="all"></button><button data-w="one"></button><button data-w="x" title="Cancel">✕</button></div></div>`);
@@ -2634,7 +2658,7 @@ async function leaveCheck() {
         if (upd && upd.querySelector('input').checked) { updateScheme(sc, m); await DB.put('schemes', sc); msg.push(`updated “${sc.name}”`); }
         if (mk && mk.querySelector('input').checked) { const name = (nameIn.value || '').trim().slice(0, 60) || 'My scheme';
           target = { id: DB.uid(), name, roles: used, updated: Date.now(), projectId: P?.id }; await DB.put('schemes', target); S.schemes.push(target);
-          m.schemeId = target.id; m.schemeName = name; msg.push(`saved “${name}”`); }
+          trCarry(m, target.id); m.schemeId = target.id; m.schemeName = name; msg.push(`saved “${name}”`); }
         if (app && app.querySelector('input').checked) {
           // the colours this model uses go onto the others (same names, case aside; a pattern's placement stays theirs)
           const keep = target && (target !== sc || (upd && upd.querySelector('input').checked)) ? target : null;
@@ -2670,7 +2694,7 @@ function openSchemes() {
         const name = (prompt('Scheme name:', m.schemeName ? m.schemeName + ' 2' : 'My scheme') || '').trim(); if (!name) return;
         const up = usedPaint(m), sc = { id: DB.uid(), name, roles: Object.keys(up).length ? up : clone(m.paint), updated: Date.now(), projectId: P?.id }; // (v5.9: the colours it uses)
         await DB.put('schemes', sc); S.schemes.push(sc);
-        m.schemeId = sc.id; m.schemeName = name; saveSoon(); renderPalette(); openSchemes();
+        trCarry(m, sc.id); m.schemeId = sc.id; m.schemeName = name; saveSoon(); renderPalette(); openSchemes();
       };
     }
     body.appendChild(h(`<div class="sec">Saved schemes</div>`));
@@ -2748,10 +2772,56 @@ const projKey = (p, n) => p ? Object.keys(p.paint).find(k => lc(k) === lc(n)) : 
 // screen; used there and by the colours under a model's picture. Names not in it come after, A to Z.
 function byOrder(p, a, b) { const o = p && p.order ? p.order : [], i = o.indexOf(lc(a)), j = o.indexOf(lc(b));
   return (i < 0 ? 1e9 : i) - (j < 0 ? 1e9 : j) || abc(a, b); }
+// v7.1: grouped colours (p.groups: lists of names, case aside), grouped on the project screen. A change to one colour
+// in a group (its paint, shade, wash, highlight, finish, pattern…) is made to the others too: just that change, so
+// what differs between them stays. Breaking a group up leaves the colours as they are.
+const GROUP_COLS = ['#4ea1ff', '#f5a623', '#7ed321', '#d36cf0', '#50e3c2', '#ff7b7b', '#f8e71c', '#b0b8ff'];
+function groupOf(p, n) { return p && p.groups ? p.groups.find(g => g.includes(lc(n))) || null : null; }
+const oVal = (v) => v && typeof v === 'object' ? clone(v) : v;
+// the keys that differ between b (before) and a (after), made the same on t; a pattern of another kind comes whole
+function diffCopy(b, a, t, top = true) {
+  for (const key of new Set([...Object.keys(b), ...Object.keys(a)])) {
+    if (top && key === 'pattern') { const P0 = b.pattern, P1 = a.pattern;
+      if (JSON.stringify(P0) === JSON.stringify(P1)) continue;
+      if (!P1) delete t.pattern; else if (!P0 || !t.pattern || P0.kind !== P1.kind) t.pattern = withPlace({ pattern: P1 }, t).pattern; else diffCopy(P0, P1, t.pattern, false);
+      continue; }
+    if (JSON.stringify(b[key]) === JSON.stringify(a[key])) continue;
+    if (key in a) t[key] = oVal(a[key]); else delete t[key];
+  }
+}
+// map[name] changed from `before`: the same change to the other colours of its group in map (keys: the names it may
+// change). Returns the names changed.
+function groupSync(p, map, keys, name, before) {
+  const g = groupOf(p, name), after = map[name]; if (!g || !after || JSON.stringify(after) === JSON.stringify(before)) return [];
+  const out = [];
+  for (const k of keys) { if (k === name || !g.includes(lc(k))) continue;
+    if (!map[k] || !before) map[k] = withPlace(after, map[k]); else diffCopy(before, after, map[k]);
+    out.push(k); }
+  return out;
+}
+// the open model's paint editor: its colour as last seen, so a change to it (from anywhere: sliders, swatches, the
+// blend's handles on the picture, 📋 Paste) is spotted when it repaints and made to the rest of its group
+function groupTick() {
+  const m = S.mini, r = S.edRole, g = S.grpSnap; if (!m || !r || S.edMini !== m) return;
+  const now = JSON.stringify(m.paint[r] || null);
+  if (!g || g.m !== m || g.role !== r) { S.grpSnap = { m, role: r, json: now }; return; }
+  if (g.json === now) return;
+  const before = JSON.parse(g.json); g.json = now;
+  if (performance.now() - (S.grpAt || 0) > 800) return; // (only changes made in the editor: not a scheme put on, ↶ etc.)
+  const p = projById(m.projectId); if (!groupOf(p, r)) return;
+  const done = groupSync(p, m.paint, m.roles, r, before);
+  // members of the group on none of this model's colours: the project's colour (the other models take it when opened)
+  const pk = Object.keys(p.paint).filter(k => !m.roles.some(x => lc(x) === lc(k)));
+  if (groupSync(p, p.paint, pk, r, before).length) saveProject(p);
+  if (done.length) { S.grpSnap.json = JSON.stringify(m.paint[r] || null); setTimeout(renderPalette, 0); }
+}
+async function setGroups(p, groups) { p.groups = groups.filter(g => g.length > 1); await saveProject(p);
+  if (S.mini && S.mini.projectId === p.id) { S.edRole = null; renderPalette(); } } // (the paint editor's 🔗 line)
 async function saveProject(p) { p.updated = Date.now(); await DB.put('projects', p); }
 async function newProject(name, category, from = null, what = { names: true, paint: true }) {
   const p = { id: DB.uid(), name: name.trim().slice(0, 60) || 'Project', category: (category || '').trim().slice(0, 60),
     names: from && what.names ? [...from.names] : [], paint: from && what.paint ? clone(from.paint) : {}, created: Date.now() };
+  if (from && what.paint && from.groups) p.groups = clone(from.groups); // (v7.1)
   S.projects.push(p); await saveProject(p); return p;
 }
 function addProjName(p, n) { if (p && n && !p.names.some(x => lc(x) === lc(n))) { p.names.push(n); return true; } return false; }
@@ -2847,6 +2917,7 @@ async function renameName(p, old, nu, { all = true, keep = 'old' } = {}) {
   const m = S.mini && (!all || (p && S.mini.projectId === p.id)) && usesName(S.mini, old) ? S.mini : null;
   if (S.mini) await saveNow(); // (the project has the open model's latest colours first)
   const pspec = all && p ? renameInProject(p, old, nu, keep) : null;
+  if (all && p && p.groups) p.groups = p.groups.map(g => [...new Set(g.map(n => n === lc(old) ? lc(nu) : n))]).filter(g => g.length > 1); // (v7.1)
   let n = 0;
   if (m) { finishLast(); pushUndo(); renameIn(m, old, nu, keep, pspec); n++; }
   if (all && p) { for (const o of await DB.all('minis')) { if (o.projectId !== p.id || (S.mini && o.id === S.mini.id) || !usesName(o, old)) continue;
@@ -2887,7 +2958,8 @@ async function renameSheet(p, old, from = 'paint') {
     row.querySelector('button').onclick = go; inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
     if (from === 'project') { const rm = h('<p><button class="danger">Take it out of the project</button></p>'); body.appendChild(rm);
       rm.querySelector('button').onclick = async () => { if (!confirm(`Take “${old}” out of this project's names and colours? (Models keep theirs.)`)) return;
-        const k = projKey(p, old); p.names = p.names.filter(x => lc(x) !== lc(old)); if (k) delete p.paint[k]; await saveProject(p); closeSheet(); openHome(p.id); }; }
+        const k = projKey(p, old); p.names = p.names.filter(x => lc(x) !== lc(old)); if (k) delete p.paint[k];
+        if (p.groups) p.groups = p.groups.map(g => g.filter(n => n !== lc(old))).filter(g => g.length > 1); await saveProject(p); closeSheet(); openHome(p.id); }; }
     view();
   });
 }
@@ -2908,7 +2980,7 @@ async function adoptSchemes() {
     for (const [k, pid] of to.entries()) {
       if (k === 0) { sc.projectId = pid; await DB.put('schemes', sc); continue; }
       const c = { ...clone(sc), id: DB.uid() + k, projectId: pid }; await DB.put('schemes', c); S.schemes.push(c);
-      for (const m of minis) if (m.schemeId === sc.id && m.projectId === pid) { m.schemeId = c.id; await DB.put('minis', m); }
+      for (const m of minis) if (m.schemeId === sc.id && m.projectId === pid) { m.schemeId = c.id; (m.transfers || []).forEach(t => { if (t.scheme === sc.id) t.scheme = c.id; }); await DB.put('minis', m); }
       if (S.mini && S.mini.schemeId === sc.id && S.mini.projectId === pid) S.mini.schemeId = c.id;
     }
   }
@@ -2981,12 +3053,35 @@ async function openHome(view = 'projects') {
   const all = [...p.names]; Object.keys(p.paint).forEach(k => { if (!all.some(x => lc(x) === lc(k))) all.push(k); }); all.sort((a, b) => byOrder(p, a, b));
   const inUse = usedNames(ms); // (v7.0: colours painted on none of the models get a red outline)
   if (!all.length) chips.appendChild(h('<div class="small">None yet. Names given to parts (🧩 Parts → 🏷 Name) and the colours painted on the models collect here.</div>'));
+  // v7.1: hold a name (or shift-click it) to select it; with two or more selected, 🔗 Group ties their colours together
+  if (!S.nameSel || S.nameSel.pid !== p.id) S.nameSel = { pid: p.id, set: new Set() };
+  const sel = S.nameSel.set; for (const n of [...sel]) if (!all.some(x => lc(x) === n)) sel.delete(n);
+  const gbar = h('<div class="row grp-bar hidden"><span class="grow small grp-n"></span><button class="grp-make">🔗 Group</button><button class="grp-break">Break up group</button><button class="grp-x" title="Clear the selection">✕</button></div>');
+  const selView = () => {
+    chips.querySelectorAll('.chip[data-n]').forEach(b => { const n = lc(b.dataset.n), g = groupOf(p, n);
+      b.classList.toggle('sel', sel.has(n)); b.classList.toggle('grp', !!g);
+      b.style.setProperty('--g', g ? GROUP_COLS[p.groups.indexOf(g) % GROUP_COLS.length] : '');
+      b.title = (g ? `Grouped with ${g.filter(x => x !== n).map(x => all.find(y => lc(y) === x) || x).join(', ')}. ` : '') + (sel.size ? 'Tap to select or deselect' : `Rename, or take it out of the project${inUse.has(n) ? '' : ' (not painted on any model)'}`); });
+    const S2 = [...sel], gs = [...new Set(S2.map(n => groupOf(p, n)).filter(Boolean))];
+    const same = gs.length === 1 && S2.every(n => gs[0].includes(n));
+    gbar.classList.toggle('hidden', !sel.size);
+    gbar.querySelector('.grp-n').textContent = `${sel.size} selected${sel.size < 2 && !gs.length ? ': hold (or shift-click) another to group them' : ''}`;
+    gbar.querySelector('.grp-make').classList.toggle('hidden', sel.size < 2 || same);
+    gbar.querySelector('.grp-break').classList.toggle('hidden', !gs.length); };
+  const toggle = (n) => { n = lc(n); sel.has(n) ? sel.delete(n) : sel.add(n); selView(); try { navigator.vibrate?.(10); } catch {} };
+  gbar.querySelector('.grp-x').onclick = () => { sel.clear(); selView(); };
+  gbar.querySelector('.grp-make').onclick = async () => { const gs = (p.groups || []).filter(g => g.some(n => sel.has(n)));
+    const nu = [...new Set([...sel, ...gs.flat()])]; await setGroups(p, [...(p.groups || []).filter(g => !gs.includes(g)), nu]);
+    sel.clear(); status(`Grouped ${nu.length} colours: a change to one is made to all of them`, 3000); openHome(p.id); };
+  gbar.querySelector('.grp-break').onclick = async () => { await setGroups(p, (p.groups || []).filter(g => !g.some(n => sel.has(n))));
+    sel.clear(); status('Group broken up: the colours stay as they are', 2500); openHome(p.id); };
   all.forEach(n => { const k = projKey(p, n);
-    const b = h(`<button class="chip${inUse.has(lc(n)) ? '' : ' unused'}" data-n="${esc(n)}" title="Rename, or take it out of the project${inUse.has(lc(n)) ? '' : ' (not painted on any model)'}">${k ? `<span class="sw" style="background:${p.paint[k].hex}"></span>` : ''}${esc(n)}</button>`);
-    b.onclick = () => { if (!dragSort.justDropped()) renameSheet(p, n, 'project'); };
+    const b = h(`<button class="chip${inUse.has(lc(n)) ? '' : ' unused'}" data-n="${esc(n)}">${k ? `<span class="sw" style="background:${p.paint[k].hex}"></span>` : ''}${esc(n)}</button>`);
+    b.onclick = (e) => { if (dragSort.justDropped()) return;
+      if (e.shiftKey || e.ctrlKey || e.metaKey || sel.size) toggle(n); else renameSheet(p, n, 'project'); };
     chips.appendChild(b); });
-  inner.appendChild(chips); dragSort(chips, '.chip[data-n]', (names) => setOrder(p, names));
-  if (all.length) inner.appendChild(h('<div class="small dim">Tap a name to rename it on all the models (their colours stay the same). Hold one and drag to change the colours’ order. A red outline: not painted on any model.</div>'));
+  inner.appendChild(chips); inner.appendChild(gbar); dragSort(chips, '.chip[data-n]', (names) => setOrder(p, names), toggle); selView();
+  if (all.length) inner.appendChild(h('<div class="small dim">Tap a name to rename it on all the models (their colours stay the same). Hold one and drag to change the colours’ order; hold it and let go to select it, then hold (or shift-click) others to 🔗 group them: a change to one colour in a group is made to the rest. A red outline: not painted on any model.</div>'));
   const more = h('<div class="row" style="margin-top:8px"><button class="hp-addname">＋ Add a name</button></div>');
   more.querySelector('.hp-addname').onclick = async () => { const n = (prompt('Part name (e.g. Cloak, Skin, Gems):') || '').trim().slice(0, 40); if (!n) return; addProjName(p, n); await saveProject(p); openHome(p.id); };
   inner.appendChild(more);
@@ -3026,26 +3121,32 @@ async function setOrder(p, names) {
   const ln = names.map(lc); p.order = [...ln, ...(p.order || []).filter(n => !ln.includes(n))];
   await saveProject(p); if (S.mini && S.mini.projectId === p.id) renderPalette(); openHome(p.id); }
 // Hold an item (~0.4 s) to lift it, then drag it along the list; onDrop(names in their new order). A tap is still a tap.
-function dragSort(box, sel, onDrop) {
-  let t = null, it = null, lifted = false, x0 = 0, y0 = 0;
+// v7.1: onHold(name): held and let go without moving it (selects it, for grouping).
+function dragSort(box, sel, onDrop, onHold = null) {
+  let t = null, it = null, lifted = false, moved = false, x0 = 0, y0 = 0;
   const end = (drop) => { clearTimeout(t); t = null;
     if (lifted && it) { it.classList.remove('lift'); box.classList.remove('sorting'); dragSort.dropAt = performance.now();
-      if (drop) onDrop([...box.querySelectorAll(sel)].map(e => e.dataset.n)); }
-    lifted = false; it = null; S.dragLift = false; };
+      // the click that follows the lift isn't a tap (only that one: v7.1, a quick tap on another straight after counts)
+      const eat = (e) => { e.stopPropagation(); e.preventDefault(); }; box.addEventListener('click', eat, { capture: true, once: true });
+      setTimeout(() => box.removeEventListener('click', eat, { capture: true }), 300);
+      if (drop && moved) onDrop([...box.querySelectorAll(sel)].map(e => e.dataset.n));
+      else if (drop && onHold) onHold(it.dataset.n); }
+    lifted = false; moved = false; it = null; S.dragLift = false; };
   box.addEventListener('pointerdown', (e) => { const el = e.target.closest(sel); if (!el || !box.contains(el)) return;
-    it = el; x0 = e.clientX; y0 = e.clientY; lifted = false;
+    if (e.button > 0 || e.shiftKey || e.ctrlKey || e.metaKey) return; // (shift-click: selects, no lifting)
+    it = el; x0 = e.clientX; y0 = e.clientY; lifted = false; moved = false;
     t = setTimeout(() => { lifted = true; S.dragLift = true; it.classList.add('lift'); box.classList.add('sorting'); try { navigator.vibrate?.(15); } catch {} }, 400); });
   box.addEventListener('pointermove', (e) => { if (!it) return;
     if (!lifted) { if (Math.hypot(e.clientX - x0, e.clientY - y0) > 8) { clearTimeout(t); t = null; it = null; } return; }
     e.preventDefault();
     const o = document.elementFromPoint(e.clientX, e.clientY)?.closest(sel); if (!o || o === it || !box.contains(o)) return;
     const r = o.getBoundingClientRect(), after = e.clientY > r.bottom || (e.clientY >= r.top && e.clientX > r.left + r.width / 2);
-    if (after) o.after(it); else o.before(it); });
+    if (after) { if (o.nextElementSibling !== it) { o.after(it); moved = true; } } else if (o.previousElementSibling !== it) { o.before(it); moved = true; } });
   box.addEventListener('pointerup', () => end(true)); box.addEventListener('pointercancel', () => end(false));
   box.addEventListener('touchmove', (e) => { if (lifted) e.preventDefault(); }, { passive: false }); // (no scrolling while one is lifted)
   box.addEventListener('contextmenu', (e) => { if (it || lifted) e.preventDefault(); });
 }
-dragSort.justDropped = () => performance.now() - (dragSort.dropAt || 0) < 350; // (the click after a drop isn't a tap)
+dragSort.justDropped = () => false; // (v7.1: the click after a lift is stopped in dragSort itself)
 // v7.0: change a scheme's colours from the project screen, stepping through them with ‹ ›. The models on the scheme
 // (and the project's colours) take the changes when the sheet is closed, if that's ticked.
 function schemeColourSheet(sc, p, name) {
@@ -3055,11 +3156,16 @@ function schemeColourSheet(sc, p, name) {
   openSheet(`${sc.name}: colours`, async (body) => {
     const nav = h(`<div class="row scnav"><button class="scn-prev" title="Previous colour">‹</button><span class="sw scn-sw"></span><b class="grow scn-name"></b><span class="small dim scn-pos"></span><button class="scn-next" title="Next colour">›</button></div>`);
     body.appendChild(nav); const holder = h('<div></div>'); body.appendChild(holder);
-    const show = () => { const n = names[k]; holder.innerHTML = '';
+    let before = null;
+    const show = () => { const n = names[k]; holder.innerHTML = ''; before = clone(sc.roles[n] || null);
+      const mates = (groupOf(p, n) || []).filter(x => x !== lc(n)).map(x => names.find(y => lc(y) === x) || x);
+      if (mates.length) holder.appendChild(h(`<div class="small pe-grp">🔗 Grouped with ${mates.map(x => `<b>${esc(x)}</b>`).join(', ')}: changes go to them too</div>`));
       nav.querySelector('.scn-name').textContent = n; nav.querySelector('.scn-pos').textContent = `${k + 1} of ${names.length}`;
       nav.querySelector('.scn-sw').style.background = sc.roles[n].hex;
       const pane = colourPane({ get: () => sc.roles[n], defs: () => specFromPaint({}),
-        changed: () => { changed.add(n); nav.querySelector('.scn-sw').style.background = sc.roles[n].hex; save(); },
+        changed: () => { changed.add(n); nav.querySelector('.scn-sw').style.background = sc.roles[n].hex;
+          for (const x of groupSync(p, sc.roles, Object.keys(sc.roles), n, before)) changed.add(x); // (v7.1: and the rest of its group)
+          before = clone(sc.roles[n]); save(); },
         base: (pp) => { const old = sc.roles[n]; sc.roles[n] = old ? { ...old, name: pp.name, hex: pp.hex, metal: !!pp.metal } : specFromPaint(pp); } });
       holder.appendChild(pane); pane.view(); };
     nav.querySelector('.scn-prev').onclick = () => { k = (k + names.length - 1) % names.length; show(); };
@@ -3184,12 +3290,12 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
   add('Restore from back-up file', () => { closeSheet(); $('file-json').click(); });
   add('About, licence & credits', openAbout);
   add('How to use', () => openSheet('How to use', (b) => b.appendChild(h(`<div class="small" style="font-size:14px;color:var(--text)">
-    <p><b>0. Projects</b> (☰, the title screen): a project holds the models of one army, team or game, grouped by its category. It keeps their part names and colours: a new model starts with them, naming a part offers them (with their colours), and a colour changed on one model is used on the others. ⇄ Transfer starts a new project with another's part names and colours.</p>
+    <p><b>0. Projects</b> (☰, the title screen): a project holds the models of one army, team or game, grouped by its category. It keeps their part names and colours: a new model starts with them, naming a part offers them (with their colours), and a colour changed on one model is used on the others. ⇄ Transfer starts a new project with another's part names and colours. On a project's screen, hold a colour's name and drag to change the order; hold it and let go (or shift-click) to select it, select others the same way, then <b>🔗 Group</b>: a change to one colour in a group is made to the others too (Break up group leaves them as they are).</p>
     <p><b>1. Import</b> a photo (＋ Add a model, in a project). Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
     <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Its paint is underneath, in tabs: <b>🎨 Colour</b> (the paint, or Mix… for any colour; its shade, wash and highlight colours start on auto, worked out from the base: tap Shade, Wash or Highlight to choose your own; then the finish: shading, wash, edge highlight, metallic), <b>🎨 Colour 2</b> (a pattern's second colour, with the same options), <b>◆ Pattern</b> (◐ Blend: a transition into the second colour, linear or radial, across each part or the whole colour, with From / To, Angle or Centre, or drag its points on the picture; or diamonds, checks, stripes or scales in a second colour) and <b>⋯ More</b> (save to my paints, rename, delete, outlines, schemes).</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
-    <p><b>⭐ Transfers</b> puts symbols (heart, skull, flames…) on the model: tap one, then the picture; <b>Edge flames</b> grow in from the edge of the part nearest your tap (✥ Place: how high, how far along the edge, spacing, thickness, curl, uneven, joined into a band, and skipping small bits in the way such as spikes or bullet holes); tap a transfer on the picture to choose it: 🎨 Colour has the same options as a colour's paint, ✥ Place its size, angle and the rest. ⧉ Copy makes another; with ✥ Move on, tap where it goes or drag anywhere to slide it.</p>
-    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between those modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap (or scribble along) a part, <b>✨ Tidy edges</b> pulls all the outlines onto the edges in the photo, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it (a stroke takes over the part it starts on and areas in no part, never other parts, so you can carve a new part out of an old one), the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> (or a double tap on it with the Eraser) removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
+    <p><b>⭐ Transfers</b> puts symbols (heart, skull, flames…) on the model: tap one, then the picture; <b>Edge flames</b> grow in from the edge of the part nearest your tap (✥ Place: how high, how far along the edge, spacing, thickness, curl, uneven, joined into a band, and skipping small bits in the way such as spikes or bullet holes); tap a transfer on the picture to choose it: 🎨 Colour has the same options as a colour's paint, ✥ Place its size, angle and the rest. ⧉ Copy makes another; with ✥ Move on, tap where it goes or drag anywhere to slide it. A transfer added while the model is on a saved scheme shows only with that scheme (its row has <b>With every scheme</b> to show it on all of them).</p>
+    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between those modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap (or scribble along) a part, <b>✨ Tidy edges</b> pulls all the outlines onto the edges in the photo, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it (a stroke takes over the part it starts on, or, started inside the chosen part, the first part it goes into, and areas in no part, never more, so you can carve a new part out of an old one), the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> (or a double tap on it with the Eraser) removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
     <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>
     <p><b>Snap to edges</b> keeps taps and Brush strokes inside the sculpt's lines (crevices, rims). <b>Keep other colours</b> stops taps and Brush strokes spreading over colours already there (only the colour you start on is replaced). Untick either for free painting. The Eraser always rubs out exactly what's under it.</p>

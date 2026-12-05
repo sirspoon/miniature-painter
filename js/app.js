@@ -6,7 +6,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '7.6';
+export const VERSION = '7.7';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -3085,10 +3085,14 @@ function projectFor() { return S.project || S.projects.slice().sort((a, b) => b.
 // the title screen: the projects (by category), or one project's models, part names and colours
 function closeHome() { $('home').classList.add('hidden'); }
 async function openHome(view = 'projects') {
-  const box = $('home'), tok = S.homeTok = (S.homeTok || 0) + 1; S.homeView = view;
-  box.innerHTML = ''; box.classList.remove('hidden');
+  const box = $('home'), tok = S.homeTok = (S.homeTok || 0) + 1;
+  // v7.7: the same screen drawn again (after a colour sheet, a rename…) stays scrolled where it was
+  const keep = S.homeView === view && !box.classList.contains('hidden') ? box.scrollTop : 0; S.homeView = view;
+  box.classList.remove('hidden');
   const minis = (await DB.all('minis')).sort((a, b) => b.updated - a.updated);
   if (tok !== S.homeTok) return; // (opened again meanwhile)
+  box.innerHTML = ''; // (cleared only now, with the new screen ready to draw: no blank flash)
+  queueMicrotask(() => { if (tok === S.homeTok) box.scrollTop = keep; }); // (once it's drawn, below)
   const p = view === 'projects' ? null : projById(view);
   const inner = h('<div class="home-in"></div>'); box.appendChild(inner);
   const head = h(`<div class="home-head">${p ? '<button class="hb-back">← Projects</button>' : '<button class="hb-title" title="The title screen">⌂</button><h2>Mini Painter</h2>'}<span class="grow"></span>${S.mini ? '<button class="hb-close" title="Back to the model">✕</button>' : ''}</div>`);
@@ -3592,6 +3596,7 @@ async function importFromHash() {
 // screen), 📁 Projects, ⚙ Settings (nothing in it yet). ⌂ on the projects list comes back to it.
 function openTitle() {
   if (window.MP_NOTITLE) return; // (tests that don't use it)
+  $('tt-projects').disabled = false;
   const p = S.mini ? projById(S.mini.projectId) : projectFor();
   $('tt-ver').textContent = `Version ${VERSION}`;
   $('tt-last').disabled = !p;
@@ -3599,6 +3604,9 @@ function openTitle() {
   $('title').classList.remove('hidden');
 }
 const closeTitle = () => $('title').classList.add('hidden');
+// v7.7: the title screen is in the page from the start (index.html), so nothing else shows first; its buttons wake up
+// once the projects are loaded (openTitle)
+if (window.MP_NOTITLE) closeTitle(); else $('tt-ver').textContent = `Version ${VERSION}`;
 $('tt-last').onclick = () => { const p = S.mini ? projById(S.mini.projectId) : projectFor(); if (!p) return;
   closeTitle(); if (S.mini) closeHome(); else openHome(p.id); };
 $('tt-projects').onclick = () => { closeTitle(); openHome('projects'); };

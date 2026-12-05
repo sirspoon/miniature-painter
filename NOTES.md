@@ -664,6 +664,13 @@
   (`paintedOf`, one by one; saved on the DB copy, only those two fields). The projects list uses it too. Also fixed:
   ↶ after putting a scheme on now puts the model back on its old scheme (pushUndo keeps schemeId/Name); that was why
   scheme-test failed now and then. Test: tools/model-cards-test.js (6).
+- v7.7 (2026-12-05): **Project screen keeps its scroll; title screen first.** (1) openHome drawing the same view again
+  (after a colour sheet, rename, group…) keeps `#home`'s scrollTop (restored in a microtask once drawn), and the old
+  screen is only cleared once the new one is ready (no blank flash); another view starts at the top. (2) The title
+  screen showed only after the libraries and the last model had loaded (the empty stage / projects list showed first).
+  `#title` is now visible in index.html from the start; its Open last project / Projects buttons are disabled until
+  `openTitle` runs; `MP_NOTITLE` hides it at module start. Tests: project-names-test (+2: scroll), title-test (+1: the
+  title is showing at DOMContentLoaded).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

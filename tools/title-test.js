@@ -8,7 +8,12 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   const b = await chromium.launch(); const ctx = await b.newContext({ ...devices['Pixel 7'] }); const page = await ctx.newPage(), cdp = await ctx.newCDPSession(page);
   await page.addInitScript(() => { window.MP_NOLEAVE = true; });
   page.on('pageerror', e => { console.log('ERR', e.message); fails++; });
+  // (what shows at the first moment: recorded as soon as the page's elements exist)
+  await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => { const t = document.getElementById('title');
+    window.__first = { title: getComputedStyle(t).display !== 'none' && t.getBoundingClientRect().height > 0, mp: !!window.MP && !!window.MP.S.projects.length }; }));
   await page.goto('http://localhost:8765/'); await page.evaluate(() => { indexedDB.deleteDatabase('mini-painter'); localStorage.clear(); }); await page.reload(); await page.waitForTimeout(1200);
+  const first = await page.evaluate(() => window.__first);
+  ok(first && first.title, `the title screen is there from the first moment (nothing else shows before it): ${JSON.stringify(first)}`);
   ok(await page.isVisible('#title') && /By SirSpoon/i.test(await page.textContent('#title .by-sirspoon')), 'the app opens on the title screen, "By SirSpoon" under the name');
   ok(await page.isDisabled('#tt-last') && /No projects yet/.test(await page.textContent('#tt-last')), 'with no projects, Open last project is greyed out');
   await page.tap('#tt-settings'); await page.waitForTimeout(300);

@@ -628,6 +628,14 @@
   `schemeColourSheet(null, p, name)` now edits the project's own colours (`p.paint`, saved with saveProject), ‹ › through
   them, "Also change it on the project's N models now" (ticked) applies on close; ✎ Rename or take out of the
   project… is in the sheet; a name without a colour still opens Rename. Test: tools/project-names-test.js (8, phone touch).
+- v7.3 (2026-12-05): **Reorder and group in the Paint tab too.** The owner kept v7.2 (tap a name = its colour) and
+  asked for the project screen's hold-and-drag order and grouping on the colours under a model's picture. The
+  selection bar is now `groupUI(p, sel, box, tip, after)`, used by both (project screen: `S.nameSel`; palette:
+  `S.palSel` per model, bar `#pal-grp` after #chips, rebuilt with renderPalette; with any selected a tap selects instead
+  of choosing). `dragSort` is attached to #chips once (module level; callbacks use the current model). `setOrder` now
+  keeps the reordered names in the places they had among the project's other colours (a model's or a scheme's colours
+  no longer jump to the front) and re-renders the project screen only if it's showing. Test:
+  tools/palette-groups-test.js (13, phone touch).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

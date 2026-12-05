@@ -6,7 +6,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '7.2';
+export const VERSION = '7.3';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1837,12 +1837,17 @@ function shownRoles(m, used) {
   return m.roles.map((r, i) => !names.size || names.has(r.toLowerCase()) ? 1 : used[i + 1] || r === S.keepRole ? 2 : 0); // keepRole: just added with + Colour
 }
 // The colour palette: tap a colour to paint with it; tap the chosen one again to change its paint.
+// v7.3: the colours under the picture: hold and drag to reorder, hold and let go to select (listeners added once)
+dragSort($('chips'), '.chip.pal', (names) => { const p = S.mini && projById(S.mini.projectId); if (p) setOrder(p, names); }, (n) => S.palUI?.toggle(n));
 // v7.1: what's done in the paint editor counts as a change to the colour, which goes to the rest of its group
 for (const ev of ['pointerdown', 'input', 'change', 'click', 'keydown']) $('pe').addEventListener(ev, () => { S.grpAt = performance.now(); }, true);
 function renderPalette() {
   const m = S.mini, box = $('chips');
   box.innerHTML = '';
   if (!m) return;
+  const proj = projById(m.projectId);
+  if (!S.palSel || S.palSel.mid !== m.id) S.palSel = { mid: m.id, set: new Set() };
+  for (const n of [...S.palSel.set]) if (!m.roles.some(r => lc(r) === n)) S.palSel.set.delete(n);
   if (S.active >= m.roles.length) S.active = Math.max(0, m.roles.length - 1);
   if (m.parts && m.partNames) for (const n of new Set(Object.values(m.partNames))) ensureRole(n); // (names given before v2.5)
   const used = new Uint8Array(256);
@@ -1856,12 +1861,16 @@ function renderPalette() {
     if (shown[i] === 2 && !also) { also = true; box.appendChild(h('<span class="small also" title="Colours on the model (or just added) that no part is named after">Other colours:</span>')); }
     const p = m.paint[r];
     const b = document.createElement('button');
-    b.className = 'chip pal' + (i === S.active ? ' on' : '') + (used[i + 1] ? ' used' : '');
+    b.className = 'chip pal' + (i === S.active ? ' on' : '') + (used[i + 1] ? ' used' : ''); b.dataset.n = r;
     b.innerHTML = `<span class="sw" style="background:${p ? p.hex : UNPAINTED_BG}"></span>${esc(r)}`;
-    b.title = i === S.active ? 'Its paint is below' : S.byParts ? `Show ${r}'s paint` : `Paint with ${r}`;
-    b.onclick = () => { if (i !== S.active) setActive(i); };
+    b.onclick = (e) => { if (proj && (e.shiftKey || e.ctrlKey || e.metaKey || S.palSel.set.size)) { S.palUI.toggle(r); return; } if (i !== S.active) setActive(i); };
     box.appendChild(b);
   });
+  // v7.3: hold a colour and drag to change the order, or hold and let go (or shift-click) to select it for 🔗 Group,
+  // as on the project screen
+  $('pal-grp')?.remove();
+  if (proj) { const ui = S.palUI = groupUI(proj, S.palSel.set, box, (n) => S.palSel.set.size ? 'Tap to select or deselect' : n === lc(m.roles[S.active]) ? 'Its paint is below' : S.byParts ? 'Show its paint' : 'Paint with it', renderPalette);
+    ui.bar.id = 'pal-grp'; box.after(ui.bar); ui.view(); } else S.palUI = null;
   const nb = document.createElement('button'); nb.className = 'chip'; nb.textContent = '+ Colour';
   nb.onclick = addRole;
   box.appendChild(nb);
@@ -2817,6 +2826,32 @@ function groupTick() {
 }
 async function setGroups(p, groups) { p.groups = groups.filter(g => g.length > 1); await saveProject(p);
   if (S.mini && S.mini.projectId === p.id) { S.edRole = null; renderPalette(); } } // (the paint editor's 🔗 line)
+// v7.3 (from v7.1's project screen): selecting colours to group, in the project screen's names and the colours under a
+// model's picture. box: its items have data-n (the name); sel: a Set of lower-case names (kept by the caller across
+// re-renders); tip(n): an item's title; after(): once grouped or broken up. Returns the bar, view() and toggle(name).
+function groupUI(p, sel, box, tip, after) {
+  const bar = h('<div class="row grp-bar hidden"><span class="grow small grp-n"></span><button class="grp-make">🔗 Group</button><button class="grp-break">Break up group</button><button class="grp-x" title="Clear the selection">✕</button></div>');
+  const shown = (n) => box.querySelector(`[data-n="${CSS.escape(n)}"]`)?.dataset.n || [...box.querySelectorAll('[data-n]')].find(e => lc(e.dataset.n) === n)?.dataset.n || n;
+  const view = () => {
+    box.querySelectorAll('[data-n]').forEach(b => { const n = lc(b.dataset.n), g = groupOf(p, n);
+      b.classList.toggle('sel', sel.has(n)); b.classList.toggle('grp', !!g);
+      b.style.setProperty('--g', g ? GROUP_COLS[p.groups.indexOf(g) % GROUP_COLS.length] : '');
+      b.title = (g ? `Grouped with ${g.filter(x => x !== n).map(shown).join(', ')}. ` : '') + tip(n); });
+    const S2 = [...sel], gs = [...new Set(S2.map(n => groupOf(p, n)).filter(Boolean))];
+    const same = gs.length === 1 && S2.every(n => gs[0].includes(n));
+    bar.classList.toggle('hidden', !sel.size);
+    bar.querySelector('.grp-n').textContent = `${sel.size} selected${sel.size < 2 && !gs.length ? ': hold (or shift-click) another to group them' : ''}`;
+    bar.querySelector('.grp-make').classList.toggle('hidden', sel.size < 2 || same);
+    bar.querySelector('.grp-break').classList.toggle('hidden', !gs.length); };
+  const toggle = (n) => { n = lc(n); sel.has(n) ? sel.delete(n) : sel.add(n); view(); try { navigator.vibrate?.(10); } catch {} };
+  bar.querySelector('.grp-x').onclick = () => { sel.clear(); view(); };
+  bar.querySelector('.grp-make').onclick = async () => { const gs = (p.groups || []).filter(g => g.some(n => sel.has(n)));
+    const nu = [...new Set([...sel, ...gs.flat()])]; sel.clear(); await setGroups(p, [...(p.groups || []).filter(g => !gs.includes(g)), nu]);
+    status(`Grouped ${nu.length} colours: a change to one is made to all of them`, 3000); after(); };
+  bar.querySelector('.grp-break').onclick = async () => { const keep = (p.groups || []).filter(g => !g.some(n => sel.has(n))); sel.clear(); await setGroups(p, keep);
+    status('Group broken up: the colours stay as they are', 2500); after(); };
+  return { bar, view, toggle };
+}
 async function saveProject(p) { p.updated = Date.now(); await DB.put('projects', p); }
 async function newProject(name, category, from = null, what = { names: true, paint: true }) {
   const p = { id: DB.uid(), name: name.trim().slice(0, 60) || 'Project', category: (category || '').trim().slice(0, 60),
@@ -3056,25 +3091,7 @@ async function openHome(view = 'projects') {
   // v7.1: hold a name (or shift-click it) to select it; with two or more selected, 🔗 Group ties their colours together
   if (!S.nameSel || S.nameSel.pid !== p.id) S.nameSel = { pid: p.id, set: new Set() };
   const sel = S.nameSel.set; for (const n of [...sel]) if (!all.some(x => lc(x) === n)) sel.delete(n);
-  const gbar = h('<div class="row grp-bar hidden"><span class="grow small grp-n"></span><button class="grp-make">🔗 Group</button><button class="grp-break">Break up group</button><button class="grp-x" title="Clear the selection">✕</button></div>');
-  const selView = () => {
-    chips.querySelectorAll('.chip[data-n]').forEach(b => { const n = lc(b.dataset.n), g = groupOf(p, n);
-      b.classList.toggle('sel', sel.has(n)); b.classList.toggle('grp', !!g);
-      b.style.setProperty('--g', g ? GROUP_COLS[p.groups.indexOf(g) % GROUP_COLS.length] : '');
-      b.title = (g ? `Grouped with ${g.filter(x => x !== n).map(x => all.find(y => lc(y) === x) || x).join(', ')}. ` : '') + (sel.size ? 'Tap to select or deselect' : `${projKey(p, n) ? 'Change its colour, rename it' : 'Rename it'}, or take it out of the project${inUse.has(n) ? '' : ' (not painted on any model)'}`); });
-    const S2 = [...sel], gs = [...new Set(S2.map(n => groupOf(p, n)).filter(Boolean))];
-    const same = gs.length === 1 && S2.every(n => gs[0].includes(n));
-    gbar.classList.toggle('hidden', !sel.size);
-    gbar.querySelector('.grp-n').textContent = `${sel.size} selected${sel.size < 2 && !gs.length ? ': hold (or shift-click) another to group them' : ''}`;
-    gbar.querySelector('.grp-make').classList.toggle('hidden', sel.size < 2 || same);
-    gbar.querySelector('.grp-break').classList.toggle('hidden', !gs.length); };
-  const toggle = (n) => { n = lc(n); sel.has(n) ? sel.delete(n) : sel.add(n); selView(); try { navigator.vibrate?.(10); } catch {} };
-  gbar.querySelector('.grp-x').onclick = () => { sel.clear(); selView(); };
-  gbar.querySelector('.grp-make').onclick = async () => { const gs = (p.groups || []).filter(g => g.some(n => sel.has(n)));
-    const nu = [...new Set([...sel, ...gs.flat()])]; await setGroups(p, [...(p.groups || []).filter(g => !gs.includes(g)), nu]);
-    sel.clear(); status(`Grouped ${nu.length} colours: a change to one is made to all of them`, 3000); openHome(p.id); };
-  gbar.querySelector('.grp-break').onclick = async () => { await setGroups(p, (p.groups || []).filter(g => !g.some(n => sel.has(n))));
-    sel.clear(); status('Group broken up: the colours stay as they are', 2500); openHome(p.id); };
+  const { bar: gbar, view: selView, toggle } = groupUI(p, sel, chips, (n) => sel.size ? 'Tap to select or deselect' : `${projKey(p, n) ? 'Change its colour, rename it' : 'Rename it'}, or take it out of the project${inUse.has(n) ? '' : ' (not painted on any model)'}`, () => openHome(p.id));
   all.forEach(n => { const k = projKey(p, n);
     const b = h(`<button class="chip${inUse.has(lc(n)) ? '' : ' unused'}" data-n="${esc(n)}">${k ? `<span class="sw" style="background:${p.paint[k].hex}"></span>` : ''}${esc(n)}</button>`);
     b.onclick = (e) => { if (dragSort.justDropped()) return;
@@ -3117,9 +3134,13 @@ function usedNames(ms) { const out = new Set();
 function schemeSwatches(sc, p, inUse) {
   return `<span class="scols">${Object.keys(sc.roles).sort((a, b) => byOrder(p, a, b)).map(n =>
     `<button class="scol${inUse.has(lc(n)) ? '' : ' unused'}" data-n="${esc(n)}" style="background:${sc.roles[n].hex}" title="${esc(n)}${inUse.has(lc(n)) ? '' : ' (not painted on any model)'}"></button>`).join('')}</span>`; }
+// names: some of the project's colours in their new order (v7.3: they keep the places they had among the others, so
+// reordering a model's colours or a scheme's doesn't push the rest to the back)
 async function setOrder(p, names) {
-  const ln = names.map(lc); p.order = [...ln, ...(p.order || []).filter(n => !ln.includes(n))];
-  await saveProject(p); if (S.mini && S.mini.projectId === p.id) renderPalette(); openHome(p.id); }
+  const ln = names.map(lc), full = [...new Set([...(p.order || []), ...p.names.map(lc), ...Object.keys(p.paint).map(lc), ...ln])].sort((a, b) => byOrder(p, a, b));
+  const at = full.map((n, i) => ln.includes(n) ? i : -1).filter(i => i >= 0); at.forEach((i, k) => { full[i] = ln[k]; }); p.order = full;
+  await saveProject(p); if (S.mini && S.mini.projectId === p.id) renderPalette();
+  if (!$('home').classList.contains('hidden') && S.homeView === p.id) openHome(p.id); }
 // Hold an item (~0.4 s) to lift it, then drag it along the list; onDrop(names in their new order). A tap is still a tap.
 // v7.1: onHold(name): held and let go without moving it (selects it, for grouping).
 function dragSort(box, sel, onDrop, onHold = null) {
@@ -3298,7 +3319,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
   add('How to use', () => openSheet('How to use', (b) => b.appendChild(h(`<div class="small" style="font-size:14px;color:var(--text)">
     <p><b>0. Projects</b> (☰, the title screen): a project holds the models of one army, team or game, grouped by its category. It keeps their part names and colours: a new model starts with them, naming a part offers them (with their colours), and a colour changed on one model is used on the others. ⇄ Transfer starts a new project with another's part names and colours. On a project's screen, hold a colour's name and drag to change the order; hold it and let go (or shift-click) to select it, select others the same way, then <b>🔗 Group</b>: a change to one colour in a group is made to the others too (Break up group leaves them as they are).</p>
     <p><b>1. Import</b> a photo (＋ Add a model, in a project). Plain grey or white undercoated minis on a dark background work best. Trim it with ⋮ → Crop photo.</p>
-    <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom. Its paint is underneath, in tabs: <b>🎨 Colour</b> (the paint, or Mix… for any colour; its shade, wash and highlight colours start on auto, worked out from the base: tap Shade, Wash or Highlight to choose your own; then the finish: shading, wash, edge highlight, metallic), <b>🎨 Colour 2</b> (a pattern's second colour, with the same options), <b>◆ Pattern</b> (◐ Blend: a transition into the second colour, linear or radial, across each part or the whole colour, with From / To, Angle or Centre, or drag its points on the picture; or diamonds, checks, stripes or scales in a second colour) and <b>⋯ More</b> (save to my paints, rename, delete, outlines, schemes).</p>
+    <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom (hold one and drag to change their order; hold it and let go, or shift-click, to select colours to 🔗 group, as on the project screen). Its paint is underneath, in tabs: <b>🎨 Colour</b> (the paint, or Mix… for any colour; its shade, wash and highlight colours start on auto, worked out from the base: tap Shade, Wash or Highlight to choose your own; then the finish: shading, wash, edge highlight, metallic), <b>🎨 Colour 2</b> (a pattern's second colour, with the same options), <b>◆ Pattern</b> (◐ Blend: a transition into the second colour, linear or radial, across each part or the whole colour, with From / To, Angle or Centre, or drag its points on the picture; or diamonds, checks, stripes or scales in a second colour) and <b>⋯ More</b> (save to my paints, rename, delete, outlines, schemes).</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
     <p><b>⭐ Transfers</b> puts symbols (heart, skull, flames…) on the model: tap one, then the picture; <b>Edge flames</b> grow in from the edge of the part nearest your tap (✥ Place: how high, how far along the edge, spacing, thickness, curl, uneven, joined into a band, and skipping small bits in the way such as spikes or bullet holes); tap a transfer on the picture to choose it: 🎨 Colour has the same options as a colour's paint, ✥ Place its size, angle and the rest. ⧉ Copy makes another; with ✥ Move on, tap where it goes or drag anywhere to slide it. A transfer added while the model is on a saved scheme shows only with that scheme (its row has <b>With every scheme</b> to show it on all of them).</p>
     <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between those modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap (or scribble along) a part, <b>✨ Tidy edges</b> pulls all the outlines onto the edges in the photo, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it (a stroke takes over the part it starts on, or, started inside the chosen part, the first part it goes into, and areas in no part, never more, so you can carve a new part out of an old one), the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> (or a double tap on it with the Eraser) removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>

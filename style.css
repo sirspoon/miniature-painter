@@ -223,6 +223,9 @@ select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(
 .chip.grp{box-shadow:inset 0 -3px 0 var(--g)} /* v7.1: grouped colours, one underline colour per group */
 .chip.sel{background:var(--acc);color:#111;border-color:var(--acc)}
 .grp-bar{margin-top:6px;gap:6px;align-items:center;position:sticky;bottom:0;background:var(--bg,#1b1b1f);padding:6px 0}
+#pal-grp{position:static;margin:4px 0 2px;padding:0;background:none}
+.chip.pal.on.grp{box-shadow:inset 0 -3px 0 var(--g),0 0 0 2px var(--acc)}
+.chip.pal.sel{opacity:1}
 .pe-grp{margin:2px 0 4px;color:#9fc4ff}
 .lift{transform:scale(1.18);box-shadow:0 4px 14px rgba(0,0,0,.6),0 0 0 2px var(--acc);z-index:2;position:relative}
 .sorting{cursor:grabbing}

@@ -136,6 +136,8 @@ between its models, ⇄ Transfer, and older models going into "My models".
 to order the colours (the palette follows), red outline on colours no model uses; 🧩 Parts → ❔ Unnamed.
 `node tools/project-names-test.js [photo]` (quick, no AI, phone touch): tapping a name on the project screen opens its colour to
 change, Done puts it on the project's models, ✎ Rename is in that sheet.
+`node tools/palette-groups-test.js [photo]` (quick, no AI, phone touch): hold-and-drag order and 🔗 grouping on the colours under
+the picture (Paint tab).
 `node tools/groups-test.js [photo]` (quick, no AI): select names on the project screen (hold, shift-click), 🔗 Group them, a change
 to one colour goes to the group (paint editor and a scheme's colour sheet), Break up group keeps the colours.
 `node tools/brush-transfers-test.js` (quick, no AI): a Parts Brush stroke from inside the chosen part takes over the part it

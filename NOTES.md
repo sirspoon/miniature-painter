@@ -548,6 +548,24 @@
   against v6.5: same averages); Shading 30–150% leaves the lit side alone; Edge highlight 0% = no brightening (lit side
   ≈ the flat paint), 100% near white on the brightest parts. Edge detail (d) still also follows Edge highlight.
   Test: tools/finish-test.js (4 checks).
+- v6.7 (2026-12-05): **Wash and Shading reworked to act like real paint.** Owner: shade and wash had almost no effect
+  on some pictures (tested on a smooth-skinned painted orc photo). Measured on the owner's 6 models: the wash changed
+  smooth areas (50-80% of each part) by exactly 0, and only darkened creases, by how dark they were in the photo (strong
+  black lines on contrasty photos, nothing on softly lit ones); Shading 30% vs 150% often moved a part by only 2-5 of
+  255 because it's relative to the photo's own shadows. Real painting: a wash (GW "Shade" paints) is a thin see-through
+  coat over everything: it darkens and tints the whole area a little and pools in the recesses, can't lighten, and
+  barely shows on a dark paint. Now (render.js paintPx): thickness = wash × (0.3 + 2 × pool), pool = (1 − e^(WV/wk))^1.6,
+  wk = the colour's own 90th-percentile recess depth (`roleRefs` returns refs.lo / refs.wk, computed with the refs);
+  the colour is multiplied in linear RGB by the wash's filter^th (a chosen wash colour: √ of its linear RGB, so the
+  deepest pools at 100% reach it over white; auto: wash ÷ base, so it darkens every paint by the same share), then
+  20%×(1−e^−th) of the wash colour mixed in Lab (pigment). Checked on the owner's models: the white feathers (dark grey
+  wash at 100%) go light grey with dark recesses; at full filter strength they went mid grey (too much).
+  W is half creases, half a blurred copy (soft pools, not speckles). Edge highlight is applied after the wash (as a
+  painter re-highlights). Shading: s = 1 + (shade − 1) × sg, sg = clamp(0.45 / (1 − lo/ref), 1, 3), lo = the colour's
+  10th-percentile lightness, so 100% is unchanged and the slider has room on parts with shallow shadows.
+  Effect: the default 50% wash now darkens smooth areas ~10%, so models look a little darker and richer than before;
+  pale washes on dark paints no longer turn the recesses that colour (only ~20% of its pigment). Speed unchanged
+  (~40 ms for a 0.9 MP render). Test: tools/finish-test.js (8 checks).
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
   pattern placement; more symbols; a transfer across two parts.

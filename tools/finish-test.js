@@ -1,4 +1,5 @@
 // v6.6: Shading changes only the shadows (it used to brighten the lit side too); Edge highlight brightens the lit side.
+// v6.7: the wash coats the whole colour (smooth areas a little, recesses much more), and shows less on a dark paint.
 // No AI needed. Needs the folder served on :8765:   node tools/finish-test.js [photo]
 const { chromium } = require('playwright');
 const photo = process.argv[2] || 'tools/out/elf.jpg';
@@ -22,5 +23,18 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   const hi1 = await meas({ shade: 1, highlight: 1 }), hi0 = await meas({ highlight: 0 });
   ok(hi1.light > base.light + 3 && hi0.light < base.light - 3, `Edge highlight brightens the lit side (${hi0.light.toFixed(1)} at 0%, ${base.light.toFixed(1)} at 35%, ${hi1.light.toFixed(1)} at 100%)`);
   ok(Math.abs(hi1.dark - base.dark) < 2, `...and leaves the shadows much as they were (${base.dark.toFixed(1)} → ${hi1.dark.toFixed(1)})`);
+  // the wash, over smooth areas and the deepest recesses (the photo's own wash-pooling map)
+  const wm = (o) => page.evaluate(async (o) => { const S = MP.S; Object.assign(S.mini.paint.Armour, o); MP.partsChanged(); await new Promise(r => setTimeout(r, 300));
+    const W = S.prep.W, O = S.out.data, n = W.length, lum = (i) => 0.3 * O[i] + 0.59 * O[i + 1] + 0.11 * O[i + 2];
+    const ws = []; for (let i = 0; i < n; i += 5) ws.push(W[i]); ws.sort((a, b) => a - b); const deep = ws[Math.floor(ws.length * 0.05)];
+    let a = 0, na = 0, c = 0, nc = 0; for (let i = 0; i < n; i += 2) { if (W[i] > -0.5) { a += lum(i * 4); na++; } else if (W[i] < deep) { c += lum(i * 4); nc++; } }
+    return { flat: a / na, deep: c / nc }; }, o);
+  const pale0 = await wm({ hex: '#e8d9c0', shade: 1, highlight: 0.35, wash: 0 }), pale1 = await wm({ wash: 1 });
+  ok(pale0.flat - pale1.flat > 6, `A wash darkens smooth areas too (${pale0.flat.toFixed(1)} → ${pale1.flat.toFixed(1)})`);
+  ok(pale0.deep - pale1.deep > 1.5 * (pale0.flat - pale1.flat), `...and the recesses much more (${pale0.deep.toFixed(1)} → ${pale1.deep.toFixed(1)})`);
+  const dk0 = await wm({ hex: '#3a2416', wash: 0 }), dk1 = await wm({ wash: 1 });
+  ok(dk0.flat - dk1.flat < (pale0.flat - pale1.flat) * 0.6, `...and shows less on a dark paint (smooth areas ${dk0.flat.toFixed(1)} → ${dk1.flat.toFixed(1)})`);
+  const lw = await wm({ hex: '#33363a', wash: 1, washHex: '#f2f2ee' }), lw0 = await wm({ wash: 0 });
+  ok(lw.flat < lw0.flat + 8, `A light wash on a dark paint can't lighten it much, as a see-through coat (${lw0.flat.toFixed(1)} → ${lw.flat.toFixed(1)})`);
   await b.close(); process.exit(fails ? 1 : 0);
 })();

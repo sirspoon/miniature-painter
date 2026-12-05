@@ -103,8 +103,11 @@ deploy from `main`, root. (Pages on a private repo needs a paid GitHub plan; a p
   Masks are cleaned of specks and small holes. With snapping on, SAM's raw scores go through a guided filter
   (the photo's lightness as the guide) before thresholding, which moves the outline onto nearby edges.
 - `js/render.js`: painting. Each pixel keeps the photo's lightness relative to its role's typical tone,
-  recoloured in Lab space. Local detail (lightness minus a blurred copy) drives the wash and edge highlight;
-  metallic raises contrast and fades highlights to white.
+  recoloured in Lab space. Local detail (lightness minus a blurred copy) drives the edge highlight; the wash (v6.7)
+  is a see-through coat over the whole colour that pools in the recesses (the creases plus the dips round them,
+  measured against the colour's own deepest recesses) and multiplies like a coloured filter; metallic raises contrast
+  and fades highlights to white. Shading 100% keeps the photo's shadows; the slider's range is scaled up for parts
+  the photo gives little shadow.
 - `js/app.js`: UI, tools, the paint map (`mini.labels`: per pixel 0 = unpainted or the colour's index + 1, into
   `mini.roles`), schemes, storage (`js/store.js`). The snapping brush uses a crevice map (the darkest ~3% of the figure
   relative to its surroundings, short fragments dropped, thickened a pixel) and floods inside the brush circle without crossing it.
@@ -128,7 +131,8 @@ between its models, ⇄ Transfer, and older models going into "My models".
 `node tools/colsplit-test.js` (quick, no AI): Find parts' split by paint colour on made-up painted / unpainted pictures; `node tools/colsplit-eval.js` on the owner's saved parts (tools/out).
 `node tools/scheme-test.js [photo]` (quick, no AI): applying / updating schemes keeps colours a model has and the scheme lacks, and each project keeps its own schemes.
 `node tools/edgeflames-test.js` (quick, no AI): Edge flames along a part's edge (makes its own test picture).
-`node tools/finish-test.js [photo]` (quick, no AI): Shading changes only the shadows, Edge highlight the lit side.
+`node tools/finish-test.js [photo]` (quick, no AI): Shading changes only the shadows, Edge highlight the lit side; the wash
+coats smooth areas a little and recesses much more, shows less on dark paints and can't lighten much.
 `node tools/mixer-test.js [photo]` (quick, no AI): the any-colour button opens the Mix sliders at the current colour.
 `node tools/sidebyside-test.js` (quick, no AI): 🖼 Side by side on the project screen (photos on top, painted beneath).
 `node tools/rename-test.js [photo]` (quick, no AI): renaming a name on all the project's models, this model only, joining two names.

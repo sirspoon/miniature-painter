@@ -735,6 +735,15 @@
 - **Patterns / advanced mode**: harlequin diamonds (2 colours + optional outline), stripes, checks, hazard,
   flames, logos/decals, freehand; clipped to a part with a warp grid; later auto-wrap from depth/normals.
 - Side-by-side scheme compare; anti-aliased part edges; gloss/glaze finish.
+- **Fine detail (teeth, eyes, rivets): the owner's slowest job** (2026-12-06 tests, scripts not kept). (1) Re-analysing
+  only the zoomed-in area (SlimSAM on a crop, as a "🔍 Detail" step when zoomed ≥2×) gave much tighter small pieces
+  on the owner's painted orc (a rivet became a clean circle instead of a blob; tusk and tongue sharper): SAM's masks are
+  256 cells across whatever it analyses, so on a 1400 px photo a cell is ~5 px and a 10 px eye is 2 cells. (2) But even
+  then SAM keeps teeth with the dark mouth around them, at every size: teeth need something else, e.g. "split this
+  piece by light/dark or colour" (works on painted minis and on grey ones where teeth are lighter than the mouth).
+  (3) Outside the app, full SAM (ViT-H, Python) with a box + in/out points per part did a 16-part troll in ~20 s, much
+  better than one-point taps; boxes are the big win. A box/lasso tap ("drag a box round the part") could bring that
+  into the app.
 - Later: Play Store via PWABuilder/Bubblewrap; iOS via Capacitor. The owner's PC (Remote Control) could run
   heavier models (inpainting) and do real-phone testing over USB.
 

@@ -730,3 +730,9 @@ New entries go at the bottom.
   parts (the biggest keeps the id and name, the others get free ids, unnamed); slivers under 0.5% of the piece and the
   line's own pixels go to the neighbouring side. A line that separates nothing changes nothing (no undo step). Test:
   tools/cut-test.js (8).
+- v8.3 (2026-12-09): **More transfers** (GitHub issue #4): ◆ Diamond, Teardrop, Orc skull (tusks, angry eye slits), Elf leaf,
+  Elf rune (a stroked path: symbols can now have `sw`, a stroke width, instead of a filled `d`), Elf star (16 points), and
+  numbers in three styles (Number, serif, stencil: `text` = a CSS font; the transfer's own `t.text`, up to 4 characters,
+  typed in ✥ Place → Number; masks cached per text; the stencil has a bridge cut across its middle). "Ultra" from the issue
+  was left out: the stylised omega is a Games Workshop chapter badge (CLAUDE.md: no GW logos). Test:
+  tools/transfers-more-test.js (14).

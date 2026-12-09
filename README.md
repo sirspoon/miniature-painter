@@ -49,7 +49,8 @@ shading. Every area with the same colour takes the same paint.
    part as if rounded, from its outline; or with Shape from 🧠 AI 3D, from a depth map an AI works out from the photo,
    ~27 MB once) and Follow folds (ripples it over the light and dark folds in the photo).
    **⭐ Transfers** (a mode of its own): the placed ones are listed first; ＋ Add shows the symbols (heart, lightning,
-   skull, flames, star, crescent): tap one, then the picture; it
+   skull, flames, star, crescent, diamond, teardrop, orc skull, elf leaf / rune / star, and numbers in three styles, whose
+   number is typed in ✥ Place): tap one, then the picture; it
    stays inside the part it's on and bends with it; tap a transfer on the picture (or in the list) to choose it:
    🎨 Colour (Base / Shade / Wash / Highlight and finish, as for a colour's paint), ✥ Place (Size, Angle, Opacity, Follow surface/folds), ⧉ Copy, ✥ Move (tap where it goes, or drag anywhere to slide it;
    ✓ Done ends it), 🗑 Remove. **Edge flames** (js/edgefx.js) grow in from the edge of the part nearest the tap: ✥ Place has
@@ -167,6 +168,7 @@ coats smooth areas a little and recesses much more, shows less on dark paints an
 `node tools/paint-tap-test.js [photo]` (quick, no AI): a tap in Paint opens the part's colour; This part:; ⧉ Copy / 📋 Paste.
 
 `node tools/cut-test.js` (quick, no AI): ✂ Split along a drawn line.
+`node tools/transfers-more-test.js` (quick, no AI): the v8.3 transfers and number transfers.
 
 `node tools/spikes-test.js <photo>` (quick, no AI): a part drawn as several small pieces with the Parts Brush keeps
 them all, and rubbing across one with the Eraser leaves both halves; a double tap with the Eraser removes the chosen part.

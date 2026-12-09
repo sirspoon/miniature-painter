@@ -11,22 +11,52 @@ export const SYMBOLS = {
     + 'M50 91 C38 91 30 83 32 71 C33 63 38 57 42 49 C44 59 48 63 53 65 C53 57 57 49 61 43 C67 53 71 62 69 74 C67 85 61 91 50 91 Z' },
   star: { name: 'Star', d: star },
   moon: { name: 'Crescent', d: 'M51.7 6.2 A44 44 0 1 0 89 65.9 A36 36 0 1 1 51.7 6.2 Z' },
+  // v8.3 (issue #4)
+  diamond: { name: 'Diamond', d: 'M50 4 L84 50 L50 96 L16 50 Z' },
+  tear: { name: 'Teardrop', d: 'M50 4 C58 16 82 44 82 64 C82 82 68 96 50 96 C32 96 18 82 18 64 C18 44 42 16 50 4 Z' },
+  orcskull: { name: 'Orc skull', d: 'M50 6 C28 6 14 20 13 38 L8 44 L13 50 C14 60 18 66 24 70 L22 88 L30 94 L70 94 L78 88 L76 70 C82 66 86 60 87 50 L92 44 L87 38 C86 20 72 6 50 6 Z '
+    + 'M24 40 L45 47 L43 58 L28 56 Z M76 40 L55 47 L57 58 L72 56 Z M50 60 L45 71 L55 71 Z M36 81 L39.5 81 L39.5 94 L36 94 Z M48.25 81 L51.75 81 L51.75 94 L48.25 94 Z M60.5 81 L64 81 L64 94 L60.5 94 Z '
+    + 'M21 87 C14 83 9 74 11 60 C15 69 18 73 21.3 75 Z M79 87 C86 83 91 74 89 60 C85 69 82 73 78.7 75 Z' },
+  leaf: { name: 'Elf leaf', d: 'M50 4 C76 24 86 54 50 96 C14 54 24 24 50 4 Z M48.8 22 L51.2 22 L51.6 84 L48.4 84 Z' },
+  elfrune: { name: 'Elf rune', sw: 8, d: 'M50 94 L50 8 M50 42 L26 16 M50 42 L74 16 M50 68 L31 52 M50 68 L69 52' },
+  elfstar: { name: 'Elf star', d: (() => { let d = ''; for (let k = 0; k < 16; k++) { const r = k % 2 ? 13 : 47, a = -Math.PI / 2 + k * Math.PI / 8; d += (k ? 'L' : 'M') + (50 + r * Math.cos(a)).toFixed(1) + ' ' + (50 + r * Math.sin(a)).toFixed(1) + ' '; } return d + 'Z M50 41 A9 9 0 1 0 50.01 41 Z'; })() },
+  // numbers (or a few letters) in three styles: the transfer's own text (t.text)
+  numblock: { name: 'Number', text: 'bold 100px Arial, Helvetica, sans-serif' },
+  numserif: { name: 'Number (serif)', text: 'bold 100px Georgia, "Times New Roman", serif' },
+  numstencil: { name: 'Number (stencil)', text: 'bold 100px Impact, "Arial Black", sans-serif', stencil: true },
   // v6.4: along a part's edge (js/edgefx.js draws it; the path is only its button's picture)
   edgeflames: { name: 'Edge flames', edge: true, d: 'M4 96 L4 80 C10 70 12 52 8 30 C20 44 26 60 24 78 C30 66 34 44 30 12 C46 32 50 58 46 78 C54 64 60 46 58 22 C72 40 76 60 70 80 C78 70 84 56 86 40 C94 56 96 72 96 80 L96 96 Z' },
 };
 const S = 192, cache = {};
-export function symbolMask(key) {
-  if (cache[key]) return cache[key];
+// draws symbol key (with text, for a number) in white into a 100×100 box on g
+function drawSym(g, key, text) {
+  const v = SYMBOLS[key];
+  if (v.text) {
+    const t = String(text ?? '1').slice(0, 4) || '1';
+    g.font = v.text; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    const m = g.measureText(t), tw = m.width || 1, asc = m.actualBoundingBoxAscent || 72, dsc = m.actualBoundingBoxDescent || 0, th = asc + dsc;
+    const k = Math.min(92 / tw, 92 / th);
+    g.save(); g.translate(50, 50 + (asc - dsc) * k / 2); g.scale(k, k); g.fillText(t, 0, 0); g.restore();
+    if (v.stencil) { g.save(); g.globalCompositeOperation = 'destination-out'; g.fillRect(0, 48.5, 100, 3); g.restore(); } // (a stencil's bridge)
+    return;
+  }
+  const p = new Path2D(v.d);
+  if (v.sw) { g.lineWidth = v.sw; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = g.fillStyle; g.stroke(p); } else g.fill(p, 'evenodd');
+}
+export function symbolMask(key, text) {
+  const ck = SYMBOLS[key]?.text ? key + '|' + (text ?? '1') : key;
+  if (cache[ck]) return cache[ck];
   const c = document.createElement('canvas'); c.width = c.height = S;
-  const g = c.getContext('2d'); g.scale(S / 100, S / 100); g.fillStyle = '#fff'; g.fill(new Path2D(SYMBOLS[key].d), 'evenodd');
+  const g = c.getContext('2d'); g.scale(S / 100, S / 100); g.fillStyle = '#fff'; drawSym(g, key, text);
   const d = g.getImageData(0, 0, S, S).data, m = new Float32Array(S * S);
   for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3] / 255;
-  return (cache[key] = { mask: m, S });
+  return (cache[ck] = { mask: m, S });
 }
 const thumbs = {};
-export function symbolThumb(key) {
-  if (thumbs[key]) return thumbs[key];
+export function symbolThumb(key, text) {
+  const ck = SYMBOLS[key]?.text ? key + '|' + (text ?? '12') : key;
+  if (thumbs[ck]) return thumbs[ck];
   const c = document.createElement('canvas'); c.width = c.height = 48;
-  const g = c.getContext('2d'); g.scale(0.48, 0.48); g.fillStyle = '#e8e9ec'; g.fill(new Path2D(SYMBOLS[key].d), 'evenodd');
-  return (thumbs[key] = c.toDataURL());
+  const g = c.getContext('2d'); g.scale(0.48, 0.48); g.fillStyle = '#e8e9ec'; drawSym(g, key, text ?? '12');
+  return (thumbs[ck] = c.toDataURL());
 }

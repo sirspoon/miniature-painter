@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '8.2';
+export const VERSION = '8.3';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1027,7 +1027,7 @@ function paintNow(noDraw = false) {
   S.blendBX = BX.l ? BX : null; S.blendRefKey = null; // (for the blend handles on the picture)
   // transfers: where on the picture, which area they sit on (they stay inside it), their paint, shaded like the paint under them
   const trs = S.warp ? TR.map(t => { if (SYMBOLS[t.shape]?.edge) return edgeTransfer(t, W, H, areaRole);
-    const sm = symbolMask(t.shape), cx = t.x * W, cy = t.y * H;
+    const sm = symbolMask(t.shape, t.text), cx = t.x * W, cy = t.y * H;
     const ci = Math.max(0, Math.min(H - 1, Math.round(cy))) * W + Math.max(0, Math.min(W - 1, Math.round(cx))), r = areaRole[m.labels[ci]], an = (t.angle || 0) * Math.PI / 180;
     return { mask: sm.mask, S: sm.S, cx, cy, wcIdx: ci, region: S.warp.reg[ci], size: Math.max(4, t.size * Math.max(W, H)), c: Math.cos(an), s: Math.sin(an),
       curve: t.curve ?? 1, folds: t.folds ?? 0.5, op: t.opacity ?? 1, ref: r >= 0 && S.refs[r] ? S.refs[r] : 60, cdf: r >= 0 && S.refs.cdf ? S.refs.cdf[r] : null, lo: r >= 0 && S.refs.lo ? S.refs.lo[r] : null,
@@ -2041,7 +2041,7 @@ function renderTransfers() {
   } else if (S.trMove) box.appendChild(h(`<div class="small tr-tip">Moving: tap where it goes, or drag anywhere on the picture to slide it.</div>`));
   const list = h('<div class="chips tr-list"></div>'); // the placed ones: tap one to change it
   T.forEach((t, i) => { if (!trShown(m, t)) return;
-    const b = h(`<button class="chip${i === S.trSel ? ' on' : ''}" title="Transfer ${i + 1}"><span class="sw" style="background:${t.hex}"></span><img src="${symbolThumb(t.shape)}" width="20" height="20" alt=""><small>${i + 1}</small></button>`);
+    const b = h(`<button class="chip${i === S.trSel ? ' on' : ''}" title="Transfer ${i + 1}"><span class="sw" style="background:${t.hex}"></span><img src="${symbolThumb(t.shape, t.text)}" width="20" height="20" alt=""><small>${i + 1}</small></button>`);
     b.onclick = () => { S.trSel = i === S.trSel ? -1 : i; S.trMove = false; S.trAdd = false; renderTransfers(); draw(); };
     list.appendChild(b);
   });
@@ -2106,6 +2106,13 @@ function renderTransfers() {
     mk('skip', 'Skip small bits', 0, 0.04, 0.001, v => v ? pc1(v) : 'Off'); // (v6.5: spikes, rivets, bullet holes in the way)
     t.opacity ??= 1; mk('opacity', 'Opacity', 0.05, 1, 0.05, v => Math.round(v * 100) + '%');
   } else {
+  if (SYMBOLS[t.shape]?.text) { // v8.3: a number transfer's own number (or up to 4 letters)
+    const r = h(`<div class="row tr-text"><span>Number</span><input type="text" maxlength="4" autocomplete="off" value="${esc(t.text ?? '1')}" style="width:5em"></div>`);
+    const inp = r.querySelector('input');
+    inp.oninput = () => { t.text = inp.value.trim().slice(0, 4) || '1'; list.children[S.trSel].querySelector('img').src = symbolThumb(t.shape, t.text); requestPaint(); saveSoon(); };
+    inp.onkeydown = (e) => { if (e.key === 'Enter') inp.blur(); };
+    pp.appendChild(r);
+  }
   pp.appendChild(shapeRow()); pp.appendChild(sl2);
   // v3.6: size from 0.8% to 50% of the photo, finer at the small end (each step of the slider is the same proportion)
   mk('size', 'Size', 0, 1000, 1, v => (v < 0.1 ? Math.round(v * 1000) / 10 : Math.round(v * 100)) + '%',
@@ -2236,7 +2243,7 @@ function placeTransfer(x, y) {
   if (S.trPlace) {
     const edge = SYMBOLS[S.trPlace]?.edge;
     m.transfers.push(edge ? { shape: S.trPlace, x, y, ...EDGE_DEFS, hex: '#17171a', metal: false }
-      : { shape: S.trPlace, x, y, size: 0.08, angle: 0, curve: 1, folds: 0.5, hex: '#e8e2d0', metal: false });
+      : { shape: S.trPlace, x, y, size: 0.08, angle: 0, curve: 1, folds: 0.5, hex: '#e8e2d0', metal: false, ...(SYMBOLS[S.trPlace]?.text ? { text: '1' } : {}) });
     if (S.schemes.some(sc => sc.id === m.schemeId)) m.transfers[m.transfers.length - 1].scheme = m.schemeId; // (v7.1: it goes with the model's scheme)
     S.trSel = m.transfers.length - 1; S.trPlace = null;
     status(edge ? 'Placed along the edge nearest the tap: ✥ Place sets how high, how far along and how they curl. ↶ undoes it.' : 'Placed: change its colour, size and angle below. ↶ undoes it.', 3500);

@@ -766,3 +766,7 @@ New entries go at the bottom.
   scheme (confirm; deleted from `sc.roles` and saved at once; the sheet moves to the next colour, or closes on the last).
   Models keep the colour: applying or updating a scheme already keeps colours a model has that the scheme lacks. Test:
   project-colours-test (+2).
+- v8.8 (2026-12-09): **🖼 Side by side: ▢ All the same size** (GitHub issue #7). `sideBySide(…, same)`: every cell gets the
+  widest picture's shape (so nothing is cropped), the picture centred in it on a darker box. A tick box in the sheet, on by
+  default, remembered (`mp-sbs-same`). Scaling the models themselves to match (padding photos to one size) is issue #14.
+  Test: sidebyside-test (+3; its "unticking leaves a model out" check fails before and after on a made-up photo).

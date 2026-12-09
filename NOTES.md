@@ -7,7 +7,6 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - (nothing)
 
 ## Recently done (details in HISTORY.md)
-- v7.8: The Army Painter paints; Speedpaints with 3 colours; snap to paints.
 - v7.9: Speedpaints checked against the poster's painted heads.
 - v8.0: 🎨 Paints / ⚡ Speedpaints, either or; Snap covers shade, wash and highlight.
 - v8.1: 🎯 Snap all colours of a scheme to paints.
@@ -17,6 +16,7 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - v8.5: Import: name new models, several photos at once, ✎ Rename, ⭘ Outline the model, crop corners; Ω transfer (#5).
 - v8.6: Each colour of a pattern can fade into another (◐ Fades to) (issue #3).
 - v8.7: 🗑 Take a colour out of a scheme (project screen → scheme colour) (issue #6).
+- v8.8: 🖼 Side by side: ▢ All the same size (on by default) (issue #7).
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

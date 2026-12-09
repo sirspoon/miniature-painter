@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '8.7';
+export const VERSION = '8.8';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -100,8 +100,9 @@ async function paintedOf(m, p, sc = null) {
 }
 // v7.4: a grid of pictures (rows of canvases), all at one height, as one image: cols[c] tags the first row's pictures
 // (top left), rows[r] the first picture of each row (bottom left). (v5.7: photos along the top, painted beneath.)
-function sideBySide(grid, cols, rows, showNames = true) {
-  const R = grid.length, ar = grid.map(row => row.map(cv => cv.width / cv.height));
+function sideBySide(grid, cols, rows, showNames = true, same = false) {
+  // v8.8 (issue #7): same = every picture in a box of the same size (the widest shape among them), centred in it
+  const R = grid.length, A = Math.max(...grid.flat().map(cv => cv.width / cv.height)), ar = grid.map(row => row.map(cv => same ? A : cv.width / cv.height));
   const rowW = (H, g) => Math.max(...ar.map(rr => rr.reduce((s, x) => s + Math.round(H * x), 0) + g * (rr.length + 1)));
   let H = Math.min(1200, Math.max(...grid.flat().map(cv => cv.height)));
   const fits = (H) => { const g = Math.round(H * 0.03), W = rowW(H, g), T = H * R + g * (R + 1); return W <= 12000 && W * T <= 4e7; }; // (for phones)
@@ -114,7 +115,9 @@ function sideBySide(grid, cols, rows, showNames = true) {
     const tw = x.measureText(t).width; x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(ox + pad, oy + pad, tw + pad * 2, fs + pad * 1.4);
     x.fillStyle = '#fff'; x.fillText(t, ox + pad * 2, oy + pad * 1.7); };
   grid.forEach((row, r) => { let ox = g; const oy = g + r * (H + g);
-    row.forEach((cv, k) => { const w = Math.round(H * ar[r][k]); x.drawImage(cv, ox, oy, w, H);
+    row.forEach((cv, k) => { const w = Math.round(H * ar[r][k]);
+      if (same) { const a = cv.width / cv.height, dw = Math.round(H * a); x.fillStyle = '#0d0e12'; x.fillRect(ox, oy, w, H); x.drawImage(cv, ox + Math.round((w - dw) / 2), oy, dw, H); }
+      else x.drawImage(cv, ox, oy, w, H);
       if (showNames && r === 0 && cols[k]) tag(cols[k], ox, oy, w);
       if (showNames && k === 0 && rows[r]) tag(rows[r], ox, oy + H - fs - pad * 3.4, w);
       ox += w + g; }); });
@@ -3292,7 +3295,7 @@ function applyProjectTo(m, p) {
 // the models across with one row each (one model: them side by side), ⇄ swaps rows and columns.
 async function sideBySideSheet(p, ms) {
   const added = (m) => parseInt(m.id.slice(0, -5), 36) || 0; // (ids start with the time they were made: in the order added)
-  let order = ms.slice().sort((a, b) => added(a) - added(b)).map(m => m.id), on = new Set(order), names = true, swap = false, tok = 0;
+  let order = ms.slice().sort((a, b) => added(a) - added(b)).map(m => m.id), on = new Set(order), names = true, swap = false, same = localStorage.getItem('mp-sbs-same') !== '0', tok = 0;
   const scs = schemesOf(p), KINDS = [['orig', 'Original photo'], ['cur', 'Current colours'], ...scs.map(sc => [sc.id, sc.name])];
   const label = (k) => (KINDS.find(x => x[0] === k) || [k, ''])[1], pick = new Set(['orig', 'cur']);
   const byId = new Map(ms.map(m => [m.id, m])), done = new Map(); // ('id|kind' → canvas, painted once)
@@ -3300,7 +3303,7 @@ async function sideBySideSheet(p, ms) {
     body.appendChild(h('<p class="small">The models and their colour schemes as one image. Untick models to leave them out; ↑ moves one left. Each picked row below is a row of the image (with one model, they go side by side).</p>'));
     const list = h('<div class="sbs-list"></div>'), prev = h('<div class="sbs-prev small dim">Painting the models…</div>');
     const kinds = h(`<div class="sbs-kinds"><div class="small">Show</div><div class="chips" style="flex-wrap:wrap">${KINDS.map(([k, l]) => `<button class="chip" data-k="${esc(k)}">${k === 'orig' ? '📷 ' : k === 'cur' ? '🎨 ' : ''}${esc(l)}</button>`).join('')}</div>${scs.length ? '' : '<div class="small dim">(Save colour schemes in the project to show them here too.)</div>'}</div>`);
-    const opts = h('<div class="row small"><label class="chk"><input type="checkbox" class="sbs-names" checked> Names on the picture</label><label class="chk"><input type="checkbox" class="sbs-swap"> ⇄ Swap rows and columns</label></div>');
+    const opts = h('<div class="row small"><label class="chk"><input type="checkbox" class="sbs-names" checked> Names on the picture</label><label class="chk"><input type="checkbox" class="sbs-swap"> ⇄ Swap rows and columns</label><label class="chk" title="Every picture in a box of the same size"><input type="checkbox" class="sbs-same"> ▢ All the same size</label></div>');
     const save = h('<p><button class="primary sbs-save" disabled>⬇ Save image</button></p>');
     body.append(list, kinds, opts, prev, save);
     let img = null;
@@ -3322,12 +3325,14 @@ async function sideBySideSheet(p, ms) {
       for (const [r, a] of (across ? ids : ks).entries()) { grid.push([]);
         for (const b of (across ? ks : ids)) { const cv = await pic(across ? a : b, across ? b : a, t); if (t !== tok) return; grid[r].push(cv); } }
       const mName = (id) => byId.get(id).name;
-      img = across ? sideBySide(grid, ks.map(label), ids.map(mName), names) : sideBySide(grid, ids.map(mName), ks.map(label), names);
+      img = across ? sideBySide(grid, ks.map(label), ids.map(mName), names, same) : sideBySide(grid, ids.map(mName), ks.map(label), names, same);
       prev.innerHTML = ''; const pv = newCv(1, 1), k = Math.min(1, 1600 / img.width); pv.width = Math.round(img.width * k); pv.height = Math.round(img.height * k);
       pv.getContext('2d').drawImage(img, 0, 0, pv.width, pv.height); prev.appendChild(pv);
       prev.appendChild(h(`<div class="small dim">${img.width} × ${img.height} pixels</div>`)); save.firstChild.disabled = false; };
     opts.querySelector('.sbs-names').onchange = (e) => { names = e.target.checked; build(); };
     opts.querySelector('.sbs-swap').onchange = (e) => { swap = e.target.checked; build(); };
+    opts.querySelector('.sbs-same').checked = same;
+    opts.querySelector('.sbs-same').onchange = (e) => { same = e.target.checked; localStorage.setItem('mp-sbs-same', same ? '1' : '0'); build(); };
     save.firstChild.onclick = () => { if (img) img.toBlob(b => download(`${(p.name || 'project').replace(/[^\w -]+/g, '')}-side-by-side.jpg`, b), 'image/jpeg', 0.92); };
     rows(); kview(); build();
   });
@@ -4044,5 +4049,5 @@ async function start() {
 }
 start();
 window.MP = { S, leaveCheck, saveScheme: (sc) => DB.put("schemes", sc), updateScheme, placeTransfer, renderTransfers, newProject, schemesOf, loadLibraries, schemeMenu, sideBySideSheet, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
-  nameFromProject, cutPartsAlong, applyNames, closeHome, closeSheet, setPartName,
+  nameFromProject, cutPartsAlong, sideBySide, applyNames, closeHome, closeSheet, setPartName,
   blendHandles: () => { const bc = blendCtx(); if (!bc) return null; const q = blendPts(bc.P, bc.box), v = S.view, r = cv.getBoundingClientRect(), o = {}; for (const k of ["from", "to", "centre"]) if (q[k]) o[k] = [r.left + v.x + q[k][0] * v.s, r.top + v.y + q[k][1] * v.s]; return o; } };

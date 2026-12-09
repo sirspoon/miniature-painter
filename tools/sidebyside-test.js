@@ -71,5 +71,13 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   const n0 = await share(0.02, 0.06, 0.06, 0.1);
   ok(n0.g > 0.3 && n0.W < s0.W, `the original photo can be left out (Green first, ${n0.W} wide)`);
   ok(await page.evaluate(() => JSON.stringify([MP.S.mini.paint, MP.S.mini.schemeId])) === paint0, 'the open model keeps its own colours and scheme');
+  // v8.8 (issue #7): ▢ All the same size: every picture in a box of the same size, centred
+  const sz = await page.evaluate(() => { const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); return c; };
+    const grid = [[mk(100, 200), mk(300, 200)]], a = MP.sideBySide(grid, ['a', 'b'], [''], false, false), b = MP.sideBySide(grid, ['a', 'b'], [''], false, true);
+    const g = b.getContext('2d'), H = 200, gap = Math.round(H * 0.03), mid = g.getImageData(gap + 5, gap + 100, 1, 1).data[0], cen = g.getImageData(gap + 150, gap + 100, 1, 1).data[0];
+    return { a: a.width, b: b.width, mid, cen, gap }; });
+  ok(sz.b === 600 + 3 * sz.gap && sz.a === 400 + 3 * sz.gap, `▢ All the same size gives each picture the widest one's box (${sz.a} → ${sz.b} wide)`);
+  ok(sz.mid < 50 && sz.cen > 200, `...with the narrower one centred in its box (edge ${sz.mid}, middle ${sz.cen})`);
+  ok(await page.isVisible('#sheet .sbs-same') && await page.isChecked('#sheet .sbs-same'), '...and it is on to start with');
   await b.close(); process.exit(fails ? 1 : 0);
 })();

@@ -162,7 +162,7 @@ and to put the colours on the project's other models (and doesn't ask when nothi
 `node tools/finish-test.js [photo]` (quick, no AI): Shading changes only the shadows and spreads the shade colour, Edge highlight the lit side; the wash
 coats smooth areas a little and recesses much more, shows less on dark paints and can't lighten much.
 `node tools/mixer-test.js [photo]` (quick, no AI): the any-colour button opens the Mix sliders at the current colour.
-`node tools/sidebyside-test.js` (quick, no AI): 🖼 Side by side on the project screen (photos on top, painted beneath; v7.4: saved schemes as rows, one model side by side, ⇄ swap).
+`node tools/sidebyside-test.js` (quick, no AI): 🖼 Side by side on the project screen (photos on top, painted beneath; v7.4: saved schemes as rows, one model side by side, ⇄ swap; v8.8: ▢ All the same size).
 `node tools/rename-test.js [photo]` (quick, no AI): renaming a name on all the project's models, this model only, joining two names.
 `node tools/namefrom-test.js [photo]` (quick, no AI): ✨ Name from project's sheet and applying it.
 `node tools/namer-team-eval.js [--reuse]` (the main test: four painted models of one team), `node tools/namer-eval.js`, `node tools/namer-backup-eval.js <back-up.json>` (real AI, minutes): how well it names parts.

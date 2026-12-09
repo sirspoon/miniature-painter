@@ -75,7 +75,7 @@ shading. Every area with the same colour takes the same paint.
    onto the photo's edges (it also runs after Find parts), **✦ Pick** makes what you tap a part (− Smaller / + Larger),
    or scribble roughly along something and the AI outlines it as a part (zoomed in on something thin, like a trim,
    the part is kept to what you scribbled over; + Larger gives the AI's whole piece), **✂ Split** asks the AI to break a part into smaller ones (tap it), or cuts it along a line you draw across it (its ends carry on to the part's edge), **🔗 Join** joins the parts
-   you tap to the first one, **🏷 Name** names the part you tap (type a name or tap a suggestion; the names show on
+   you tap to the first one (the joined part takes the first one's name and colour, or the other's if the first has none), **🏷 Name** names the part you tap (type a name or tap a suggestion; the names show on
    the picture, and in Paint, **🏷 Paint parts by their names** paints each named part with the colour of that name), **🖌 Brush** and **⌫ Eraser** edit the
    *chosen* part (tap a part to choose it: it's highlighted and the others dim): the Brush adds to it (a stroke takes over
    the part it starts on and areas in no part, never a third part, so a new part can be carved out of an old one), the Eraser rubs out of it only (with **Give to the part next to it**, on by default, the neighbouring
@@ -174,6 +174,7 @@ coats smooth areas a little and recesses much more, shows less on dark paints an
 `node tools/transfers-more-test.js` (quick, no AI): the v8.3 transfers and number transfers.
 `node tools/import-test.js` (quick, no AI): importing several photos and naming them, Rename, crop corners, ⭘ Outline the model.
 `node tools/fade-test.js` (quick, no AI): each pattern colour's own fade.
+`node tools/join-test.js` (quick, no AI): 🔗 Join with named parts.
 `node tools/primer-test.js` (quick, no AI): the primer under the paint (grey photos start on Grey).
 
 `node tools/spikes-test.js <photo>` (quick, no AI): a part drawn as several small pieces with the Parts Brush keeps

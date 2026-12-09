@@ -770,3 +770,8 @@ New entries go at the bottom.
   widest picture's shape (so nothing is cropped), the picture centred in it on a darker box. A tick box in the sheet, on by
   default, remembered (`mp-sbs-same`). Scaling the models themselves to match (padding photos to one size) is issue #14.
   Test: sidebyside-test (+3; its "unticking leaves a model out" check fails before and after on a made-up photo).
+- v8.9 (2026-12-09): **🔗 Join with two named parts** (GitHub issue #8, "combining parts where both have names gets confused").
+  The joined part kept the first part's name but `paintFollowsParts` gave it the colour most of its pixels had, so when
+  the second part was bigger, a part named Armour was painted Cloth. Now the joined part is repainted in its name's colour
+  (`ensureRole`); an unnamed first part takes the other's name; the status says "Joined into “Armour” (that part was
+  “Cloth”)". Test: tools/join-test.js (5; the old code failed 2).

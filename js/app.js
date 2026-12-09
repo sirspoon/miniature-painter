@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '8.8';
+export const VERSION = '8.9';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1481,9 +1481,13 @@ function partTap(ix, iy) {
   if (!S.joinSel || S.joinSel === pid) { S.joinSel = S.joinSel === pid ? 0 : pid; status(S.joinSel ? 'Now tap the parts to join to it.' : 'Nothing chosen.', 2000); updateOverlay(); draw(); return; }
   pushUndo();
   for (let k = 0; k < P.length; k++) if (P[k] === pid) P[k] = S.joinSel;
-  if (!partName(S.joinSel) && partName(pid)) { S.mini.partNames[S.joinSel] = partName(pid); }
+  // v8.9 (issue #8): the joined part is all one name and that name's colour. Before, it kept the first part's name but took
+  // the colour most of it had (often the other part's), so name and colour disagreed.
+  const was = partName(pid), keep = partName(S.joinSel) || was;
+  if (keep) { (S.mini.partNames ||= {})[S.joinSel] = keep;
+    const k = ensureRole(keep) + 1, L = S.mini.labels; if (k > 0) for (let i = 0; i < P.length; i++) if (P[i] === S.joinSel) L[i] = k; }
   if (S.selPart === pid) S.selPart = S.joinSel;
-  partsChanged(); status('Joined. Tap more parts to add them.', 2000);
+  partsChanged(); status(was && keep && lc(was) !== lc(keep) ? `Joined into “${keep}” (that part was “${was}”). Tap more parts to add them.` : 'Joined. Tap more parts to add them.', 2500);
 }
 $('sel-new').onclick = () => { const id = newPartId(); if (!id) { status('Too many parts: join or remove some first.', 2500); return; } S.selPart = id; if (S.ptool !== 'brush') setPtool('brush'); updateSelRow(); updateOverlay(); draw(); };
 $('sel-del').onclick = () => removePart(S.selPart);

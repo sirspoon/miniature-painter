@@ -13,7 +13,7 @@ shading. Every area with the same colour takes the same paint.
    changed on one model is used on the project's other models (when they're opened). A pattern or blend is shared
    too (its colours, kind, linear/radial), but where it sits (angle, From/To, centre, size, shift…) is each model's own. **⇄ Transfer** starts a new
    project with another project's part names and/or colours. ⋯ on a project renames it, changes its category or
-   deletes it; ⋯ on a model renames, moves or deletes it. Models from before v4.6 are in "My models".
+   deletes it; ⋯ on a model renames, moves or deletes it; the models can be sorted by Last edited, Newest, Oldest or A–Z. Models from before v4.6 are in "My models".
 1. **Import** a photo (＋ Add a model, in a project; several at once all go into that project), then name it (⋮ → ✎ Rename this model renames it later). Grey or white undercoated minis on a plain, darker background work best. **⋮ → Crop photo**
    trims it (drag its corners, or the box). **⋮ → ⭘ Outline the model**: draw round the miniature and everything outside is
    background (no parts or paint there).
@@ -175,6 +175,7 @@ coats smooth areas a little and recesses much more, shows less on dark paints an
 `node tools/import-test.js` (quick, no AI): importing several photos and naming them, Rename, crop corners, ⭘ Outline the model.
 `node tools/fade-test.js` (quick, no AI): each pattern colour's own fade.
 `node tools/join-test.js` (quick, no AI): 🔗 Join with named parts.
+`node tools/model-sort-test.js` (quick, no AI): sorting the project's models.
 `node tools/primer-test.js` (quick, no AI): the primer under the paint (grey photos start on Grey).
 
 `node tools/spikes-test.js <photo>` (quick, no AI): a part drawn as several small pieces with the Parts Brush keeps

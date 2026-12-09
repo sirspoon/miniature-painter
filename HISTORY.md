@@ -775,3 +775,7 @@ New entries go at the bottom.
   the second part was bigger, a part named Armour was painted Cloth. Now the joined part is repainted in its name's colour
   (`ensureRole`); an unnamed first part takes the other's name; the status says "Joined into “Armour” (that part was
   “Cloth”)". Test: tools/join-test.js (5; the old code failed 2).
+- v8.10 (2026-12-09): **Sort the project's models** (GitHub issue #10). Chips beside "Models" on the project screen: Last
+  edited (default), Newest, Oldest, A–Z (`mp-msort`). "Last edited" uses a new `mini.edited`, set at import and by
+  `saveSoon` (changes), except in the first 2 s after `openMini` (its set-up saves); `updated` changed on every save, even
+  just opening and leaving. Older models without `edited` fall back to `updated`. Test: tools/model-sort-test.js (5).

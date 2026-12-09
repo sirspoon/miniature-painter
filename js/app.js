@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '8.9';
+export const VERSION = '8.10';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -3506,7 +3506,15 @@ async function openHome(view = 'projects') {
   imp.querySelector('.hp-import').onclick = () => { S.importTo = p; $('file-photo').click(); };
   if (ms.length) imp.querySelector('.hp-sbs').onclick = () => sideBySideSheet(p, ms);
   inner.appendChild(imp);
-  inner.appendChild(h(`<div class="sec">Models</div>`));
+  // v8.10 (issue #10): the models in order of last edited, newest or oldest added, or A–Z (remembered)
+  const SORTS = [['edited', 'Last edited'], ['new', 'Newest'], ['old', 'Oldest'], ['az', 'A–Z']], sk = localStorage.getItem('mp-msort') || 'edited';
+  const added = (m) => parseInt(m.id.slice(0, -5), 36) || 0; // (ids start with the time they were made)
+  const cmp = { edited: (a, b) => (b.edited || b.updated || 0) - (a.edited || a.updated || 0), new: (a, b) => added(b) - added(a), old: (a, b) => added(a) - added(b), az: (a, b) => abc(a.name || '', b.name || '') }[sk] || ((a, b) => 0);
+  const live = (m) => S.mini && S.mini.id === m.id ? S.mini : m;
+  ms.sort((a, b) => cmp(live(a), live(b)));
+  const sec = h(`<div class="sec row ms-sorthead"><span class="grow">Models</span>${ms.length > 1 ? `<span class="chips ms-sort">${SORTS.map(([k, l]) => `<button class="chip${k === sk ? ' on' : ''}" data-s="${k}">${l}</button>`).join('')}</span>` : ''}</div>`);
+  sec.querySelectorAll('.ms-sort .chip').forEach(b => b.onclick = () => { localStorage.setItem('mp-msort', b.dataset.s); openHome(p.id); });
+  inner.appendChild(sec);
   const list = h('<div class="list"></div>');
   if (!ms.length) list.appendChild(h('<div class="small">No models yet: add a photo of one.</div>'));
   ms.forEach(mm => {
@@ -3896,7 +3904,7 @@ export async function importPhoto(blob, name, noOpen = false) {
   const same = S.mini && S.mini.projectId === proj.id;
   const mini = {
     id: DB.uid(), name: name || 'Miniature', w, h: hh, photo, labels: new Uint8Array(w * hh), projectId: proj.id,
-    roles, paint, schemeId: same ? S.mini.schemeId || null : null, schemeName: same ? S.mini.schemeName || null : null, thumb: '', updated: Date.now(),
+    roles, paint, schemeId: same ? S.mini.schemeId || null : null, schemeName: same ? S.mini.schemeName || null : null, thumb: '', updated: Date.now(), edited: Date.now(),
   };
   mini.thumb = thumbOf(c);
   await DB.put('minis', mini);
@@ -3926,7 +3934,7 @@ async function openMini(id) {
   S.mini = m; S.undo = []; $('btn-undo').disabled = true;
   S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; S.prefShift = 0; S.active = 0;
   S.joinSel = 0; S.selPart = 0; S.tapPart = 0; S.edRole = null; S.trSel = -1; S.trPlace = null; S.trMove = false; S.trAdd = false; S.warp = null;
-  localStorage.setItem('mp-last', id);
+  localStorage.setItem('mp-last', id); S.openedAt = performance.now();
   $('mini-name').textContent = m.name;
   const bmp = await createImageBitmap(m.photo);
   setImage(bmp);
@@ -3977,7 +3985,8 @@ $('crop-apply').onclick = async () => {
 
 // ---------- saving ----------
 let saveT = null;
-function saveSoon() { clearTimeout(saveT); saveT = setTimeout(saveNow, 700); }
+// (v8.10: edited = last changed, not just opened: not the set-up saves while a model opens)
+function saveSoon() { if (S.mini && performance.now() - (S.openedAt || 0) > 2000) S.mini.edited = Date.now(); clearTimeout(saveT); saveT = setTimeout(saveNow, 700); }
 async function saveNow() {
   clearTimeout(saveT);
   if (!S.mini) return;

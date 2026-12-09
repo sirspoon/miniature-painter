@@ -7,7 +7,6 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - (nothing)
 
 ## Recently done (details in HISTORY.md)
-- v8.6: Each colour of a pattern can fade into another (◐ Fades to) (issue #3).
 - v8.7: 🗑 Take a colour out of a scheme (project screen → scheme colour) (issue #6).
 - v8.8: 🖼 Side by side: ▢ All the same size (on by default) (issue #7).
 - v8.9: 🔗 Join two named parts: the first's name and colour win (issue #8).
@@ -18,6 +17,7 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - v9.3: A pattern's Colour 2 (◆2) can be grouped on its own (issue #9).
 - Tests (no app change, still v9.4): smoke test runs on tools/out/elf.jpg by default with taps set for it; Shading-slider fix (99/99).
 - v9.4: 👀 Compare: models side by side, live, while a scheme's colours change; ▢ make the project's photos one size (#14).
+- v9.5: Project screen: 🗑 Remove from project for the selected colours (several at once).
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '9.4';
+export const VERSION = '9.5';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -3286,8 +3286,9 @@ async function setGroups(p, groups) { p.groups = groups.filter(g => g.length > 1
 // v7.3 (from v7.1's project screen): selecting colours to group, in the project screen's names and the colours under a
 // model's picture. box: its items have data-n (the name); sel: a Set of lower-case names (kept by the caller across
 // re-renders); tip(n): an item's title; after(): once grouped or broken up. Returns the bar, view() and toggle(name).
-function groupUI(p, sel, box, tip, after) {
-  const bar = h('<div class="row grp-bar hidden"><span class="grow small grp-n"></span><button class="grp-make">🔗 Group</button><button class="grp-break">Break up group</button><button class="grp-x" title="Clear the selection">✕</button></div>');
+// v9.5: remove(names): given (project screen only), a 🗑 button takes the selected colours out of the project.
+function groupUI(p, sel, box, tip, after, remove) {
+  const bar = h('<div class="row grp-bar hidden"><span class="grow small grp-n"></span><button class="grp-make">🔗 Group</button><button class="grp-break">Break up group</button><button class="grp-rm danger hidden" title="Take the selected colours out of the project (models keep theirs)">🗑 Remove from project</button><button class="grp-x" title="Clear the selection">✕</button></div>');
   const shown = (n) => (box.querySelector(`[data-n="${CSS.escape(n)}"]`)?.dataset.n || [...box.querySelectorAll('[data-n]')].find(e => lc(e.dataset.n) === n)?.dataset.n || n).replace(/#2$/, ' (Colour 2)');
   const view = () => {
     box.querySelectorAll('[data-n]').forEach(b => { const n = lc(b.dataset.n), g = groupOf(p, n);
@@ -3299,7 +3300,8 @@ function groupUI(p, sel, box, tip, after) {
     bar.classList.toggle('hidden', !sel.size);
     bar.querySelector('.grp-n').textContent = `${sel.size} selected${sel.size < 2 && !gs.length ? ': hold (or shift-click) another to group them' : ''}`;
     bar.querySelector('.grp-make').classList.toggle('hidden', sel.size < 2 || same);
-    bar.querySelector('.grp-break').classList.toggle('hidden', !gs.length); };
+    bar.querySelector('.grp-break').classList.toggle('hidden', !gs.length);
+    bar.querySelector('.grp-rm').classList.toggle('hidden', !remove || !S2.some(n => !n.endsWith('#2'))); };
   const toggle = (n) => { n = lc(n); sel.has(n) ? sel.delete(n) : sel.add(n); view(); try { navigator.vibrate?.(10); } catch {} };
   bar.querySelector('.grp-x').onclick = () => { sel.clear(); view(); };
   bar.querySelector('.grp-make').onclick = async () => { const gs = (p.groups || []).filter(g => g.some(n => sel.has(n)));
@@ -3307,6 +3309,9 @@ function groupUI(p, sel, box, tip, after) {
     status(`Grouped ${nu.length} colours: a change to one is made to all of them`, 3000); after(); };
   bar.querySelector('.grp-break').onclick = async () => { const keep = (p.groups || []).filter(g => !g.some(n => sel.has(n))); sel.clear(); await setGroups(p, keep);
     status('Group broken up: the colours stay as they are', 2500); after(); };
+  if (remove) bar.querySelector('.grp-rm').onclick = async () => { const ns = [...sel].filter(n => !n.endsWith('#2')).map(n => shown(n)); if (!ns.length) return;
+    if (!confirm(`Take ${ns.length > 1 ? `these ${ns.length} colours` : `“${ns[0]}”`} out of this project's names and colours? (Models keep theirs.)\n\n${ns.join(', ')}`)) return;
+    sel.clear(); await remove(ns); status(`Took ${ns.length} colour${ns.length > 1 ? 's' : ''} out of the project`, 2500); after(); };
   return { bar, view, toggle };
 }
 async function saveProject(p) { p.updated = Date.now(); await DB.put('projects', p); }
@@ -3596,6 +3601,12 @@ async function renameName(p, old, nu, { all = true, keep = 'old' } = {}) {
   if (m) { S.edRole = null; S.active = Math.max(0, Math.min(S.active, m.roles.length - 1)); partsChanged(); await saveNow(); }
   return n;
 }
+// take names out of a project's names and colours, and out of its groups (with their Colour 2); models keep theirs
+async function removeProjNames(p, names) {
+  for (const old of names) { const k = projKey(p, old); p.names = p.names.filter(x => lc(x) !== lc(old)); if (k) delete p.paint[k];
+    if (p.groups) p.groups = p.groups.map(g => g.filter(n => n !== lc(old) && n !== lc(old) + '#2')).filter(g => g.length > 1); }
+  await saveProject(p);
+}
 // the sheet: from 'paint' (the open model's colour) or 'project' (a name on the project screen)
 async function renameSheet(p, old, from = 'paint') {
   const m = S.mini && (from === 'paint' || (p && S.mini.projectId === p.id)) ? S.mini : null;
@@ -3627,8 +3638,7 @@ async function renameSheet(p, old, from = 'paint') {
     row.querySelector('button').onclick = go; inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
     if (from === 'project') { const rm = h('<p><button class="danger">Take it out of the project</button></p>'); body.appendChild(rm);
       rm.querySelector('button').onclick = async () => { if (!confirm(`Take “${old}” out of this project's names and colours? (Models keep theirs.)`)) return;
-        const k = projKey(p, old); p.names = p.names.filter(x => lc(x) !== lc(old)); if (k) delete p.paint[k];
-        if (p.groups) p.groups = p.groups.map(g => g.filter(n => n !== lc(old) && n !== lc(old) + '#2')).filter(g => g.length > 1); await saveProject(p); closeSheet(); openHome(p.id); }; }
+        await removeProjNames(p, [old]); closeSheet(); openHome(p.id); }; }
     view();
   });
 }
@@ -3741,7 +3751,7 @@ async function openHome(view = 'projects') {
   // v7.1: hold a name (or shift-click it) to select it; with two or more selected, 🔗 Group ties their colours together
   if (!S.nameSel || S.nameSel.pid !== p.id) S.nameSel = { pid: p.id, set: new Set() };
   const sel = S.nameSel.set; for (const n of [...sel]) if (!all.some(x => lc(x) === n)) sel.delete(n);
-  const { bar: gbar, view: selView, toggle } = groupUI(p, sel, chips, (n) => sel.size ? 'Tap to select or deselect' : `${projKey(p, n) ? 'Change its colour, rename it' : 'Rename it'}, or take it out of the project${inUse.has(n) ? '' : ' (not painted on any model)'}`, () => openHome(p.id));
+  const { bar: gbar, view: selView, toggle } = groupUI(p, sel, chips, (n) => sel.size ? 'Tap to select or deselect' : `${projKey(p, n) ? 'Change its colour, rename it' : 'Rename it'}, or take it out of the project${inUse.has(n) ? '' : ' (not painted on any model)'}`, () => openHome(p.id), (ns) => removeProjNames(p, ns));
   all.forEach(n => { const k = projKey(p, n);
     const b = h(`<button class="chip${inUse.has(lc(n)) ? '' : ' unused'}" data-n="${esc(n)}">${k ? `<span class="sw" style="background:${p.paint[k].hex}"></span>` : ''}${esc(n)}</button>`);
     b.onclick = (e) => { if (dragSort.justDropped()) return;
@@ -3752,7 +3762,7 @@ async function openHome(view = 'projects') {
       const c2 = h(`<button class="chip c2" data-n="${esc(n)}#2"><span class="sw" style="background:${P2.hex}"></span>${esc(n)} ◆2</button>`);
       c2.onclick = () => { if (!dragSort.justDropped()) toggle(n + '#2'); }; chips.appendChild(c2); } });
   inner.appendChild(chips); inner.appendChild(gbar); dragSort(chips, '.chip[data-n]:not(.c2)', (names) => setOrder(p, names), toggle); selView();
-  if (all.length) inner.appendChild(h('<div class="small dim">Tap a name to change its colour on all the models (or rename it). Hold one and drag to change the colours’ order; hold it and let go to select it, then hold (or shift-click) others to 🔗 group them: a change to one colour in a group is made to the rest. A pattern’s second colour (◆2) can be grouped on its own: tap it to select it. A red outline: not painted on any model.</div>'));
+  if (all.length) inner.appendChild(h('<div class="small dim">Tap a name to change its colour on all the models (or rename it). Hold one and drag to change the colours’ order; hold it and let go to select it, then hold (or shift-click) others to 🔗 group them: a change to one colour in a group is made to the rest. A pattern’s second colour (◆2) can be grouped on its own: tap it to select it. With colours selected, 🗑 Remove from project takes them all out at once. A red outline: not painted on any model.</div>'));
   const more = h('<div class="row" style="margin-top:8px"><button class="hp-addname">＋ Add a name</button></div>');
   more.querySelector('.hp-addname').onclick = async () => { const n = (prompt('Part name (e.g. Cloak, Skin, Gems):') || '').trim().slice(0, 40); if (!n) return; addProjName(p, n); await saveProject(p); openHome(p.id); };
   inner.appendChild(more);

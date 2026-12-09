@@ -820,3 +820,10 @@ New entries go at the bottom.
   (v8.6) and stopped the test: now `.first()`. 99/99 pass. finish 9/9, markings 6/6, projects 15/15, sidebyside 16/16
   (sidebyside needs a second photo in tools/out/full.jpg; the cave troll from the back-up was used).
 - The back-up and elf.jpg are kept outside git in the project's shared files (test-data); copy them into tools/out/.
+
+## v9.5: remove several colours from a project at once
+- Project screen: with colours selected (hold / shift-click), the selection bar has 🗑 Remove from project beside 🔗 Group.
+  It asks once, listing them, then takes them out of the project's names, colours and groups (models keep theirs), like
+  the single Take it out of the project in a name's sheet (now both use removeProjNames). ◆2 items in the selection are
+  ignored (they're a colour's second colour, not a name); not offered under a model's picture (groupUI's `remove` arg).
+- Test: tools/remove-many-test.js.

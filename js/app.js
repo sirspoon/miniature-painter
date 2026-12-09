@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '8.1';
+export const VERSION = '8.2';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1270,6 +1270,81 @@ function addGuessedPart(masks, pIdx) {
   if (j >= 0) masks[j] = part; else { masks.push(part); masks.sort((a, b) => a.c - b.c); }
   return masks.indexOf(part);
 }
+// v8.2 (issue #1): ✂ Split with a drag cuts the parts along the line drawn. Each end of the line carries on straight
+// until it leaves the part it ends in, so the line needn't reach the part's edges. In each connected piece of a part
+// that the line crosses, the bits on either side become separate parts (the biggest keeps the part's id and name);
+// slivers under ~0.5% of the piece stay with it, and the line's own pixels go to the side next to them.
+export function cutPartsAlong(P, w, h, path) {
+  if (!P || path.length < 2) return 0;
+  const pts = path.map(([x, y]) => [x, y]);
+  const extend = (a, b) => { // carry on from b, away from a, while inside b's part
+    let dx = b[0] - a[0], dy = b[1] - a[1]; const l = Math.hypot(dx, dy); if (l < 1e-6) return null;
+    dx /= l; dy /= l; const bi = Math.floor(b[1]) * w + Math.floor(b[0]);
+    const pid = b[0] >= 0 && b[1] >= 0 && b[0] < w && b[1] < h ? P[bi] : 0; if (!pid) return null;
+    let x = b[0], y = b[1];
+    for (let k = 0; k < w + h; k++) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h || P[Math.floor(ny) * w + Math.floor(nx)] !== pid) break; x = nx; y = ny; }
+    return [x + dx * 1.5, y + dy * 1.5];
+  };
+  // the ends' directions from a few px back along the line (a wobble at the very end shouldn't steer it)
+  const back = (arr) => { const e = arr[arr.length - 1]; for (let k = arr.length - 2; k >= 0; k--) if (Math.hypot(arr[k][0] - e[0], arr[k][1] - e[1]) >= 6) return arr[k]; return arr[0]; };
+  const e1 = extend(back(pts), pts[pts.length - 1]), e0 = extend(back(pts.slice().reverse()), pts[0]);
+  if (e0) pts.unshift(e0); if (e1) pts.push(e1);
+  const cut = new Uint8Array(w * h), crossed = new Set();
+  const mark = (x, y) => { x = Math.floor(x); y = Math.floor(y); if (x < 0 || y < 0 || x >= w || y >= h) return; const i = y * w + x; if (P[i]) { cut[i] = 1; crossed.add(P[i]); } };
+  for (let k = 1; k < pts.length; k++) { // a 4-connected line (no diagonal gaps for a fill to slip through)
+    const [ax, ay] = pts[k - 1], [bx, by] = pts[k], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) * 3));
+    let px = Math.floor(ax), py = Math.floor(ay); mark(ax, ay);
+    for (let j = 1; j <= m; j++) { const x = Math.floor(ax + (bx - ax) * j / m), y = Math.floor(ay + (by - ay) * j / m);
+      if (x !== px && y !== py) mark(x, py); mark(x, y); px = x; py = y; }
+  }
+  if (!crossed.size) return 0;
+  const used = new Uint8Array(256); for (let i = 0; i < P.length; i++) used[P[i]] = 1;
+  const freeId = () => { for (let k = 1; k < 256; k++) if (!used[k]) { used[k] = 1; return k; } return 0; };
+  const comp = new Int32Array(w * h), stack = []; let nc = 0, made = 0;
+  const flood = (s, pid, lab, ok) => { // label the 4-connected pixels of part pid from s (ok: may enter); returns them
+    const out = []; comp[s] = lab; stack.push(s);
+    while (stack.length) { const i = stack.pop(); out.push(i); const x = i % w;
+      for (const j of [i - w, i + w, x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1]) if (j >= 0 && j < P.length && P[j] === pid && comp[j] !== lab && ok(j)) { comp[j] = lab; stack.push(j); } }
+    return out;
+  };
+  const whole = new Int32Array(w * h); // the part's connected pieces before the cut
+  for (const pid of crossed) {
+    // the pieces the line crosses
+    const pieces = new Map(); comp.fill(0); let wl = 0;
+    for (let i = 0; i < P.length; i++) if (cut[i] && P[i] === pid && !whole[i]) { wl++; const px = flood(i, pid, -wl, () => true); for (const j of px) whole[j] = wl; pieces.set(wl, px); }
+    for (const [, px] of pieces) {
+      comp.fill(0); const subs = [];
+      for (const i of px) if (!cut[i] && !comp[i]) subs.push(flood(i, pid, ++nc, (j) => !cut[j]));
+      const minPx = Math.max(12, px.length * 0.005), big = subs.filter(s => s.length >= minPx).sort((a, b) => b.length - a.length);
+      if (big.length < 2) continue;
+      const id = new Map(); id.set(big[0], pid);
+      for (let k = 1; k < big.length; k++) { const nid = freeId(); if (!nid) break; id.set(big[k], nid); made++; }
+      for (const [s, nid] of id) for (const i of s) P[i] = nid;
+      // the line's pixels and slivers: to the neighbouring new part, a ring at a time
+      const inPiece = new Uint8Array(w * h); for (const i of px) inPiece[i] = 1;
+      const settled = new Uint8Array(w * h); for (const [s] of id) for (const i of s) settled[i] = 1;
+      let todo = px.filter(i => !settled[i]), guard = 0;
+      while (todo.length && guard++ < 4096) {
+        const next = [], assign = [];
+        for (const i of todo) { const x = i % w; let got = 0;
+          for (const j of [i - w, i + w, x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1]) if (j >= 0 && j < P.length && inPiece[j] && settled[j]) { got = P[j]; break; }
+          if (got) assign.push([i, got]); else next.push(i); }
+        if (!assign.length) break;
+        for (const [i, v] of assign) { P[i] = v; settled[i] = 1; }
+        todo = next;
+      }
+    }
+  }
+  return made;
+}
+function cutParts(path) {
+  const w = S.orig.width, h = S.orig.height, P = S.mini.parts;
+  if (!P) { status('No parts yet: ✨ Find parts, or ✦ Pick them one by one.', 2500); return; }
+  const before = P.slice(); pushUndo();
+  const n = cutPartsAlong(P, w, h, path);
+  if (!n) { P.set(before); S.undo.pop(); updateUndo(); status('That line doesn\'t cut a part in two. Draw right across a part.', 3000); return; }
+  partsChanged(); status(n === 1 ? 'Cut into 2 parts.' : `Cut off ${n} new parts.`, 2500);
+}
 // Split: the guess again, inside one part only, with finer points and less strict pieces. The part's area is then
 // divided into the connected areas found (each at least 3% of the part); "can't" if only one comes out.
 function onSplit(m, pid) {
@@ -1596,7 +1671,7 @@ cv.addEventListener('pointerdown', (e) => {
   const bt = brushTool();
   // The Eraser, and the Brush in Parts mode, wait to see if this is a tap (remove the piece / choose the part) or a drag
   const wait = bt === 'erase' || (bt === 'brush' && S.mode === 'parts');
-  const scrib = S.mode === 'parts' && S.ptool === 'pick'; // ✦ Pick: a tap picks, a drag scribbles
+  const scrib = S.mode === 'parts' && (S.ptool === 'pick' || S.ptool === 'split'); // ✦ Pick: a tap picks, a drag scribbles; ✂ Split: a drag cuts
   const mode = scrib ? 'swait' : wait ? 'wait' : bt || (S.tool === 'crop' ? 'crop' : 'tap');
   gest = { mode, erase: bt === 'erase', x0: x, y0: y, moved: false, v: { ...S.view }, last: [ix, iy] };
   // v3.6: ✥ Move on: a drag anywhere slides the chosen transfer along with the finger (a tap still puts it there)
@@ -1660,7 +1735,7 @@ function endPtr(e) {
   if (!gest) return;
   if (gest.mode === 'pinch') { if (ptrs.size === 0) gest = null; else gest = { mode: 'none' }; return; }
   if (gest.mode === 'brush') { endStroke(); if (e.pointerType !== 'mouse') S.cursor = null; draw(); }
-  if (gest.mode === 'scribble') { const path = S.scribble; S.scribble = null; draw(); if (e.type === 'pointerup') finishScribble(path); }
+  if (gest.mode === 'scribble') { const path = S.scribble; S.scribble = null; draw(); if (e.type === 'pointerup') { if (S.ptool === 'split') cutParts(path); else finishScribble(path); } }
   if (gest.mode === 'blendh') { if (gest.moved) saveSoon(); gest = ptrs.size ? { mode: 'none' } : null; return; }
   if (gest.mode === 'trmove' && gest.moved) { if (e.type === 'pointercancel') { gest.tr.x = gest.t0[0]; gest.tr.y = gest.t0[1]; } requestPaint(); draw(); saveSoon(); }
   if ((gest.mode === 'tap' || gest.mode === 'wait' || gest.mode === 'swait' || gest.mode === 'trmove') && !gest.moved && !gest.locked && e.type === 'pointerup') {
@@ -1759,7 +1834,7 @@ const HINTS = {
 };
 const PHINTS = {
   pick: 'Tap something, or scribble along it, to make it a part (− Smaller / + Larger to adjust). Or ✨ Find parts to let the AI find them all.',
-  split: 'Tap a part to break it into smaller parts (the AI takes a few seconds).',
+  split: 'Draw a line across a part to cut it in two there, or tap a part and the AI breaks it into smaller parts (a few seconds).',
   join: 'Tap a part, then the parts to join to it.',
   name: 'Tap a part to name it. Give parts the names of colours (Armour, Skin…) and in 🎨 Paint, 🏷 Paint parts by their names paints them all at once.',
   brush: 'Tap a part to choose it, then drag to add to it. A stroke takes over the part it starts on, or (started inside the chosen part) the first part it goes into, and areas in no part; never more. ＋ New part to draw a new one.',
@@ -3561,7 +3636,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom (hold one and drag to change their order; hold it and let go, or shift-click, to select colours to 🔗 group, as on the project screen). Its paint is underneath, in tabs: <b>🎨 Colour</b> (the paint, or Mix… for any colour; its shade, wash and highlight colours start on auto, worked out from the base: tap Shade, Wash or Highlight to choose your own; then the finish: shading, wash, edge highlight, metallic), <b>🎨 Colour 2</b> (a pattern's second colour, with the same options), <b>◆ Pattern</b> (◐ Blend: a transition into the second colour, linear or radial, across each part or the whole colour, with From / To, Angle or Centre, or drag its points on the picture; or diamonds, checks, stripes or scales in a second colour) and <b>⋯ More</b> (save to my paints, rename, delete, outlines, schemes).</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
     <p><b>⭐ Transfers</b> puts symbols (heart, skull, flames…) on the model: tap one, then the picture; <b>Edge flames</b> grow in from the edge of the part nearest your tap (✥ Place: how high, how far along the edge, spacing, thickness, curl, uneven, joined into a band, and skipping small bits in the way such as spikes or bullet holes); tap a transfer on the picture to choose it: 🎨 Colour has the same options as a colour's paint, ✥ Place its size, angle and the rest. ⧉ Copy makes another; with ✥ Move on, tap where it goes or drag anywhere to slide it. A transfer added while the model is on a saved scheme shows only with that scheme (its row has <b>With every scheme</b> to show it on all of them).</p>
-    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between those modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap (or scribble along) a part, <b>✨ Tidy edges</b> pulls all the outlines onto the edges in the photo, <b>✂ Split</b> breaks a part into smaller ones, <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it (a stroke takes over the part it starts on, or, started inside the chosen part, the first part it goes into, and areas in no part, never more, so you can carve a new part out of an old one), the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> (or a double tap on it with the Eraser) removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
+    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between those modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap (or scribble along) a part, <b>✨ Tidy edges</b> pulls all the outlines onto the edges in the photo, <b>✂ Split</b> breaks a part into smaller ones (tap it for the AI, or draw a line across it to cut it there), <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it (a stroke takes over the part it starts on, or, started inside the chosen part, the first part it goes into, and areas in no part, never more, so you can carve a new part out of an old one), the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> (or a double tap on it with the Eraser) removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
     <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>
     <p><b>Snap to edges</b> keeps taps and Brush strokes inside the sculpt's lines (crevices, rims). <b>Keep other colours</b> stops taps and Brush strokes spreading over colours already there (only the colour you start on is replaced). Untick either for free painting. The Eraser always rubs out exactly what's under it.</p>
@@ -3820,5 +3895,5 @@ async function start() {
 }
 start();
 window.MP = { S, leaveCheck, saveScheme: (sc) => DB.put("schemes", sc), updateScheme, placeTransfer, renderTransfers, newProject, schemesOf, loadLibraries, schemeMenu, sideBySideSheet, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
-  nameFromProject, applyNames, closeHome, closeSheet, setPartName,
+  nameFromProject, cutPartsAlong, applyNames, closeHome, closeSheet, setPartName,
   blendHandles: () => { const bc = blendCtx(); if (!bc) return null; const q = blendPts(bc.P, bc.box), v = S.view, r = cv.getBoundingClientRect(), o = {}; for (const k of ["from", "to", "centre"]) if (q[k]) o[k] = [r.left + v.x + q[k][0] * v.s, r.top + v.y + q[k][1] * v.s]; return o; } };

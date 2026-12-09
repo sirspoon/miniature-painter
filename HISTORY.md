@@ -723,3 +723,10 @@ New entries go at the bottom.
   finish back). Speedpaints: each colour → the nearest Speedpaint (`speedOn`). The Speedpaint / snap code moved out of
   `colourPane` into `speedOn`, `speedOff`, `snapAutoSpec`, `ordinaryPaints`, `washPaints` for this. Test:
   tools/snap-scheme-test.js (13).
+- v8.2 (2026-12-09): **✂ Split along a drawn line** (GitHub issue #1). In ✂ Split, a tap still asks the AI; a drag now
+  draws a line and cuts the parts it crosses there (`cutPartsAlong(P, w, h, path)`, `cutParts`). Each end of the line
+  carries on straight (direction from ~6 px back) until it leaves the part it ends in, so the line needn't reach the
+  edges. The line is rasterised 4-connected; for each connected piece of a crossed part, the bits either side become
+  parts (the biggest keeps the id and name, the others get free ids, unnamed); slivers under 0.5% of the piece and the
+  line's own pixels go to the neighbouring side. A line that separates nothing changes nothing (no undo step). Test:
+  tools/cut-test.js (8).

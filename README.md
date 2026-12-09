@@ -70,7 +70,7 @@ shading. Every area with the same colour takes the same paint.
    areas it missed get a second look; it paints the base), **✨ Tidy edges** pulls the parts' outlines
    onto the photo's edges (it also runs after Find parts), **✦ Pick** makes what you tap a part (− Smaller / + Larger),
    or scribble roughly along something and the AI outlines it as a part (zoomed in on something thin, like a trim,
-   the part is kept to what you scribbled over; + Larger gives the AI's whole piece), **✂ Split** asks the AI to break a part into smaller ones, **🔗 Join** joins the parts
+   the part is kept to what you scribbled over; + Larger gives the AI's whole piece), **✂ Split** asks the AI to break a part into smaller ones (tap it), or cuts it along a line you draw across it (its ends carry on to the part's edge), **🔗 Join** joins the parts
    you tap to the first one, **🏷 Name** names the part you tap (type a name or tap a suggestion; the names show on
    the picture, and in Paint, **🏷 Paint parts by their names** paints each named part with the colour of that name), **🖌 Brush** and **⌫ Eraser** edit the
    *chosen* part (tap a part to choose it: it's highlighted and the others dim): the Brush adds to it (a stroke takes over
@@ -165,6 +165,8 @@ coats smooth areas a little and recesses much more, shows less on dark paints an
 `node tools/markings-test.js [photo]` (quick, no AI): Remove markings smooths the elf's chest symbol out; the wash shows.
 `node tools/name-tap-test.js [photo]` (quick, no AI): a tap with 🏷 Name opens the list and never picks a name by itself.
 `node tools/paint-tap-test.js [photo]` (quick, no AI): a tap in Paint opens the part's colour; This part:; ⧉ Copy / 📋 Paste.
+
+`node tools/cut-test.js` (quick, no AI): ✂ Split along a drawn line.
 
 `node tools/spikes-test.js <photo>` (quick, no AI): a part drawn as several small pieces with the Parts Brush keeps
 them all, and rubbing across one with the Eraser leaves both halves; a double tap with the Eraser removes the chosen part.

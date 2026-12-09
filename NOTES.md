@@ -7,7 +7,6 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - (nothing)
 
 ## Recently done (details in HISTORY.md)
-- v7.2: Tap a name on the project screen = change its colour.
 - v7.3: Reorder and group in the Paint tab too.
 - v7.4: 🖼 Side by side: schemes as rows.
 - v7.5: Title screen; no keyboard popping up when naming.
@@ -17,6 +16,7 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - v7.9: Speedpaints checked against the poster's painted heads.
 - v8.0: 🎨 Paints / ⚡ Speedpaints, either or; Snap covers shade, wash and highlight.
 - v8.1: 🎯 Snap all colours of a scheme to paints.
+- v8.2: ✂ Split: draw a line across a part to cut it there (issue #1).
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

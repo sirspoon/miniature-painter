@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '9.2';
+export const VERSION = '9.3';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -3241,13 +3241,30 @@ function diffCopy(b, a, t, top = true) {
 // map[name] changed from `before`: the same change to the other colours of its group in map (keys: the names it may
 // change). Returns the names changed.
 function groupSync(p, map, keys, name, before) {
-  const g = groupOf(p, name), after = map[name]; if (!g || !after || JSON.stringify(after) === JSON.stringify(before)) return [];
-  const out = [];
-  for (const k of keys) { if (k === name || !g.includes(lc(k))) continue;
-    if (!map[k] || !before) map[k] = withPlace(after, map[k]); else diffCopy(before, after, map[k]);
-    out.push(k); }
-  return out;
+  const after = map[name]; if (!after || JSON.stringify(after) === JSON.stringify(before)) return [];
+  // v8.12/9.3 (issue #9): a pattern's second colour can be in a group of its own, as "name#2": then a change to it goes to
+  // that group (other colours, or other colours' Colour 2), and the main colour's group no longer copies it
+  const g1 = groupOf(p, name), g2 = groupOf(p, name + '#2'), out = new Set();
+  const colDiff = (b, a) => COL_KEYS.filter(k => JSON.stringify(b?.[k]) !== JSON.stringify(a?.[k]));
+  const put = (t, a, ks) => { for (const k of ks) { if (a && k in a) t[k] = oVal(a[k]); else delete t[k]; } };
+  const key = (base) => keys.find(x => lc(x) === base);
+  const toMember = (mem, src, ks) => { if (!ks.length) return; const two = mem.endsWith('#2'), k = key(two ? mem.slice(0, -2) : mem); if (!k || !map[k]) return;
+    const t = two ? map[k].pattern : map[k]; if (!t) return; put(t, src, ks); out.add(k); };
+  if (g1) {
+    let b = before, a = after;
+    if (g2 && b && b.pattern && a.pattern) { a = clone(a); for (const k of COL_KEYS) { if (k in b.pattern) a.pattern[k] = oVal(b.pattern[k]); else delete a.pattern[k]; } }
+    for (const mem of g1) { if (mem === lc(name)) continue;
+      if (mem.endsWith('#2')) { toMember(mem, after, colDiff(before, after)); continue; }
+      const k = key(mem); if (!k) continue;
+      if (!map[k] || !b) map[k] = withPlace(a, map[k]); else diffCopy(b, a, map[k]);
+      out.add(k); }
+  }
+  if (g2 && after.pattern) { const ks = colDiff(before?.pattern, after.pattern);
+    for (const mem of g2) if (mem !== lc(name) + '#2') toMember(mem, after.pattern, ks); }
+  return [...out];
 }
+// a colour's own paint (what a group member of Colour 2 takes), not its pattern or where things sit
+const COL_KEYS = ['hex', 'name', 'metal', 'shade', 'wash', 'highlight', 'shadeHex', 'shadeName', 'washHex', 'washName', 'hiHex', 'hiName', 'tri', 'triFin', 'snapK', 'fade'];
 // the open model's paint editor: its colour as last seen, so a change to it (from anywhere: sliders, swatches, the
 // blend's handles on the picture, 📋 Paste) is spotted when it repaints and made to the rest of its group
 function groupTick() {
@@ -3257,7 +3274,7 @@ function groupTick() {
   if (g.json === now) return;
   const before = JSON.parse(g.json); g.json = now;
   if (performance.now() - (S.grpAt || 0) > 800) return; // (only changes made in the editor: not a scheme put on, ↶ etc.)
-  const p = projById(m.projectId); if (!groupOf(p, r)) return;
+  const p = projById(m.projectId); if (!groupOf(p, r) && !groupOf(p, r + '#2')) return;
   const done = groupSync(p, m.paint, m.roles, r, before);
   // members of the group on none of this model's colours: the project's colour (the other models take it when opened)
   const pk = Object.keys(p.paint).filter(k => !m.roles.some(x => lc(x) === lc(k)));
@@ -3271,7 +3288,7 @@ async function setGroups(p, groups) { p.groups = groups.filter(g => g.length > 1
 // re-renders); tip(n): an item's title; after(): once grouped or broken up. Returns the bar, view() and toggle(name).
 function groupUI(p, sel, box, tip, after) {
   const bar = h('<div class="row grp-bar hidden"><span class="grow small grp-n"></span><button class="grp-make">🔗 Group</button><button class="grp-break">Break up group</button><button class="grp-x" title="Clear the selection">✕</button></div>');
-  const shown = (n) => box.querySelector(`[data-n="${CSS.escape(n)}"]`)?.dataset.n || [...box.querySelectorAll('[data-n]')].find(e => lc(e.dataset.n) === n)?.dataset.n || n;
+  const shown = (n) => (box.querySelector(`[data-n="${CSS.escape(n)}"]`)?.dataset.n || [...box.querySelectorAll('[data-n]')].find(e => lc(e.dataset.n) === n)?.dataset.n || n).replace(/#2$/, ' (Colour 2)');
   const view = () => {
     box.querySelectorAll('[data-n]').forEach(b => { const n = lc(b.dataset.n), g = groupOf(p, n);
       b.classList.toggle('sel', sel.has(n)); b.classList.toggle('grp', !!g);
@@ -3409,7 +3426,7 @@ async function renameName(p, old, nu, { all = true, keep = 'old' } = {}) {
   const m = S.mini && (!all || (p && S.mini.projectId === p.id)) && usesName(S.mini, old) ? S.mini : null;
   if (S.mini) await saveNow(); // (the project has the open model's latest colours first)
   const pspec = all && p ? renameInProject(p, old, nu, keep) : null;
-  if (all && p && p.groups) p.groups = p.groups.map(g => [...new Set(g.map(n => n === lc(old) ? lc(nu) : n))]).filter(g => g.length > 1); // (v7.1)
+  if (all && p && p.groups) p.groups = p.groups.map(g => [...new Set(g.map(n => n === lc(old) ? lc(nu) : n === lc(old) + '#2' ? lc(nu) + '#2' : n))]).filter(g => g.length > 1); // (v7.1; v9.3: and its Colour 2)
   let n = 0;
   if (m) { finishLast(); pushUndo(); renameIn(m, old, nu, keep, pspec); n++; }
   if (all && p) { for (const o of await DB.all('minis')) { if (o.projectId !== p.id || (S.mini && o.id === S.mini.id) || !usesName(o, old)) continue;
@@ -3451,7 +3468,7 @@ async function renameSheet(p, old, from = 'paint') {
     if (from === 'project') { const rm = h('<p><button class="danger">Take it out of the project</button></p>'); body.appendChild(rm);
       rm.querySelector('button').onclick = async () => { if (!confirm(`Take “${old}” out of this project's names and colours? (Models keep theirs.)`)) return;
         const k = projKey(p, old); p.names = p.names.filter(x => lc(x) !== lc(old)); if (k) delete p.paint[k];
-        if (p.groups) p.groups = p.groups.map(g => g.filter(n => n !== lc(old))).filter(g => g.length > 1); await saveProject(p); closeSheet(); openHome(p.id); }; }
+        if (p.groups) p.groups = p.groups.map(g => g.filter(n => n !== lc(old) && n !== lc(old) + '#2')).filter(g => g.length > 1); await saveProject(p); closeSheet(); openHome(p.id); }; }
     view();
   });
 }
@@ -3568,9 +3585,13 @@ async function openHome(view = 'projects') {
     const b = h(`<button class="chip${inUse.has(lc(n)) ? '' : ' unused'}" data-n="${esc(n)}">${k ? `<span class="sw" style="background:${p.paint[k].hex}"></span>` : ''}${esc(n)}</button>`);
     b.onclick = (e) => { if (dragSort.justDropped()) return;
       if (e.shiftKey || e.ctrlKey || e.metaKey || sel.size) toggle(n); else if (projKey(p, n)) schemeColourSheet(null, p, projKey(p, n)); else renameSheet(p, n, 'project'); }; // (v7.2: its colour, to change)
-    chips.appendChild(b); });
-  inner.appendChild(chips); inner.appendChild(gbar); dragSort(chips, '.chip[data-n]', (names) => setOrder(p, names), toggle); selView();
-  if (all.length) inner.appendChild(h('<div class="small dim">Tap a name to change its colour on all the models (or rename it). Hold one and drag to change the colours’ order; hold it and let go to select it, then hold (or shift-click) others to 🔗 group them: a change to one colour in a group is made to the rest. A red outline: not painted on any model.</div>'));
+    chips.appendChild(b);
+    // v9.3 (issue #9): a pattern's second colour, to group on its own (tap to select it)
+    const P2 = k && p.paint[k].pattern; if (P2 && P2.kind !== 'blend' && P2.hex) {
+      const c2 = h(`<button class="chip c2" data-n="${esc(n)}#2"><span class="sw" style="background:${P2.hex}"></span>${esc(n)} ◆2</button>`);
+      c2.onclick = () => { if (!dragSort.justDropped()) toggle(n + '#2'); }; chips.appendChild(c2); } });
+  inner.appendChild(chips); inner.appendChild(gbar); dragSort(chips, '.chip[data-n]:not(.c2)', (names) => setOrder(p, names), toggle); selView();
+  if (all.length) inner.appendChild(h('<div class="small dim">Tap a name to change its colour on all the models (or rename it). Hold one and drag to change the colours’ order; hold it and let go to select it, then hold (or shift-click) others to 🔗 group them: a change to one colour in a group is made to the rest. A pattern’s second colour (◆2) can be grouped on its own: tap it to select it. A red outline: not painted on any model.</div>'));
   const more = h('<div class="row" style="margin-top:8px"><button class="hp-addname">＋ Add a name</button></div>');
   more.querySelector('.hp-addname').onclick = async () => { const n = (prompt('Part name (e.g. Cloak, Skin, Gems):') || '').trim().slice(0, 40); if (!n) return; addProjName(p, n); await saveProject(p); openHome(p.id); };
   inner.appendChild(more);
@@ -4110,5 +4131,5 @@ async function start() {
 }
 start();
 window.MP = { S, leaveCheck, saveScheme: (sc) => DB.put("schemes", sc), updateScheme, placeTransfer, renderTransfers, newProject, schemesOf, loadLibraries, schemeMenu, sideBySideSheet, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
-  nameFromProject, cutPartsAlong, sideBySide, applyNames, closeHome, closeSheet, setPartName,
+  nameFromProject, cutPartsAlong, sideBySide, groupSync, applyNames, closeHome, closeSheet, setPartName,
   blendHandles: () => { const bc = blendCtx(); if (!bc) return null; const q = blendPts(bc.P, bc.box), v = S.view, r = cv.getBoundingClientRect(), o = {}; for (const k of ["from", "to", "centre"]) if (q[k]) o[k] = [r.left + v.x + q[k][0] * v.s, r.top + v.y + q[k][1] * v.s]; return o; } };

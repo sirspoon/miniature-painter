@@ -791,3 +791,9 @@ New entries go at the bottom.
   sheet → cancel crop/outline → no tool), 0 fit, T B E (Paint tools), P S J N B E (Parts tools), ? the list (`SHORTCUTS`,
   `shortcutsSheet`, also ⋮ → ⌨ Keyboard shortcuts). Ignored while typing in a box, with a sheet open (except Esc / ?), and
   on the title or projects screens. Test: tools/keys-test.js (12).
+- v9.3 (2026-12-09): **A pattern's Colour 2 in a group of its own** (GitHub issue #9; the owner chose "its own group"). Group
+  members can be `name#2` (lower case): a ◆2 chip after each project-screen name whose colour has a pattern (not a blend);
+  tap it to select it (not draggable). `groupSync`: a change to the main colour goes to its group (a `x#2` member takes
+  the paint keys, `COL_KEYS`, into x.pattern); when `name#2` is grouped, the main group no longer copies the pattern's
+  colour keys, and a change to Colour 2 goes to `name#2`'s group (plain members take it as their colour). Renames and
+  taking a name out follow `#2` too. Test: tools/group-c2-test.js (5).

@@ -181,6 +181,7 @@ coats smooth areas a little and recesses much more, shows less on dark paints an
 `node tools/restore-test.js` (quick, no AI): restoring a back-up from the title screen.
 `node tools/model-switch-test.js` (quick, no AI): ▾ switching models.
 `node tools/keys-test.js` (quick, no AI): keyboard shortcuts.
+`node tools/group-c2-test.js` (quick, no AI): grouping a pattern's Colour 2 on its own.
 `node tools/primer-test.js` (quick, no AI): the primer under the paint (grey photos start on Grey).
 
 `node tools/spikes-test.js <photo>` (quick, no AI): a part drawn as several small pieces with the Parts Brush keeps

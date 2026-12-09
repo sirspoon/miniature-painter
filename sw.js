@@ -4,7 +4,7 @@
 // The AI library from the CDN is versioned, so it's cache first, in a cache of its own that an app update keeps
 // (v4.1: before, every update threw it away with the old app files, so the AI runtime, ~20 MB, downloaded again).
 // (Model files are cached by transformers.js itself, in 'transformers-cache', which this never touches.)
-const CACHE = 'mini-painter-v92';
+const CACHE = 'mini-painter-v93';
 const CDN = 'mini-painter-cdn';
 const SHELL = ['./', 'index.html', 'style.css', 'js/app.js', 'js/render.js', 'js/namer.js', 'js/colsplit.js', 'js/edgefx.js', 'js/symbols.js', 'js/store.js', 'js/paints.js', 'js/paints-tap.js', 'js/sam-worker.js', 'js/depth-worker.js',
   'manifest.webmanifest', 'icon.svg', 'LICENSE', 'THIRD_PARTY_NOTICES.md'];

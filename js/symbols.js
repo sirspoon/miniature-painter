@@ -23,6 +23,7 @@ export const SYMBOLS = {
   // numbers (or a few letters) in three styles: the transfer's own text (t.text)
   numblock: { name: 'Number', text: 'bold 100px Arial, Helvetica, sans-serif' },
   numserif: { name: 'Number (serif)', text: 'bold 100px Georgia, "Times New Roman", serif' },
+  omega: { name: 'Omega', text: 'bold 100px Georgia, "Times New Roman", serif', fixed: 'Ω' }, // (the plain letter)
   numstencil: { name: 'Number (stencil)', text: 'bold 100px Impact, "Arial Black", sans-serif', stencil: true },
   // v6.4: along a part's edge (js/edgefx.js draws it; the path is only its button's picture)
   edgeflames: { name: 'Edge flames', edge: true, d: 'M4 96 L4 80 C10 70 12 52 8 30 C20 44 26 60 24 78 C30 66 34 44 30 12 C46 32 50 58 46 78 C54 64 60 46 58 22 C72 40 76 60 70 80 C78 70 84 56 86 40 C94 56 96 72 96 80 L96 96 Z' },
@@ -32,7 +33,7 @@ const S = 192, cache = {};
 function drawSym(g, key, text) {
   const v = SYMBOLS[key];
   if (v.text) {
-    const t = String(text ?? '1').slice(0, 4) || '1';
+    const t = v.fixed || String(text ?? '1').slice(0, 4) || '1';
     g.font = v.text; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
     const m = g.measureText(t), tw = m.width || 1, asc = m.actualBoundingBoxAscent || 72, dsc = m.actualBoundingBoxDescent || 0, th = asc + dsc;
     const k = Math.min(92 / tw, 92 / th);

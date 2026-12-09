@@ -14,8 +14,9 @@ shading. Every area with the same colour takes the same paint.
    too (its colours, kind, linear/radial), but where it sits (angle, From/To, centre, size, shift…) is each model's own. **⇄ Transfer** starts a new
    project with another project's part names and/or colours. ⋯ on a project renames it, changes its category or
    deletes it; ⋯ on a model renames, moves or deletes it. Models from before v4.6 are in "My models".
-1. **Import** a photo (＋ Add a model, in a project). Grey or white undercoated minis on a plain, darker background work best. **⋮ → Crop photo**
-   trims it.
+1. **Import** a photo (＋ Add a model, in a project; several at once all go into that project), then name it (⋮ → ✎ Rename this model renames it later). Grey or white undercoated minis on a plain, darker background work best. **⋮ → Crop photo**
+   trims it (drag its corners, or the box). **⋮ → ⭘ Outline the model**: draw round the miniature and everything outside is
+   background (no parts or paint there).
 2. **Pick a colour** in the palette at the bottom. Tap the chosen colour again (or **🎨 Paint…**) to set its paint:
    colour (starter paints, your own paints, or any colour), shading depth, wash (darkens recesses), edge highlight,
    metallic finish. **🎨 Paints / ⚡ Speedpaints** chooses which kind (one or the other). Paints come in ranges (starter, your own, and
@@ -49,7 +50,7 @@ shading. Every area with the same colour takes the same paint.
    part as if rounded, from its outline; or with Shape from 🧠 AI 3D, from a depth map an AI works out from the photo,
    ~27 MB once) and Follow folds (ripples it over the light and dark folds in the photo).
    **⭐ Transfers** (a mode of its own): the placed ones are listed first; ＋ Add shows the symbols (heart, lightning,
-   skull, flames, star, crescent, diamond, teardrop, orc skull, elf leaf / rune / star, and numbers in three styles, whose
+   skull, flames, star, crescent, diamond, teardrop, orc skull, elf leaf / rune / star, omega, and numbers in three styles, whose
    number is typed in ✥ Place): tap one, then the picture; it
    stays inside the part it's on and bends with it; tap a transfer on the picture (or in the list) to choose it:
    🎨 Colour (Base / Shade / Wash / Highlight and finish, as for a colour's paint), ✥ Place (Size, Angle, Opacity, Follow surface/folds), ⧉ Copy, ✥ Move (tap where it goes, or drag anywhere to slide it;
@@ -169,6 +170,7 @@ coats smooth areas a little and recesses much more, shows less on dark paints an
 
 `node tools/cut-test.js` (quick, no AI): ✂ Split along a drawn line.
 `node tools/transfers-more-test.js` (quick, no AI): the v8.3 transfers and number transfers.
+`node tools/import-test.js` (quick, no AI): importing several photos and naming them, Rename, crop corners, ⭘ Outline the model.
 `node tools/primer-test.js` (quick, no AI): the primer under the paint (grey photos start on Grey).
 
 `node tools/spikes-test.js <photo>` (quick, no AI): a part drawn as several small pieces with the Parts Brush keeps

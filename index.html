@@ -87,6 +87,11 @@
         <button id="crop-apply" class="primary">Crop</button><button id="crop-cancel">Cancel</button></div>
     </div>
 
+    <div id="lasso-bar" class="selbar hidden">
+      <div class="row"><span class="grow">Draw round the miniature: everything outside is background.</span>
+        <button id="lasso-clear">Remove outline</button><button id="lasso-done" class="primary">Done</button></div>
+    </div>
+
     <div id="palette">
       <button id="btn-byname" class="hidden" title="Paint each named part with the colour of the same name (adds the colours that are missing)">🏷 Paint parts by their names</button>
       <div id="chips" class="chips"></div>
@@ -122,7 +127,7 @@
   </div>
 </div>
 
-<input id="file-photo" type="file" accept="image/*" hidden>
+<input id="file-photo" type="file" accept="image/*" multiple hidden>
 <input id="file-json" type="file" accept=".json,application/json" hidden>
 <script type="module" src="js/app.js"></script>
 </body>

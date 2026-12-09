@@ -743,3 +743,14 @@ New entries go at the bottom.
   (1 − 0.5·pr·darkness below the paint's L), so shadows go duller. On a lit grey sphere, red #c02020: chroma 61 → 51
   (grey) → 41 (black), mean L 38 → 35 → 32. In `lookKey` so thumbnails follow it. Test: tools/primer-test.js (4).
   (finish-test and markings-test fail the same 3 checks before and after on a made-up photo: they need the owner's elf.)
+- v8.5 (2026-12-09): **Importing photos** (GitHub issue #5) and an **Ω Omega** transfer (#4 follow-up: the owner pointed out a
+  Greek letter is fine; it's the plain letter in a serif font, `fixed: 'Ω'`, not a chapter badge). (1) After an import a
+  sheet asks for the name (`nameNewSheet`; tests skip it unless `MP_ASKNAME`, as they set MP_NOTITLE). (2) `#file-photo`
+  takes several files: all into the same project (`importPhoto(…, noOpen)` for all but the first), named together
+  ("Orc" → Orc 1, Orc 2…; empty keeps file names). (3) ⋮ → ✎ Rename this model. (4) `closeSheet` blurs the focused element
+  (the phone keyboard stayed up after typing a name). (5) ⋮ → ⭘ Outline the model (tool 'lasso', `#lasso-bar`): a loop
+  drawn round the model is `mini.keep` (0..1 points, ≤ ~400); `clipToOutline` (start of `partsChanged`) clears parts and
+  paint outside it after every change; shown darkened while the tool is on; in undo; moved by Crop. (6) Crop: in Parts
+  mode with ✦ Pick on, a crop drag became a scribble (the pick check came first): crop and lasso are now handled first in
+  pointerdown. Crop starts with a box at 5% in; its corners (28 px) drag, inside moves the box, outside draws a new one,
+  a tap puts the default box back. Test: tools/import-test.js (12).

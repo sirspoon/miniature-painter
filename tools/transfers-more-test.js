@@ -9,7 +9,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   page.on('pageerror', e => { console.log('ERR', e.message); fails++; });
   await page.goto('http://localhost:8765/'); await page.evaluate(() => indexedDB.deleteDatabase('mini-painter')); await page.reload(); await page.waitForTimeout(800);
   const cov = await page.evaluate(async () => { const M = await import('/js/symbols.js'), o = {};
-    for (const k of ['diamond', 'tear', 'orcskull', 'leaf', 'elfrune', 'elfstar', 'numblock', 'numserif', 'numstencil']) { const { mask } = M.symbolMask(k, '27'); let s = 0; for (const v of mask) s += v; o[k] = s / mask.length; }
+    for (const k of ['diamond', 'tear', 'orcskull', 'leaf', 'elfrune', 'elfstar', 'omega', 'numblock', 'numserif', 'numstencil']) { const { mask } = M.symbolMask(k, '27'); let s = 0; for (const v of mask) s += v; o[k] = s / mask.length; }
     const a = M.symbolMask('numblock', '1').mask, c = M.symbolMask('numblock', '8').mask; let d = 0; for (let i = 0; i < a.length; i++) d += Math.abs(a[i] - c[i]); o.diff = d / a.length; return o; });
   for (const [k, v] of Object.entries(cov)) if (k !== 'diff') ok(v > 0.08 && v < 0.8, `${k} draws a shape (${Math.round(v * 100)}% of its box)`);
   ok(cov.diff > 0.05, `a number's mask follows its text ("1" v "8": ${Math.round(cov.diff * 100)}% differ)`);

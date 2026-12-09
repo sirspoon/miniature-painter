@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '8.4';
+export const VERSION = '8.5';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -919,7 +919,7 @@ function endStroke() {
 // ---------- undo ----------
 function pushUndo() {
   const m = S.mini, labels = m.labels.slice();
-  S.undo.push({ labels, roles: clone(m.roles), paint: clone(m.paint), parts: m.parts ? m.parts.slice() : null, names: clone(m.partNames || {}), clean: { ...(m.clean || {}) }, tr: clone(m.transfers || []), scheme: [m.schemeId || null, m.schemeName || null] });
+  S.undo.push({ labels, roles: clone(m.roles), paint: clone(m.paint), parts: m.parts ? m.parts.slice() : null, names: clone(m.partNames || {}), clean: { ...(m.clean || {}) }, tr: clone(m.transfers || []), scheme: [m.schemeId || null, m.schemeName || null], keep: m.keep || null });
   if (S.undo.length > 15) S.undo.shift();
   updateUndo();
   return labels;
@@ -935,6 +935,7 @@ function doUndo() {
   S.mini.labels = u.labels; S.mini.roles = u.roles; S.mini.paint = u.paint;
   if ('parts' in u) { S.mini.parts = u.parts; S.joinSel = 0; }
   if (u.names) S.mini.partNames = u.names;
+  if ('keep' in u) { if (u.keep) S.mini.keep = u.keep; else delete S.mini.keep; }
   if (u.clean) S.mini.clean = u.clean;
   if (u.scheme) { S.mini.schemeId = u.scheme[0]; S.mini.schemeName = u.scheme[1]; } // (v7.6: ↶ after putting a scheme on puts the model back on its old one too)
   if (u.tr) { S.mini.transfers = u.tr; S.trSel = Math.min(S.trSel ?? -1, u.tr.length - 1); renderTransfers(); }
@@ -944,12 +945,42 @@ function doUndo() {
 }
 function updateUndo() { $('btn-undo').disabled = !S.undo.length; }
 function partsChanged() {
+  clipToOutline();
   S.refsDirty = true; S.partsVer = (S.partsVer || 0) + 1;
   pruneNames(); paintFollowsParts();
   if (S.mode === 'parts') updateSelRow();
   renderPalette(); updateLastBar(); updateOverlay(); requestPaint(); saveSoon();
 }
 
+// v8.5 (issue #5): ⭘ Outline the model: a loop drawn round the miniature (mini.keep, the points as 0..1 of the photo).
+// Everything outside it is background: no parts and no paint there, now or later (parts and paint are cut back to it
+// whenever they change).
+function outlineMask(m) {
+  const K = m && m.keep, w = S.orig?.width, h = S.orig?.height; if (!K || K.length < 3 || !w) return null;
+  const key = w + 'x' + h + JSON.stringify(K); if (S.keepKey === key) return S.keepMask;
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.beginPath(); K.forEach(([x, y], k) => k ? g.lineTo(x * w, y * h) : g.moveTo(x * w, y * h)); g.closePath(); g.fill();
+  const d = g.getImageData(0, 0, w, h).data, M = new Uint8Array(w * h); for (let i = 0; i < M.length; i++) M[i] = d[i * 4 + 3] > 127 ? 1 : 0;
+  S.keepKey = key; S.keepMask = M; return M;
+}
+function clipToOutline() {
+  const m = S.mini; if (!m || S.stroke) return; const M = outlineMask(m); if (!M || M.length !== m.labels.length) return;
+  const P = m.parts && m.parts.length === M.length ? m.parts : null, L = m.labels;
+  for (let i = 0; i < M.length; i++) if (!M[i]) { L[i] = 0; if (P) P[i] = 0; }
+}
+function setOutline(path) {
+  const w = S.orig.width, h = S.orig.height;
+  if (!path || path.length < 8) { status('Draw right round the miniature', 1800); return; }
+  let len = 0; for (let k = 1; k < path.length; k++) len += Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]);
+  let area = 0; for (let k = 0; k < path.length; k++) { const a = path[k], b = path[(k + 1) % path.length]; area += a[0] * b[1] - b[0] * a[1]; }
+  if (Math.abs(area) / 2 < w * h * 0.005) { status('That loop is very small: draw right round the miniature', 2500); return; }
+  finishLast(); pushUndo();
+  const step = Math.max(1, Math.floor(path.length / 400)); // (at most ~400 points kept)
+  S.mini.keep = path.filter((_, k) => k % step === 0).map(([x, y]) => [Math.max(0, Math.min(1, x / w)), Math.max(0, Math.min(1, y / h))]);
+  partsChanged(); status('Outside the outline is background now (↶ undoes it).', 2500); void len;
+}
+$('lasso-done').onclick = () => setTool(S.mode === 'parts' ? 'none' : 'fill');
+$('lasso-clear').onclick = () => { if (!S.mini.keep) return; pushUndo(); delete S.mini.keep; S.keepKey = null; partsChanged(); draw(); status('Outline removed (↶ undoes it).', 1800); };
 // Part names (mini.partNames: id → name). Names of parts that no longer exist are dropped, as new parts reuse ids.
 function pruneNames() {
   const N = S.mini && S.mini.partNames; if (!N) return;
@@ -1604,6 +1635,14 @@ function draw() {
     const w = S.orig.width, h = S.orig.height, cw = Math.abs(c.x1 - c.x0), ch = Math.abs(c.y1 - c.y0);
     ctx.fillRect(0, 0, w, y); ctx.fillRect(0, y + ch, w, h - y - ch); ctx.fillRect(0, y, x, ch); ctx.fillRect(x + cw, y, w - x - cw, ch);
     ctx.strokeStyle = '#e0a63a'; ctx.lineWidth = 2 / v.s; ctx.strokeRect(x, y, cw, ch);
+    const hs = 14 / v.s; ctx.fillStyle = '#e0a63a'; // v8.5: the corners to drag
+    for (const [cx, cy] of [[x, y], [x + cw, y], [x, y + ch], [x + cw, y + ch]]) ctx.fillRect(cx - hs / 2, cy - hs / 2, hs, hs);
+  }
+  if (S.lassoShown && !S.hold) { // v8.5: the model's outline (outside darkened) and the one being drawn
+    const w = S.orig.width, h = S.orig.height, K = S.mini && S.mini.keep;
+    if (K && K.length > 2) { ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.beginPath(); ctx.rect(0, 0, w, h); K.forEach(([px, py], k) => k ? ctx.lineTo(px * w, py * h) : ctx.moveTo(px * w, py * h)); ctx.closePath(); ctx.fill('evenodd');
+      ctx.strokeStyle = '#e0a63a'; ctx.lineWidth = 2 / v.s; ctx.beginPath(); K.forEach(([px, py], k) => k ? ctx.lineTo(px * w, py * h) : ctx.moveTo(px * w, py * h)); ctx.closePath(); ctx.stroke(); }
+    if (S.lasso && S.lasso.length > 1) { ctx.strokeStyle = '#e0a63a'; ctx.lineWidth = 3 / v.s; ctx.setLineDash([8 / v.s, 6 / v.s]); ctx.beginPath(); S.lasso.forEach(([px, py], k) => k ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.stroke(); ctx.setLineDash([]); }
   }
   if (S.nameSpots && S.mode === 'parts' && !S.hold) { // part names, at a fixed size on screen
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1673,11 +1712,20 @@ cv.addEventListener('pointerdown', (e) => {
   // v4.4: with ◐ Original locked on, the picture only moves and zooms (taps and strokes do nothing)
   if (S.holdLock) { gest = { mode: 'tap', locked: true, x0: x, y0: y, moved: false, v: { ...S.view } }; return; }
   const [ix, iy] = toImg(x, y);
+  if (S.tool === 'crop') { // v8.5 (issue #5): a corner drags that corner, inside the box moves it, outside starts a new box
+    const c = S.crop, v = S.view;
+    if (c) { const cs = [[c.x0, c.y0, 'x0', 'y0'], [c.x1, c.y0, 'x1', 'y0'], [c.x0, c.y1, 'x0', 'y1'], [c.x1, c.y1, 'x1', 'y1']];
+      let best = null, bd = 28; for (const k of cs) { const d = Math.hypot(v.x + k[0] * v.s - x, v.y + k[1] * v.s - y); if (d < bd) { bd = d; best = k; } }
+      if (best) { gest = { mode: 'cropc', kx: best[2], ky: best[3], moved: false }; return; }
+      if (ix > Math.min(c.x0, c.x1) && ix < Math.max(c.x0, c.x1) && iy > Math.min(c.y0, c.y1) && iy < Math.max(c.y0, c.y1)) { gest = { mode: 'cropm', at: [ix, iy], c0: { ...c }, moved: false }; return; } }
+    gest = { mode: 'crop', moved: false }; S.crop = { x0: ix, y0: iy, x1: ix, y1: iy }; draw(); return;
+  }
+  if (S.tool === 'lasso') { gest = { mode: 'lasso', moved: false }; S.lasso = [[ix, iy]]; draw(); return; }
   const bt = brushTool();
   // The Eraser, and the Brush in Parts mode, wait to see if this is a tap (remove the piece / choose the part) or a drag
   const wait = bt === 'erase' || (bt === 'brush' && S.mode === 'parts');
   const scrib = S.mode === 'parts' && (S.ptool === 'pick' || S.ptool === 'split'); // ✦ Pick: a tap picks, a drag scribbles; ✂ Split: a drag cuts
-  const mode = scrib ? 'swait' : wait ? 'wait' : bt || (S.tool === 'crop' ? 'crop' : 'tap');
+  const mode = scrib ? 'swait' : wait ? 'wait' : bt || 'tap';
   gest = { mode, erase: bt === 'erase', x0: x, y0: y, moved: false, v: { ...S.view }, last: [ix, iy] };
   // v3.6: ✥ Move on: a drag anywhere slides the chosen transfer along with the finger (a tap still puts it there)
   const tsel = S.mode === 'transfers' && S.trMove && S.mini?.transfers?.[S.trSel];
@@ -1686,7 +1734,6 @@ cv.addEventListener('pointerdown', (e) => {
     if (S.mode === 'paint' && !S.mini.roles.length) { status('Add a colour first', 2000); gest.mode = 'none'; return; }
     S.cursor = [ix, iy]; startStroke(ix, iy, false); strokeShow();
   }
-  if (mode === 'crop') { S.crop = { x0: ix, y0: iy, x1: ix, y1: iy }; draw(); }
 });
 cv.addEventListener('pointermove', (e) => {
   const [x, y] = localXY(e);
@@ -1721,6 +1768,11 @@ cv.addEventListener('pointermove', (e) => {
     gest.last = [ix, iy]; S.cursor = [ix, iy]; strokeShow(); return;
   }
   if (gest.mode === 'crop') { const [ix, iy] = toImg(x, y); S.crop.x1 = ix; S.crop.y1 = iy; draw(); return; }
+  if (gest.mode === 'cropc') { const [ix, iy] = toImg(x, y), W = S.orig.width, H = S.orig.height; S.crop[gest.kx] = Math.max(0, Math.min(W, ix)); S.crop[gest.ky] = Math.max(0, Math.min(H, iy)); draw(); return; }
+  if (gest.mode === 'cropm') { const [ix, iy] = toImg(x, y), c0 = gest.c0, W = S.orig.width, H = S.orig.height;
+    const dx = Math.max(-Math.min(c0.x0, c0.x1), Math.min(W - Math.max(c0.x0, c0.x1), ix - gest.at[0])), dy = Math.max(-Math.min(c0.y0, c0.y1), Math.min(H - Math.max(c0.y0, c0.y1), iy - gest.at[1]));
+    S.crop = { x0: c0.x0 + dx, y0: c0.y0 + dy, x1: c0.x1 + dx, y1: c0.y1 + dy }; draw(); return; }
+  if (gest.mode === 'lasso') { S.lasso.push(toImg(x, y)); draw(); return; }
   if (gest.mode === 'trmove') {
     if (!gest.moved) { if (Math.hypot(x - gest.x0, y - gest.y0) < 8) return; gest.moved = true; finishLast(); pushUndo(); }
     const t = gest.tr, k = S.view.s;
@@ -1741,6 +1793,8 @@ function endPtr(e) {
   if (gest.mode === 'pinch') { if (ptrs.size === 0) gest = null; else gest = { mode: 'none' }; return; }
   if (gest.mode === 'brush') { endStroke(); if (e.pointerType !== 'mouse') S.cursor = null; draw(); }
   if (gest.mode === 'scribble') { const path = S.scribble; S.scribble = null; draw(); if (e.type === 'pointerup') { if (S.ptool === 'split') cutParts(path); else finishScribble(path); } }
+  if (gest.mode === 'lasso') { const path = S.lasso; S.lasso = null; if (e.type === 'pointerup') setOutline(path); draw(); }
+  if (gest.mode === 'crop' && Math.abs(S.crop.x1 - S.crop.x0) * S.view.s < 12 && Math.abs(S.crop.y1 - S.crop.y0) * S.view.s < 12) { const w = S.orig.width, h = S.orig.height; S.crop = { x0: w * 0.05, y0: h * 0.05, x1: w * 0.95, y1: h * 0.95 }; draw(); } // (a tap, not a box)
   if (gest.mode === 'blendh') { if (gest.moved) saveSoon(); gest = ptrs.size ? { mode: 'none' } : null; return; }
   if (gest.mode === 'trmove' && gest.moved) { if (e.type === 'pointercancel') { gest.tr.x = gest.t0[0]; gest.tr.y = gest.t0[1]; } requestPaint(); draw(); saveSoon(); }
   if ((gest.mode === 'tap' || gest.mode === 'wait' || gest.mode === 'swait' || gest.mode === 'trmove') && !gest.moved && !gest.locked && e.type === 'pointerup') {
@@ -1835,6 +1889,7 @@ const HINTS = {
   brush: () => `Drag to paint <b>${esc(activeName())}</b>. Two fingers move and zoom.`,
   erase: () => 'Tap a painted bit to remove it, or drag to rub out. Two fingers move and zoom.',
   crop: () => '',
+  lasso: () => '',
   none: () => 'Nothing chosen: drag to move the picture, pinch to zoom. Tap a tool to paint again.',
 };
 const PHINTS = {
@@ -1848,14 +1903,18 @@ const PHINTS = {
 };
 const activeName = () => S.mini && S.mini.roles[S.active] || '';
 function setTool(t) {
-  if (S.mode === 'parts' && t !== 'none' && t !== 'crop') setMode('paint'); // a paint tool (e.g. after cropping)
+  if (S.mode === 'parts' && t !== 'none' && t !== 'crop' && t !== 'lasso') setMode('paint'); // a paint tool (e.g. after cropping)
   if (t !== S.tool) finishLast();
   S.tool = t;
   document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
   updateToolOpts();
 
   $('crop-bar').classList.toggle('hidden', t !== 'crop');
+  $('lasso-bar').classList.toggle('hidden', t !== 'lasso');
   if (t !== 'crop' && S.crop) { S.crop = null; draw(); }
+  if (t === 'crop' && !S.crop && S.orig) { const w = S.orig.width, h = S.orig.height; S.crop = { x0: w * 0.05, y0: h * 0.05, x1: w * 0.95, y1: h * 0.95 }; draw(); } // (v8.5: a box to start from, with corners to drag)
+  if (t !== 'lasso' && S.lasso) S.lasso = null;
+  if (t === 'lasso' || S.lassoShown) { S.lassoShown = t === 'lasso'; draw(); }
   if (!brushTool()) S.cursor = null;
   cv.style.cursor = t === 'none' ? 'grab' : '';
   updateHint();
@@ -2009,7 +2068,8 @@ function openSheet(title, build) {
   $('sheet').classList.remove('hidden'); S.sheetAt = performance.now();
   S.sheetFromTap = performance.now() - (S.tapAt || 0) < 100; // (opened by a tap on the picture: see below)
 }
-function closeSheet() { $('sheet').classList.add('hidden'); const f = S.sheetOnClose; S.sheetOnClose = null; if (f) f(); } // (v7.0: e.g. the leave question = stay; a scheme colour's edits go on the models)
+function closeSheet() { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // (v8.5: else a phone's keyboard can stay up after typing a name)
+  $('sheet').classList.add('hidden'); const f = S.sheetOnClose; S.sheetOnClose = null; if (f) f(); } // (v7.0: e.g. the leave question = stay; a scheme colour's edits go on the models)
 $('sheet-close').onclick = closeSheet;
 // A tap on the picture that opens a sheet (🏷 Name) is followed by the browser's click at the same spot, which then lands
 // on the sheet: on its backdrop (closing it) or, v5.2, on a name that opened under the finger (naming the part with a
@@ -2111,7 +2171,7 @@ function renderTransfers() {
     mk('skip', 'Skip small bits', 0, 0.04, 0.001, v => v ? pc1(v) : 'Off'); // (v6.5: spikes, rivets, bullet holes in the way)
     t.opacity ??= 1; mk('opacity', 'Opacity', 0.05, 1, 0.05, v => Math.round(v * 100) + '%');
   } else {
-  if (SYMBOLS[t.shape]?.text) { // v8.3: a number transfer's own number (or up to 4 letters)
+  if (SYMBOLS[t.shape]?.text && !SYMBOLS[t.shape].fixed) { // v8.3: a number transfer's own number (or up to 4 letters)
     const r = h(`<div class="row tr-text"><span>Number</span><input type="text" maxlength="4" autocomplete="off" value="${esc(t.text ?? '1')}" style="width:5em"></div>`);
     const inp = r.querySelector('input');
     inp.oninput = () => { t.text = inp.value.trim().slice(0, 4) || '1'; list.children[S.trSel].querySelector('img').src = symbolThumb(t.shape, t.text); requestPaint(); saveSoon(); };
@@ -2248,7 +2308,7 @@ function placeTransfer(x, y) {
   if (S.trPlace) {
     const edge = SYMBOLS[S.trPlace]?.edge;
     m.transfers.push(edge ? { shape: S.trPlace, x, y, ...EDGE_DEFS, hex: '#17171a', metal: false }
-      : { shape: S.trPlace, x, y, size: 0.08, angle: 0, curve: 1, folds: 0.5, hex: '#e8e2d0', metal: false, ...(SYMBOLS[S.trPlace]?.text ? { text: '1' } : {}) });
+      : { shape: S.trPlace, x, y, size: 0.08, angle: 0, curve: 1, folds: 0.5, hex: '#e8e2d0', metal: false, ...(SYMBOLS[S.trPlace]?.text && !SYMBOLS[S.trPlace].fixed ? { text: '1' } : {}) });
     if (S.schemes.some(sc => sc.id === m.schemeId)) m.transfers[m.transfers.length - 1].scheme = m.schemeId; // (v7.1: it goes with the model's scheme)
     S.trSel = m.transfers.length - 1; S.trPlace = null;
     status(edge ? 'Placed along the edge nearest the tap: ✥ Place sets how high, how far along and how they curl. ↶ undoes it.' : 'Placed: change its colour, size and angle below. ↶ undoes it.', 3500);
@@ -3634,7 +3694,14 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
   add('Import photo', () => { closeSheet(); $('file-photo').click(); });
   if (S.mini) add('Save painted image (PNG)', () => { S.outCv.toBlob(b => download((S.mini.name || 'mini') + '.png', b)); closeSheet(); });
   if (S.mini) add('Save before / after (PNG)', () => { beforeAfter().toBlob(b => download((S.mini.name || 'mini') + '-before-after.png', b)); closeSheet(); });
-  if (S.mini) add('Crop photo', () => { closeSheet(); setTool('crop'); status('Drag a box around the miniature', 2500); });
+  if (S.mini) add('✎ Rename this model', () => openSheet('Rename model', (b2) => { // v8.5 (issue #5)
+    const f = h(`<div class="pform"><input type="text" class="nm-ren" maxlength="60" enterkeyhint="done"></div>`), inp = f.querySelector('input'); inp.value = S.mini.name || '';
+    const go = h('<div class="row" style="margin-top:10px"><button class="primary">OK</button></div>');
+    const ok = async () => { const n = inp.value.trim().slice(0, 60); closeSheet(); if (!n) return; S.mini.name = n; $('mini-name').textContent = n; await saveNow(); };
+    go.querySelector('button').onclick = ok; inp.onkeydown = (e) => { if (e.key === 'Enter') ok(); };
+    b2.append(f, go); setTimeout(() => { inp.focus(); inp.select(); }, 60); }));
+  if (S.mini) add('Crop photo', () => { closeSheet(); setTool('crop'); status('Drag a box around the miniature, or drag its corners', 2500); });
+  if (S.mini) add('⭘ Outline the model (the rest is background)', () => { closeSheet(); setTool('lasso'); status('Draw round the miniature with one finger', 2500); });
   add('Fit to screen', () => { fitView(); closeSheet(); });
   add(`AI select engine: ${aiEngine() === 'gpu' ? 'Graphics chip (experimental)' : 'CPU (reliable)'} – change`, () => {
     localStorage.setItem('mp-engine', aiEngine() === 'gpu' ? 'cpu' : 'gpu');
@@ -3734,12 +3801,33 @@ $('file-json').onchange = async (e) => {
 // ---------- importing & opening minis ----------
 $('btn-import-empty').onclick = () => $('file-photo').click();
 $('file-photo').onchange = async (e) => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return;
   closeSheet();
   if (!await leaveCheck()) return;
-  try { await importPhoto(f, f.name.replace(/\.[^.]+$/, '')); } catch (err) { alert('Could not open that image: ' + err.message); }
+  // v8.5 (issue #5): several photos at once all go into the same project; the first one opens; then a name is asked for
+  const to = S.importTo, ids = [];
+  for (let k = 0; k < fs.length; k++) { const f = fs[k];
+    try { S.importTo = to; ids.push(await importPhoto(f, f.name.replace(/\.[^.]+$/, ''), k > 0)); } catch (err) { alert(`Could not open ${f.name}: ${err.message}`); } }
+  if (ids.length && !(window.MP_NOTITLE && !window.MP_ASKNAME)) nameNewSheet(ids.filter(Boolean));
 };
-export async function importPhoto(blob, name) {
+// asks for the new model's name (several: one name, numbered), the photo already showing behind
+function nameNewSheet(ids) {
+  const many = ids.length > 1, first = S.mini && S.mini.id === ids[0] ? S.mini : null;
+  openSheet(many ? `Name the ${ids.length} new models` : 'Name the new model', (body) => {
+    const f = h(`<div class="pform"><input type="text" class="nm-new" maxlength="60" enterkeyhint="done" placeholder="${many ? 'e.g. Orc boy (they become Orc boy 1, 2…)' : 'e.g. Orc boss'}"></div>`);
+    const inp = f.querySelector('input'); inp.value = many ? '' : first ? first.name : ''; body.appendChild(f);
+    if (many) body.appendChild(h('<div class="small dim">Leave it empty to keep the photos’ file names.</div>'));
+    const go = h('<div class="row" style="margin-top:10px"><button class="primary nm-ok">OK</button><button class="nm-skip">Skip</button></div>'); body.appendChild(go);
+    const ok = async () => { const n = inp.value.trim().slice(0, 60); closeSheet(); if (!n) return;
+      for (let k = 0; k < ids.length; k++) { const nm = many ? `${n} ${k + 1}` : n;
+        const m = S.mini && S.mini.id === ids[k] ? S.mini : await DB.get('minis', ids[k]); if (!m) continue;
+        m.name = nm; if (m === S.mini) { $('mini-name').textContent = nm; await saveNow(); } else await DB.put('minis', m); } };
+    go.querySelector('.nm-ok').onclick = ok; go.querySelector('.nm-skip').onclick = closeSheet;
+    inp.onkeydown = (e) => { if (e.key === 'Enter') ok(); };
+    setTimeout(() => { inp.focus(); inp.select(); }, 60);
+  });
+}
+export async function importPhoto(blob, name, noOpen = false) {
   await saveNow();
   const bmp = await createImageBitmap(blob);
   const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
@@ -3761,8 +3849,10 @@ export async function importPhoto(blob, name) {
   };
   mini.thumb = thumbOf(c);
   await DB.put('minis', mini);
+  if (noOpen) return mini.id;
   await openMini(mini.id);
   if (S.orig) status('Tip: ⋮ → Crop photo to trim it. ✨ Find parts lets the AI find the parts; 🏷 Name them, then 🎨 Paint.', 5000);
+  return mini.id;
 }
 function thumbOf(c) {
   const t = document.createElement('canvas'), k = 112 / Math.max(c.width, c.height);
@@ -3823,6 +3913,7 @@ $('crop-apply').onclick = async () => {
   cc.getContext('2d').drawImage(S.origCv, x, y, w, hh, 0, 0, w, hh);
   const labels = new Uint8Array(w * hh);
   for (let yy = 0; yy < hh; yy++) labels.set(m.labels.subarray((y + yy) * S.orig.width + x, (y + yy) * S.orig.width + x + w), yy * w);
+  if (m.keep) m.keep = m.keep.map(([px, py]) => [(px * S.orig.width - x) / w, (py * S.orig.height - y) / hh]); // (v8.5: the model's outline moves with the crop)
   m.labels = labels; m.w = w; m.h = hh; delete m.depth; // (the AI depth map was of the whole photo: worked out again)
   if (m.parts) { const P = new Uint8Array(w * hh); for (let yy = 0; yy < hh; yy++) P.set(m.parts.subarray((y + yy) * S.orig.width + x, (y + yy) * S.orig.width + x + w), yy * w); m.parts = P; }
   m.photo = await new Promise(r => cc.toBlob(r, 'image/jpeg', 0.92));

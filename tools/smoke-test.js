@@ -1,7 +1,7 @@
 // Browser check of the whole app on a phone-sized screen (touch): import a photo, crop, tap-fill parts, Smaller /
 // Larger, "Keep other colours", tap erase (including cutting a bit out of an earlier fill), brush and eraser strokes
 // with edge snapping, undo, the paint editor, ✨ Parts, schemes, share link, and opening a mini saved by v0.7 or earlier.
-// Usage: node tools/smoke-test.js <photo> [url]   (serve the folder first: python3 -m http.server 8765)
+// Usage: node tools/smoke-test.js [photo] [url]   (photo: tools/out/elf.jpg by default, with its own taps)   (serve the folder first: python3 -m http.server 8765)
 // Env: CROP='[x0,y0,x1,y1]' (fractions), FILLS='[[x,y,"Role"],...]' (fractions of the cropped photo),
 //      CUT='[x,y,x2,y2]': a fill tap at x,y whose piece covers x2,y2, which a tap erase should then remove,
 //      EDGE='[x,y,dx,dy]': a brush stroke from x,y moving by dx,dy (fractions) that should stop at a crevice,
@@ -10,8 +10,14 @@
 const { chromium, devices } = require('playwright');
 const path = require('path');
 const fs = require('fs');
-const photo = process.argv[2];
+const photo = process.argv[2] || 'tools/out/elf.jpg';
 const url = process.argv[3] || 'http://localhost:8765/';
+// The owner's elf (tools/out/elf.jpg, 634×961, from his back-up) has its own taps unless FILLS is given: without taps
+// nothing gets painted and the pattern / shade checks fail.
+if (!process.env.FILLS && path.basename(photo) === 'elf.jpg') {
+  process.env.FILLS = '[[0.76,0.64,"Armour"],[0.50,0.87,"Base"],[0.49,0.37,"Metal trim"]]';
+  if (!process.env.ZOOM) process.env.ZOOM = '[0.41,0.48]';
+}
 const FILLS = JSON.parse(process.env.FILLS || '[]');
 const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
 (async () => {
@@ -258,7 +264,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     await page.click(C2 + ' .slot[data-slot="shade"]'); await page.click(C2 + ' .swatch[title="Deep Crimson"]'); await page.waitForTimeout(400);
     const c2b = await sum(), P2 = await page.evaluate((r) => MP.S.mini.paint[r], role);
     ok(P2.pattern.shadeHex && !P2.shadeHex && c2b !== c2a, `v4.0: Colour 2's own shade colour (${P2.pattern.shadeHex}) changes the picture`);
-    await page.locator(C2 + ' .finish .slider', { hasText: 'Shading' }).locator('input').evaluate(e => { e.value = 0.2; e.dispatchEvent(new Event('input')); });
+    await page.locator(C2 + ' .finish .slider', { hasText: 'Shading' }).locator('input').first().evaluate(e => { e.value = 0.2; e.dispatchEvent(new Event('input')); });
     await page.waitForTimeout(400);
     ok(await page.evaluate((r) => MP.S.mini.paint[r].pattern.shade === 0.2 && MP.S.mini.paint[r].shade !== 0.2, role) && await sum() !== c2b, '...and its own Shading');
     await page.click(C2 + ' .autoall button');

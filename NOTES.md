@@ -16,6 +16,7 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - v9.1: ▾ beside the model's name: switch to another model in the project (issue #12).
 - v9.2: Keyboard shortcuts (O, Tab, Ctrl+Z, [ ], tools, Esc; ? lists them) (issue #13).
 - v9.3: A pattern's Colour 2 (◆2) can be grouped on its own (issue #9).
+- Tests (no app change, still v9.4): smoke test runs on tools/out/elf.jpg by default with taps set for it; Shading-slider fix (99/99).
 - v9.4: 👀 Compare: models side by side, live, while a scheme's colours change; ▢ make the project's photos one size (#14).
 
 ## Ideas / to do (owner's wishes)

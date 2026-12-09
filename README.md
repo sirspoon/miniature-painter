@@ -136,7 +136,7 @@ schemes, share links, and converting a mini saved by v0.7 or earlier. Example (t
 CROP='[0,0.27,1,0.84]' FILLS='[[0.60,0.30,"Armour"],[0.473,0.80,"Base"],[0.517,0.263,"Metal trim"]]' \
 CUT='[0.54,0.088,0.574,0.188]' EDGE='[0.60,0.25,-0.13,0.0]' INPART='[0.42,0.40,0.08,0.05]' ZOOM='[0.574,0.188]' node tools/smoke-test.js photo.jpg
 ```
-Screenshots go to `tools/out/`.
+With no photo it uses `tools/out/elf.jpg` (the owner's elf, from his back-up) with taps set for it. Screenshots go to `tools/out/`.
 
 `node tools/projects-test.js [photo]` (quick, no AI): the title screen, a new project, part names and colours carried
 between its models, ⇄ Transfer, and older models going into "My models".

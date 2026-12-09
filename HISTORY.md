@@ -812,3 +812,11 @@ New entries go at the bottom.
   (worked out again). The open model is reloaded in place (undo cleared, AI re-embeds). Test: tools/compare-test.js (16,
   made-up photos cmpA.jpg 600×900 and cmpB.jpg 900×600 in tools/out). sidebyside-test fails 3 sampling checks on those
   made-up photos before and after (it expects the owner's elf/full photos).
+
+## Smoke test on the owner's elf (2026-12-09, test only, app still v9.4)
+- `tools/smoke-test.js` with no photo uses `tools/out/elf.jpg` (from the owner's back-up, 634×961) and, unless FILLS is
+  set, taps Armour (0.76,0.64), Base (0.50,0.87), Metal trim (0.49,0.37) and ZOOM (0.41,0.48). Without taps nothing was
+  painted and the pattern/shade checks failed. The Colour 2 'Shading' slider locator matched two sliders since fades
+  (v8.6) and stopped the test: now `.first()`. 99/99 pass. finish 9/9, markings 6/6, projects 15/15, sidebyside 16/16
+  (sidebyside needs a second photo in tools/out/full.jpg; the cave troll from the back-up was used).
+- The back-up and elf.jpg are kept outside git in the project's shared files (test-data); copy them into tools/out/.

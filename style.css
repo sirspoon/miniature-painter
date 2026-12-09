@@ -269,3 +269,4 @@ select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(
 .ss-row .sw{width:22px;height:22px;border-radius:5px;flex:none;display:inline-block}
 .ss-row .sw.mini{width:10px;height:22px;border-radius:3px}
 .ss-row .ss-slots{display:flex;gap:2px}
+.keys td{padding:3px 8px 3px 0;vertical-align:top}.keys kbd{background:#2a2d35;border:1px solid #444;border-radius:4px;padding:1px 6px;font:12px system-ui;white-space:nowrap}

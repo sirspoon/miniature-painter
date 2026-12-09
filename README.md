@@ -92,7 +92,9 @@ shading. Every area with the same colour takes the same paint.
    **Outlines** draws a line where colours meet.
 6. **Schemes** save the colours (on the project screen, tap a scheme's colour to change it, or 🗑 take it out of the scheme): apply one to another miniature or to *all* of them, duplicate it to try
    variations, share it as a link or file.
-7. **⋮ More**: save the painted image as a PNG (or before / after side by side), manage your paints, back up / restore everything as one file (⤒ Restore is also on the title screen and the projects screen).
+7. **Keyboard** (v9.2): O original on/off, Tab / Shift+Tab modes, Ctrl+Z undo, [ ] colours, − + smaller/larger, Enter done,
+   Esc close/cancel, 0 fit, T B E (Paint) and P S J N B E (Parts) tools; **?** (or ⋮ → ⌨ Keyboard shortcuts) lists them.
+8. **⋮ More**: save the painted image as a PNG (or before / after side by side), manage your paints, back up / restore everything as one file (⤒ Restore is also on the title screen and the projects screen).
 
 ## Offline and storage
 - Everything runs on the device. The first time, the AI model (SlimSAM, ~14 MB) and the
@@ -178,6 +180,7 @@ coats smooth areas a little and recesses much more, shows less on dark paints an
 `node tools/model-sort-test.js` (quick, no AI): sorting the project's models.
 `node tools/restore-test.js` (quick, no AI): restoring a back-up from the title screen.
 `node tools/model-switch-test.js` (quick, no AI): ▾ switching models.
+`node tools/keys-test.js` (quick, no AI): keyboard shortcuts.
 `node tools/primer-test.js` (quick, no AI): the primer under the paint (grey photos start on Grey).
 
 `node tools/spikes-test.js <photo>` (quick, no AI): a part drawn as several small pieces with the Parts Brush keeps

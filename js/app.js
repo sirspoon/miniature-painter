@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '9.1';
+export const VERSION = '9.2';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1988,7 +1988,34 @@ for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) hold.addEventLi
   if (S.hold && !S.holdLock) holdOff(); });
 // anything else unlocks it (and still does what it does)
 document.addEventListener('pointerdown', (e) => { if (S.holdLock && !hold.contains(e.target) && e.target !== cv) holdOff(); }, true);
-document.addEventListener('keydown', () => { if (S.holdLock) holdOff(); }, true);
+document.addEventListener('keydown', (e) => { if (S.holdLock && e.key.toLowerCase() !== 'o') holdOff(); }, true); // (O toggles it: see the shortcuts)
+// v9.2 (issue #13): keyboard shortcuts (not while typing in a box). ? lists them.
+const SHORTCUTS = [['O', 'Original photo on / off'], ['Tab / Shift+Tab', 'Next / previous mode (🧩 Parts, 🎨 Paint, ⭐ Transfers)'],
+  ['Ctrl+Z', 'Undo'], ['[ / ]', 'Previous / next colour (🎨 Paint)'], ['− / +', 'Smaller / larger (after a tap)'], ['Enter', 'Done (✓) with the last tap'],
+  ['Esc', 'Close a sheet; cancel crop or outline; choose no tool'], ['0', 'Fit the picture to the screen'],
+  ['T  B  E', '🎨 Paint: Tap fill, Brush, Eraser'], ['P  S  J  N  B  E', '🧩 Parts: Pick, Split, Join, Name, Brush, Eraser'], ['?', 'This list']];
+function shortcutsSheet() { openSheet('⌨ Keyboard shortcuts', (b) => b.appendChild(h(`<table class="keys small">${SHORTCUTS.map(([k, d]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(d)}</td></tr>`).join('')}</table>`))); }
+document.addEventListener('keydown', (e) => {
+  const t = e.target; if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+  if (e.altKey) return;
+  const k = e.key, sheetOpen = !$('sheet').classList.contains('hidden');
+  if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z' && !e.shiftKey) { if (!sheetOpen && S.mini) { e.preventDefault(); doUndo(); } return; }
+  if (e.ctrlKey || e.metaKey) return;
+  if (k === 'Escape') { if (sheetOpen) { closeSheet(); return; } if (S.tool === 'crop' || S.tool === 'lasso') { setTool(S.mode === 'parts' ? 'none' : 'fill'); return; }
+    if (S.mode === 'parts' && S.ptool !== 'none') setPtool('none'); else if (S.mode === 'paint' && S.tool !== 'none') setTool('none'); return; }
+  if (k === '?') { shortcutsSheet(); return; }
+  if (sheetOpen || !S.mini || !$('home').classList.contains('hidden') || !$('title').classList.contains('hidden')) return;
+  const lk = k.length === 1 ? k.toLowerCase() : k;
+  if (lk === 'o') { if (S.holdLock || S.hold) holdOff(); else { S.hold = true; S.holdLock = true; hold.classList.add('locked'); hold.textContent = '🔒 Original'; draw(); } return; }
+  if (k === 'Tab') { e.preventDefault(); const M = ['parts', 'paint', 'transfers'], i = M.indexOf(S.mode); setMode(M[(i + (e.shiftKey ? 2 : 1)) % 3]); return; }
+  if (lk === '0') { fitView(); return; }
+  if (lk === '-' || lk === '_') { if (S.last) stepLast(-1); return; }
+  if (lk === '+' || lk === '=') { if (S.last) stepLast(1); return; }
+  if (k === 'Enter') { if (S.last) finishLast(); return; }
+  if ((lk === '[' || lk === ']') && S.mode === 'paint' && S.mini.roles.length) { const n = S.mini.roles.length; setActive((S.active + (lk === ']' ? 1 : n - 1)) % n); return; }
+  if (S.mode === 'paint') { const tk = { t: 'fill', b: 'brush', e: 'erase' }[lk]; if (tk && !S.byParts) setTool(tk); return; }
+  if (S.mode === 'parts') { const pk = { p: 'pick', s: 'split', j: 'join', n: 'name', b: 'brush', e: 'erase' }[lk]; if (pk) setPtool(pk); }
+});
 hold.addEventListener('contextmenu', e => e.preventDefault());
 
 function addRole() {
@@ -3790,6 +3817,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
   add('Paints', openPaints);
   add('Back up everything (file)', backup);
   add('Restore from back-up file', () => { closeSheet(); $('file-json').click(); });
+  add('⌨ Keyboard shortcuts', shortcutsSheet);
   add('About, licence & credits', openAbout);
   add('How to use', () => openSheet('How to use', (b) => b.appendChild(h(`<div class="small" style="font-size:14px;color:var(--text)">
     <p><b>0. Projects</b> (☰, the title screen): a project holds the models of one army, team or game, grouped by its category. It keeps their part names and colours: a new model starts with them, naming a part offers them (with their colours), and a colour changed on one model is used on the others. ⇄ Transfer starts a new project with another's part names and colours. On a project's screen, hold a colour's name and drag to change the order; hold it and let go (or shift-click) to select it, select others the same way, then <b>🔗 Group</b>: a change to one colour in a group is made to the others too (Break up group leaves them as they are).</p>

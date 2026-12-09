@@ -779,3 +779,6 @@ New entries go at the bottom.
   edited (default), Newest, Oldest, A–Z (`mp-msort`). "Last edited" uses a new `mini.edited`, set at import and by
   `saveSoon` (changes), except in the first 2 s after `openMini` (its set-up saves); `updated` changed on every save, even
   just opening and leaving. Older models without `edited` fall back to `updated`. Test: tools/model-sort-test.js (5).
+- v9.0 (2026-12-09): **⤒ Restore from back-up on the title screen and the projects screen** (GitHub issue #11: it was only in
+  ⋮, shown with a model open). Restoring closes the title screen and says how many projects and models came back. (The
+  version before this was numbered 8.10 by mistake; it should have been 9.0, by the +0.1 rule.) Test: tools/restore-test.js (3).

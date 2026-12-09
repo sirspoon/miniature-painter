@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '8.10';
+export const VERSION = '9.0';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -3477,7 +3477,8 @@ async function openHome(view = 'projects') {
   if (S.mini) head.querySelector('.hb-close').onclick = closeHome;
   if (!p) head.querySelector('.hb-title').onclick = () => openTitle();
   if (!p) {
-    const acts = h(`<div class="row home-acts"><button class="primary hp-new">＋ New project</button><button class="hp-tr" title="Copy one project's part names and colours into a new project">⇄ Transfer…</button></div>`);
+    const acts = h(`<div class="row home-acts"><button class="primary hp-new">＋ New project</button><button class="hp-tr" title="Copy one project's part names and colours into a new project">⇄ Transfer…</button><button class="hp-restore" title="Load a back-up file made with Back up everything">⤒ Restore</button></div>`);
+    acts.querySelector('.hp-restore').onclick = () => $('file-json').click();
     acts.querySelector('.hp-new').onclick = () => newProjectSheet();
     acts.querySelector('.hp-tr').onclick = () => transferSheet();
     inner.appendChild(acts);
@@ -3852,7 +3853,7 @@ $('file-json').onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
     const obj = JSON.parse(await f.text());
-    if (obj.type === 'mini-painter-backup') { await restore(obj); status('Back-up restored', 2000); openLibrary(); }
+    if (obj.type === 'mini-painter-backup') { status('Restoring…'); await restore(obj); closeTitle(); status(`Back-up restored: ${(obj.projects || []).length} projects, ${(obj.minis || []).length} models`, 2500); openLibrary(); }
     else { const sc = await importScheme(obj); status(`Imported "${sc.name}"`, 2000); openSchemes(); }
   } catch (err) { alert('Could not read that file: ' + err.message); }
 };
@@ -4033,6 +4034,7 @@ if (window.MP_NOTITLE) closeTitle(); else $('tt-ver').textContent = `Version ${V
 $('tt-last').onclick = () => { const p = S.mini ? projById(S.mini.projectId) : projectFor(); if (!p) return;
   closeTitle(); if (S.mini) closeHome(); else openHome(p.id); };
 $('tt-projects').onclick = () => { closeTitle(); openHome('projects'); };
+$('tt-restore').onclick = () => $('file-json').click(); // v8.11 (issue #11): before, only ⋮ (with a model open) had it
 $('tt-settings').onclick = () => openSheet('⚙ Settings', (b) => b.appendChild(h('<p class="small dim">Nothing here yet.</p>')));
 async function start() {
   $('ver-empty').textContent = `Version ${VERSION}`;

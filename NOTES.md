@@ -7,7 +7,6 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - (nothing)
 
 ## Recently done (details in HISTORY.md)
-- v8.1: 🎯 Snap all colours of a scheme to paints.
 - v8.2: ✂ Split: draw a line across a part to cut it there (issue #1).
 - v8.3: More transfers: diamond, teardrop, orc skull, elf symbols, numbers (issue #4).
 - v8.4: Primer under the paint (White / Grey / Black); grey photos start on Grey: less garish (issue #2).
@@ -17,6 +16,7 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - v8.8: 🖼 Side by side: ▢ All the same size (on by default) (issue #7).
 - v8.9: 🔗 Join two named parts: the first's name and colour win (issue #8).
 - v8.10: Project screen: sort models by Last edited / Newest / Oldest / A–Z (issue #10).
+- v9.0: ⤒ Restore from back-up on the title and projects screens (issue #11). (8.10 should have been 9.0.)
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

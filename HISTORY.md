@@ -797,3 +797,18 @@ New entries go at the bottom.
   the paint keys, `COL_KEYS`, into x.pattern); when `name#2` is grouped, the main group no longer copies the pattern's
   colour keys, and a change to Colour 2 goes to `name#2`'s group (plain members take it as their colour). Renames and
   taking a name out follow `#2` too. Test: tools/group-c2-test.js (5).
+- v9.4 (2026-12-09): **👀 Compare** and **▢ Same size photos** (GitHub issue #14). Project screen → 👀 Compare (`compareSheet`,
+  wide sheet on desktop): model chips (first 4 on), scheme chips (🎨 Project colours = `p.paint`, or a saved scheme; starts on
+  the open model's scheme), the pictures in one row (sticky), the scheme's colours as chips, and a `colourPane` for the
+  picked one (tap a chip or a part of a picture). Each model is painted off-screen at ≤ 560 px (`cmpEntry`: photo, labels
+  and parts shrunk nearest-pixel, prep cached; `cmpPaint`: a copy in the project's colours then the scheme, swapped into S
+  like `paintedOf`), so a change repaints all of them at once (50 ms debounce). Edits go to the scheme (saved after 400 ms,
+  `groupSync` for groups) and on closing onto its models (`pushColours`, split out of `schemeColourSheet`'s close).
+  ▢ Make every photo in the project the same size (a fold-out at the bottom of Compare; confirm; not undoable):
+  `sameSizeTarget` (scale: each to one height, the tallest but the box ≤ MAX_SIDE across, width = the widest; pad: the
+  biggest width and height), `resizeModel`: photo centred, the gap filled by stretching edge pixels of a blurred copy;
+  labels/parts moved (nearest pixel), `keep` outline and transfers (x, y, size) remapped, patterns' size and sx/sy shifted
+  so the lattice lands on the same spots (written on the model after `applyProjectTo`), depth map and `feat` dropped
+  (worked out again). The open model is reloaded in place (undo cleared, AI re-embeds). Test: tools/compare-test.js (16,
+  made-up photos cmpA.jpg 600×900 and cmpB.jpg 900×600 in tools/out). sidebyside-test fails 3 sampling checks on those
+  made-up photos before and after (it expects the owner's elf/full photos).

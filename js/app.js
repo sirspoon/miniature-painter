@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '9.3';
+export const VERSION = '9.4';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -3385,6 +3385,166 @@ async function sideBySideSheet(p, ms) {
     rows(); kview(); build();
   });
 }
+// ---------- 👀 Compare (v9.4, issue #14): chosen models side by side, live, while a scheme's colours are changed ----------
+// Each model is painted off-screen at ≤ CMP_SIDE px (its labels and parts shrunk to match, nearest pixel), so a change
+// repaints them all in a moment. The colours edited are the scheme's (or the project's own), saved as they change; on
+// closing they go on the models using that scheme, as the project screen's scheme colour sheet does (pushColours).
+const CMP_SIDE = 560;
+const nearestMap = (A, w0, h0, w, hh, B = new Uint8Array(w * hh), W = w, ox = 0, oy = 0) => { // A (w0×h0) scaled to w×hh, into B (W wide) at ox, oy
+  const xs = new Int32Array(w); for (let x = 0; x < w; x++) xs[x] = Math.min(w0 - 1, Math.floor((x + 0.5) * w0 / w));
+  for (let y = 0; y < hh; y++) { const row = Math.min(h0 - 1, Math.floor((y + 0.5) * h0 / hh)) * w0, o = (y + oy) * W + ox; for (let x = 0; x < w; x++) B[o + x] = A[row + xs[x]]; }
+  return B; };
+async function cmpEntry(m0) {
+  const live = !!(S.mini && S.orig && m0.id === S.mini.id), m = live ? S.mini : m0;
+  if (!live) migrate(m);
+  const src = live ? S.origCv : await createImageBitmap(m.photo), W0 = src.width, H0 = src.height;
+  if (!m.labels || m.labels.length !== W0 * H0) return null;
+  const k = Math.min(1, CMP_SIDE / Math.max(W0, H0)), w = Math.max(1, Math.round(W0 * k)), hh = Math.max(1, Math.round(H0 * k));
+  const cv = newCv(w, hh), g = cv.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, w, hh);
+  const orig = g.getImageData(0, 0, w, hh);
+  return { id: m.id, base: m, labels: nearestMap(m.labels, W0, H0, w, hh), parts: m.parts && m.parts.length === W0 * H0 ? nearestMap(m.parts, W0, H0, w, hh) : null,
+    orig, prep: prepare(orig), w, hh, cv: newCv(w, hh) };
+}
+function cmpPaint(e, p, sc) { // (a copy of the model in the project's colours, then the scheme: the model itself isn't changed)
+  const m = { ...e.base, labels: e.labels, parts: e.parts, roles: [...e.base.roles], paint: clone(e.base.paint) };
+  applyProjectTo(m, p); if (sc) applyScheme(m, sc);
+  const keep = {}; for (const k of SWAP) keep[k] = S[k];
+  try { Object.assign(S, { mini: m, orig: e.orig, prep: e.prep, refs: null, refsDirty: true, band: null, bandKey: null, warp: null, out: new ImageData(e.w, e.hh), outCv: e.cv,
+      cleanPrep: null, cleanFor: null, cleanKey: null, partsVer: -1, stroke: null }); paintNow(true); }
+  finally { Object.assign(S, keep); }
+  e.m = m;
+}
+async function compareSheet(p, ms) {
+  const added = (m) => parseInt(m.id.slice(0, -5), 36) || 0, order = ms.slice().sort((a, b) => added(a) - added(b)), byId = new Map(order.map(m => [m.id, m]));
+  const on = new Set(order.slice(0, 4).map(m => m.id)), ents = new Map(), figs = new Map(), changed = new Map(); // (changed: scheme id, '' for the project's colours → names)
+  const scs = schemesOf(p); let sc = (S.mini && S.mini.projectId === p.id && scs.find(x => x.id === S.mini.schemeId)) || null, sel = null, ptok = 0, rT = null, saveT2 = null;
+  const mapOf = () => sc ? sc.roles : p.paint;
+  const store = async (x) => { if (x) { x.updated = Date.now(); await DB.put('schemes', x); } else await saveProject(p); };
+  const getEnt = (id) => { if (!ents.has(id)) ents.set(id, new Promise(r => setTimeout(r, 20)).then(() => cmpEntry(byId.get(id))).catch(() => null)); return ents.get(id); };
+  openSheet('👀 Compare', (body) => {
+    $('sheet').classList.add('wide');
+    body.appendChild(h('<p class="small cmp-help">The models side by side in one scheme. Tap a colour, or a part of a picture, and change it: every model shows it at once. Changes are saved to the scheme and go on its models when you close this.</p>'));
+    const mods = h(`<div class="chips cmp-models">${order.map(m => `<button class="chip" data-id="${esc(m.id)}"><img src="${m.thumb}" alt="">${esc(m.name)}</button>`).join('')}</div>`);
+    const schs = h(`<div class="chips cmp-schemes"><button class="chip" data-s="">🎨 Project colours</button>${scs.map(x => `<button class="chip" data-s="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>`);
+    const pics = h('<div class="cmp-pics"></div>'), cols = h('<div class="chips cmp-cols"></div>'), ed = h('<div class="cmp-ed"></div>');
+    const size = sameSizePanel(p, ms, async () => { ents.clear(); figs.clear(); for (const m of order) { const nu = S.mini && S.mini.id === m.id ? S.mini : await DB.get('minis', m.id); if (nu) byId.set(m.id, nu); } layout(); });
+    body.append(mods, schs, pics, h('<div class="small sec">Colours</div>'), cols, ed, size);
+    const mview = () => mods.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', on.has(b.dataset.id)));
+    const sview = () => schs.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b.dataset.s === (sc ? sc.id : '')));
+    const names = () => Object.keys(mapOf()).filter(n => mapOf()[n]).sort((a, b) => byOrder(p, a, b));
+    const cview = () => { const map = mapOf(); cols.innerHTML = '';
+      for (const n of names()) { const b = h(`<button class="chip${n === sel ? ' on' : ''}"><span class="sw"></span>${esc(n)}</button>`); b.querySelector('.sw').style.background = map[n].hex || '#888'; b.onclick = () => pickCol(n); cols.appendChild(b); }
+      if (!cols.children.length) cols.appendChild(h(`<span class="small dim">${sc ? 'This scheme has no colours yet.' : 'The project has no colours yet.'}</span>`)); };
+    const paintAll = async () => { const t = ++ptok;
+      for (const m of order) { if (!on.has(m.id)) continue; const e = await getEnt(m.id); if (t !== ptok) return; if (!e) continue;
+        cmpPaint(e, p, sc); await new Promise(r => setTimeout(r, 0)); if (t !== ptok) return; } };
+    const repaint = () => { clearTimeout(rT); rT = setTimeout(paintAll, 50); };
+    const layout = async () => { const ids = order.filter(m => on.has(m.id)).map(m => m.id); pics.innerHTML = '';
+      if (!ids.length) { pics.appendChild(h('<div class="small dim">Tap a model above to show it.</div>')); return; }
+      for (const id of ids) { let f = figs.get(id);
+        if (!f) { f = h(`<figure><div class="cmp-wait small dim">Painting…</div><figcaption>${esc(byId.get(id).name)}</figcaption></figure>`); figs.set(id, f);
+          getEnt(id).then(e => { if (figs.get(id) !== f) return; f.querySelector('.cmp-wait')?.replaceWith(e ? e.cv : h('<div class="small dim">Couldn’t load this photo</div>')); if (e) e.cv.onclick = (ev) => tapPic(e, ev); }); }
+        pics.appendChild(f); }
+      paintAll(); };
+    const tapPic = (e, ev) => { if (!e.m) return; const r = e.cv.getBoundingClientRect(), x = Math.min(e.w - 1, Math.max(0, Math.floor((ev.clientX - r.left) / r.width * e.w))), y = Math.min(e.hh - 1, Math.max(0, Math.floor((ev.clientY - r.top) / r.height * e.hh)));
+      const v = e.labels[y * e.w + x], role = v ? e.m.roles[v - 1] : null; if (!role) { status('Nothing painted there', 1500); return; }
+      const n = names().find(x => lc(x) === lc(role)); if (!n) { status(`“${role}” isn’t one of ${sc ? 'this scheme’s' : 'the project’s'} colours`, 2200); return; }
+      pickCol(n); ed.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+    const pickCol = (n) => { sel = n; cview(); ed.innerHTML = ''; const map = mapOf(); if (!n || !map[n]) { sel = null; return; }
+      const x = sc, key = x ? x.id : ''; let before = clone(map[n]);
+      const mates = (groupOf(p, n) || []).filter(y => y !== lc(n));
+      ed.appendChild(h(`<div class="row cmp-edhead"><span class="sw"></span><b class="grow">${esc(n)}</b><span class="small dim">${esc(x ? x.name : 'Project colours')}</span></div>`));
+      if (mates.length) ed.appendChild(h(`<div class="small pe-grp">🔗 Grouped with ${mates.map(y => `<b>${esc(y)}</b>`).join(', ')}: changes go to them too</div>`));
+      const head = () => { ed.querySelector('.cmp-edhead .sw').style.background = map[n].hex || '#888'; }; head();
+      const pane = colourPane({ get: () => map[n], defs: () => specFromPaint({}),
+        changed: () => { const ch = changed.get(key) || new Set(); changed.set(key, ch); ch.add(n);
+          for (const y of groupSync(p, map, Object.keys(map), n, before)) ch.add(y);
+          before = clone(map[n]); clearTimeout(saveT2); saveT2 = setTimeout(() => store(x), 400);
+          head(); cols.querySelectorAll('.chip').forEach(b => { const nm = b.textContent; if (map[nm]) b.querySelector('.sw').style.background = map[nm].hex || '#888'; }); repaint(); },
+        base: (pp) => { const old = map[n]; map[n] = old ? { ...old, name: pp.name, hex: pp.hex, metal: !!pp.metal } : specFromPaint(pp); } });
+      ed.appendChild(pane); pane.view(); };
+    mods.querySelectorAll('.chip').forEach(b => b.onclick = () => { const id = b.dataset.id; on.has(id) ? on.delete(id) : on.add(id); mview(); layout(); });
+    schs.querySelectorAll('.chip').forEach(b => b.onclick = () => { const nu = scs.find(x => x.id === b.dataset.s) || null; if (nu === sc) return;
+      clearTimeout(saveT2); store(sc); sc = nu; sview(); const keepSel = sel && names().find(x => lc(x) === lc(sel)); pickCol(keepSel || null); repaint(); });
+    S.sheetOnClose = async () => { $('sheet').classList.remove('wide'); clearTimeout(saveT2); ptok++;
+      if (changed.size) { const all = (await DB.all('minis')).filter(m => m.projectId === p.id);
+        for (const [key, ch] of changed) { const x = key ? scs.find(y => y.id === key) : null; await store(x); await pushColours(p, x, ch, all.filter(m => !x || m.schemeId === x.id)); } }
+      else await store(sc);
+      if (!$('home').classList.contains('hidden') && S.homeView === p.id) openHome(p.id); };
+    mview(); sview(); cview(); layout();
+  });
+}
+// ---------- ▢ Same size photos (v9.4, issue #14) ----------
+// Every photo of a project at one width and height. scale: each is first scaled to one height (the tallest, with the box
+// no more than MAX_SIDE across), so the models come out a similar size; else each keeps its pixels and is only padded.
+// The gap round a photo is filled from its own edge pixels. Labels and parts are moved (scaled to the nearest pixel), and
+// so are what's placed in photo fractions (the model's outline, transfers); a pattern is set to land on the same spots.
+function sameSizeTarget(dims, scale) {
+  if (!scale) return { W: Math.max(...dims.map(d => d[0])), H: Math.max(...dims.map(d => d[1])), k: () => 1 };
+  const A = Math.max(...dims.map(d => d[0] / d[1])), H = Math.min(Math.max(...dims.map(d => d[1])), Math.floor(MAX_SIDE / Math.max(1, A)));
+  return { W: Math.max(...dims.map(d => Math.min(MAX_SIDE, Math.round(d[0] * H / d[1])))), H, k: (d) => H / d[1] };
+}
+const photoDims = async (m) => { if (S.mini && S.orig && S.mini.id === m.id) return [S.orig.width, S.orig.height];
+  if (m.w && m.h && m.labels && m.labels.length === m.w * m.h) return [m.w, m.h]; const b = await createImageBitmap(m.photo); return [b.width, b.height]; };
+async function resizeModel(m, p, W, H, k) {
+  const live = !!(S.mini && S.mini === m && S.orig), src = live ? S.origCv : await createImageBitmap(m.photo), w0 = src.width, h0 = src.height;
+  const w = Math.min(W, Math.max(1, Math.round(w0 * k))), hh = Math.min(H, Math.max(1, Math.round(h0 * k))), ox = (W - w) >> 1, oy = (H - hh) >> 1;
+  if (W === w0 && H === h0 && w === w0 && hh === h0) return false;
+  const sc = newCv(w, hh), sg = sc.getContext('2d'); sg.imageSmoothingQuality = 'high'; sg.drawImage(src, 0, 0, w, hh);
+  const out = newCv(W, H), g = out.getContext('2d'); g.drawImage(sc, ox, oy);
+  const R = W - ox - w, B = H - oy - hh;
+  if (ox || R || oy || B) { // (the border: the photo's edge pixels stretched outwards, from a blurred copy so specks don't make streaks)
+    const r = Math.max(3, Math.round(Math.min(w, hh) / 80)), i = Math.min(r * 2, (Math.min(w, hh) >> 1) - 1), bl = newCv(w, hh), bg = bl.getContext('2d');
+    bg.drawImage(sc, 0, 0); bg.filter = `blur(${r}px)`; bg.drawImage(sc, 0, 0); bg.filter = 'none';
+    const tmp = newCv(W, H), tg = tmp.getContext('2d'); tg.drawImage(bl, ox, oy);
+    if (ox) tg.drawImage(bl, i, 0, 1, hh, 0, oy, ox, hh); if (R) tg.drawImage(bl, w - 1 - i, 0, 1, hh, ox + w, oy, R, hh);
+    if (oy) tg.drawImage(tmp, 0, oy + i, W, 1, 0, 0, W, oy); if (B) tg.drawImage(tmp, 0, oy + hh - 1 - i, W, 1, 0, oy + hh, W, B);
+    if (ox) g.drawImage(tmp, 0, 0, ox, H, 0, 0, ox, H); if (R) g.drawImage(tmp, ox + w, 0, R, H, ox + w, 0, R, H);
+    if (oy) g.drawImage(tmp, ox, 0, w, oy, ox, 0, w, oy); if (B) g.drawImage(tmp, ox, oy + hh, w, B, ox, oy + hh, w, B); }
+  const move = (A) => nearestMap(A, w0, h0, w, hh, new Uint8Array(W * H), W, ox, oy);
+  m.labels = m.labels && m.labels.length === w0 * h0 ? move(m.labels) : new Uint8Array(W * H);
+  if (m.parts) m.parts = m.parts.length === w0 * h0 ? move(m.parts) : null;
+  const fx = (x) => (x * w + ox) / W, fy = (y) => (y * hh + oy) / H, ks = (w / w0 + hh / h0) / 2, L0 = Math.max(w0, h0), L1 = Math.max(W, H);
+  if (m.keep) m.keep = m.keep.map(([px, py]) => [fx(px), fy(py)]);
+  for (const t of m.transfers || []) { t.x = fx(t.x); t.y = fy(t.y); if (typeof t.size === 'number') t.size = t.size * L0 * ks / L1; }
+  if (p) applyProjectTo(m, p); // (what the model shows: its patterns' placement is then written on the model itself)
+  for (const sp of Object.values(m.paint || {})) { const P = sp && sp.pattern; if (!P || !PATTERNS[P.kind] || P.kind === 'blend' || typeof P.size !== 'number') continue;
+    const sz = Math.max(2, P.size * L0) * ks, an = (P.angle || 0) * Math.PI / 180, c = Math.cos(an), s = Math.sin(an), asp = P.stretch || 1;
+    P.sx = (P.sx || 0) - (ox * c + oy * s) / sz; P.sy = (P.sy || 0) - (-ox * s + oy * c) / (sz * asp); P.size = sz / L1; } // (the lattice is worked out at pixel positions)
+  m.w = W; m.h = H; delete m.depth; delete m.feat; // (the AI depth map and the parts' features are worked out again)
+  m.photo = await new Promise(r => out.toBlob(r, 'image/jpeg', 0.92)); m.thumb = thumbOf(out); m.updated = Date.now();
+  if (live) { S.sam.embedded = false; S.sam.token++;
+    S.undo = []; S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; $('btn-undo').disabled = true;
+    setImage(out); fitView(); partsChanged(); embedCurrent();
+    if (S.depthWant && S.depthWant.mini === m) S.depthWant = null; if (m.shape === 'ai') wantDepth(); markLeaveSnap(); }
+  await DB.put('minis', m);
+  return true;
+}
+async function sameSizeModels(p, scale) {
+  if (S.mini && S.mini.projectId === p.id) await saveNow();
+  const ms = (await DB.all('minis')).filter(m => m.projectId === p.id).map(m => S.mini && S.mini.id === m.id ? S.mini : m);
+  if (!ms.length) return { n: 0 };
+  const dims = []; for (const m of ms) dims.push(await photoDims(m));
+  const T = sameSizeTarget(dims, scale); let n = 0;
+  for (const [i, m] of ms.entries()) { status(`Resizing ${m.name} (${i + 1} of ${ms.length})…`); await new Promise(r => setTimeout(r, 20));
+    if (await resizeModel(m, p, T.W, T.H, T.k(dims[i]))) n++; }
+  status(n ? `${n} photo${n === 1 ? '' : 's'} now ${T.W} × ${T.H}` : `The photos are all ${T.W} × ${T.H} already`, 3000);
+  return { n, W: T.W, H: T.H };
+}
+function sameSizePanel(p, ms, after) {
+  const el = h(`<details class="cmp-size"><summary>▢ Make every photo in the project the same size…</summary>
+    <p class="small">Gives all ${ms.length === 1 ? 'the project’s photo' : `the project’s ${ms.length} photos`} one width and height, with a border round the smaller ones (filled from the photo’s own edges). Parts, names, colours, outlines and transfers move with the photo. ↶ can’t undo this: ⋮ → Back up everything first if you’re unsure.</p>
+    <label class="chk"><input type="radio" name="cmp-sz" value="scale" checked> Scale them to the same height first (the models come out a similar size)</label>
+    <label class="chk"><input type="radio" name="cmp-sz" value="pad"> Only add borders (each photo keeps its own size)</label>
+    <p class="row"><button class="cmp-size-go">▢ Make them the same size</button><span class="small dim cmp-size-info"></span></p></details>`);
+  const info = el.querySelector('.cmp-size-info'), scale = () => el.querySelector('input[value="scale"]').checked;
+  let dims = null; const show = async () => { if (!el.open) return; dims ||= await Promise.all(ms.map(m => photoDims(S.mini && S.mini.id === m.id ? S.mini : m)).map(x => x.catch(() => [1, 1])));
+    const T = sameSizeTarget(dims, scale()); info.textContent = `→ ${T.W} × ${T.H} pixels`; };
+  el.addEventListener('toggle', show); el.querySelectorAll('input').forEach(i => i.onchange = show);
+  el.querySelector('.cmp-size-go').onclick = async (e) => { const b = e.target; if (!confirm('Change every photo in this project to the same size? ↶ can’t undo it.')) return;
+    b.disabled = true; try { const r = await sameSizeModels(p, scale()); dims = null; await show(); if (r.n && after) await after(r); } finally { b.disabled = false; } };
+  return el;
+}
 // ---------- renaming a name (v5.6) ----------
 // Names are colours, so renaming one (✎ Rename colour in the paint editor, or tapping it on the project screen) renames
 // the colour and the parts named after it. By default on all the project's models and in the project's names and
@@ -3547,9 +3707,10 @@ async function openHome(view = 'projects') {
   const title = h(`<div class="row proj-title"><div class="grow"><h2>${esc(p.name)}</h2><div class="small">${p.category ? esc(p.category) : 'No category'}</div></div><button class="hp-menu" title="Rename, category, delete">⋯</button></div>`);
   title.querySelector('.hp-menu').onclick = () => projectMenu(p, ms);
   inner.appendChild(title);
-  const imp = h(`<div class="row"><button class="primary hp-import">＋ Add a model (photo)</button>${ms.length ? '<button class="hp-sbs" title="All the models, photos along the top and painted beneath, as one image">🖼 Side by side</button>' : ''}</div>`);
+  const imp = h(`<div class="row"><button class="primary hp-import">＋ Add a model (photo)</button>${ms.length ? '<button class="hp-sbs" title="All the models, photos along the top and painted beneath, as one image">🖼 Side by side</button><button class="hp-cmp" title="Models side by side while you change a scheme’s colours">👀 Compare</button>' : ''}</div>`);
   imp.querySelector('.hp-import').onclick = () => { S.importTo = p; $('file-photo').click(); };
   if (ms.length) imp.querySelector('.hp-sbs').onclick = () => sideBySideSheet(p, ms);
+  if (ms.length) imp.querySelector('.hp-cmp').onclick = () => compareSheet(p, ms);
   inner.appendChild(imp);
   // v8.10 (issue #10): the models in order of last edited, newest or oldest added, or A–Z (remembered)
   const SORTS = [['edited', 'Last edited'], ['new', 'Newest'], ['old', 'Oldest'], ['az', 'A–Z']], sk = localStorage.getItem('mp-msort') || 'edited';
@@ -3702,16 +3863,19 @@ function schemeColourSheet(sc, p, name) {
     body.appendChild(foot); onModels = foot.querySelector('.scn-models');
     foot.querySelector('.scn-done').onclick = () => closeSheet();
     S.sheetOnClose = async () => { clearTimeout(saveT2); await store();
-      if (changed.size && onModels && onModels.checked && ms.length) {
-        if (sc) { for (const n of changed) { const pk = projKey(p, n); if (pk && pk !== n) delete p.paint[pk]; p.paint[pk || n] = clone(map[n]); }
-          await saveProject(p); }
-        for (const m0 of ms) { const m = S.mini && S.mini.id === m0.id ? S.mini : m0;
-          for (const n of changed) { const r = m.roles.find(x => lc(x) === lc(n)); if (r) m.paint[r] = withPlace(map[n], m.paint[r]); }
-          m.updated = Date.now(); await DB.put('minis', m); if (m === S.mini) { partsChanged(); markLeaveSnap(); } }
-        status(`Changed on ${ms.length} model${ms.length === 1 ? '' : 's'}`, 2000);
-      }
+      if (changed.size && onModels && onModels.checked && ms.length) await pushColours(p, sc, changed, ms);
       if (!$('home').classList.contains('hidden') && S.homeView === p.id) openHome(p.id); };
   });
+}
+// a scheme's (or, sc null, the project's) changed colours go on its models (ms: those on the scheme / in the project)
+async function pushColours(p, sc, changed, ms) {
+  const map = sc ? sc.roles : p.paint;
+  if (sc) { for (const n of changed) { if (!map[n]) continue; const pk = projKey(p, n); if (pk && pk !== n) delete p.paint[pk]; p.paint[pk || n] = clone(map[n]); }
+    await saveProject(p); }
+  for (const m0 of ms) { const m = S.mini && S.mini.id === m0.id ? S.mini : m0;
+    for (const n of changed) { const r = m.roles.find(x => lc(x) === lc(n)); if (r && map[n]) m.paint[r] = withPlace(map[n], m.paint[r]); }
+    m.updated = Date.now(); await DB.put('minis', m); if (m === S.mini) { partsChanged(); markLeaveSnap(); } }
+  if (ms.length) status(`Changed on ${ms.length} model${ms.length === 1 ? '' : 's'}`, 2000);
 }
 const catChips = (inp) => { const cats = [...new Set(S.projects.map(q => q.category).filter(Boolean))].sort();
   const c = h('<div class="chips" style="flex-wrap:wrap"></div>');
@@ -4130,6 +4294,6 @@ async function start() {
   }
 }
 start();
-window.MP = { S, leaveCheck, saveScheme: (sc) => DB.put("schemes", sc), updateScheme, placeTransfer, renderTransfers, newProject, schemesOf, loadLibraries, schemeMenu, sideBySideSheet, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
+window.MP = { S, leaveCheck, saveScheme: (sc) => DB.put("schemes", sc), updateScheme, placeTransfer, renderTransfers, newProject, schemesOf, loadLibraries, schemeMenu, sideBySideSheet, compareSheet, sameSizeModels, sameSizeTarget, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
   nameFromProject, cutPartsAlong, sideBySide, groupSync, applyNames, closeHome, closeSheet, setPartName,
   blendHandles: () => { const bc = blendCtx(); if (!bc) return null; const q = blendPts(bc.P, bc.box), v = S.view, r = cv.getBoundingClientRect(), o = {}; for (const k of ["from", "to", "centre"]) if (q[k]) o[k] = [r.left + v.x + q[k][0] * v.s, r.top + v.y + q[k][1] * v.s]; return o; } };

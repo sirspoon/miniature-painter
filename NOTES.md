@@ -7,7 +7,6 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - (nothing)
 
 ## Recently done (details in HISTORY.md)
-- v8.5: Import: name new models, several photos at once, ✎ Rename, ⭘ Outline the model, crop corners; Ω transfer (#5).
 - v8.6: Each colour of a pattern can fade into another (◐ Fades to) (issue #3).
 - v8.7: 🗑 Take a colour out of a scheme (project screen → scheme colour) (issue #6).
 - v8.8: 🖼 Side by side: ▢ All the same size (on by default) (issue #7).
@@ -17,6 +16,7 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - v9.1: ▾ beside the model's name: switch to another model in the project (issue #12).
 - v9.2: Keyboard shortcuts (O, Tab, Ctrl+Z, [ ], tools, Esc; ? lists them) (issue #13).
 - v9.3: A pattern's Colour 2 (◆2) can be grouped on its own (issue #9).
+- v9.4: 👀 Compare: models side by side, live, while a scheme's colours change; ▢ make the project's photos one size (#14).
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part
@@ -32,7 +32,7 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
   slider to smooth painted highlights/freehand, maybe AI inpainting later.
 - **Patterns / advanced mode**: harlequin diamonds (2 colours + optional outline), stripes, checks, hazard,
   flames, logos/decals, freehand; clipped to a part with a warp grid; later auto-wrap from depth/normals.
-- Side-by-side scheme compare; anti-aliased part edges; gloss/glaze finish.
+- Anti-aliased part edges; gloss/glaze finish.
 - **Fine detail (teeth, eyes, rivets): the owner's slowest job** (2026-12-06 tests, scripts not kept). (1) Re-analysing
   only the zoomed-in area (SlimSAM on a crop, as a "🔍 Detail" step when zoomed ≥2×) gave much tighter small pieces
   on the owner's painted orc (a rivet became a clean circle instead of a blob; tusk and tongue sharper): SAM's masks are

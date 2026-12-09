@@ -90,7 +90,7 @@ shading. Every area with the same colour takes the same paint.
    **Keep other colours** (on) stops taps and strokes spreading over other colours: only unpainted areas and the
    colour you start on change. Neither applies to Eraser strokes: they always rub out exactly what's under them.
    **Outlines** draws a line where colours meet.
-6. **Schemes** save the colours: apply one to another miniature or to *all* of them, duplicate it to try
+6. **Schemes** save the colours (on the project screen, tap a scheme's colour to change it, or 🗑 take it out of the scheme): apply one to another miniature or to *all* of them, duplicate it to try
    variations, share it as a link or file.
 7. **⋮ More**: save the painted image as a PNG (or before / after side by side), manage your paints, back up / restore everything as one file.
 

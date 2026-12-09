@@ -71,5 +71,13 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await page.evaluate(() => MP.closeHome()); await page.click('[data-mode="paint"]'); await page.waitForTimeout(300);
   const pal = await page.evaluate(() => [...document.querySelectorAll('#chips .chip.pal')].map(e => e.textContent.trim()));
   ok(pal[0] === 'Skin' && pal.indexOf('Armour') === 1, `and so do the colours under the model (${pal.join(', ')})`);
+  // v8.6 (issue #6): take a colour out of the scheme
+  await page.evaluate(() => MP.openHome(MP.S.project.id)); await page.waitForTimeout(600);
+  await page.click('#home .scol[data-n="Cloak"]'); await page.waitForSelector('#sheet:not(.hidden) .scn-del');
+  await page.click('#sheet .scn-del'); await page.waitForTimeout(600);
+  const left = await page.evaluate(() => Object.keys(MP.S.schemes.find(s => s.name === 'Team').roles));
+  const inDb = await page.evaluate(() => new Promise(r => { const q = indexedDB.open('mini-painter'); q.onsuccess = () => { const t = q.result.transaction('schemes').objectStore('schemes').getAll(); t.onsuccess = () => r(Object.keys(t.result.find(s => s.name === 'Team').roles)); }; }));
+  ok(!left.includes('Cloak') && !inDb.includes('Cloak') && left.includes('Armour'), `🗑 takes a colour out of the scheme, saved (${inDb.join(', ')})`);
+  ok(await page.textContent('#sheet .scn-name') !== 'Cloak', '...and the sheet moves on to another colour');
   await b.close(); process.exit(fails ? 1 : 0);
 })();

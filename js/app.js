@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '8.6';
+export const VERSION = '8.7';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -3620,7 +3620,13 @@ function schemeColourSheet(sc, p, name) {
         base: (pp) => { const old = map[n]; map[n] = old ? { ...old, name: pp.name, hex: pp.hex, metal: !!pp.metal } : specFromPaint(pp); } });
       holder.appendChild(pane); pane.view();
       if (!sc) { const rn = h('<p><button class="scn-rename">✎ Rename or take out of the project…</button></p>'); holder.appendChild(rn);
-        rn.querySelector('button').onclick = () => renameSheet(p, n, 'project'); } };
+        rn.querySelector('button').onclick = () => renameSheet(p, n, 'project'); }
+      else { // v8.6 (issue #6): a colour can be taken out of a scheme (models keep it; the scheme no longer sets it)
+        const rm = h('<p><button class="danger scn-del">🗑 Take this colour out of the scheme</button></p>'); holder.appendChild(rm);
+        rm.querySelector('button').onclick = async () => { if (!confirm(`Take “${n}” out of the scheme “${sc.name}”? Models keep the colour; the scheme just stops setting it.`)) return;
+          delete map[n]; changed.delete(n); names.splice(k, 1); clearTimeout(saveT2); await store();
+          status(`“${n}” taken out of “${sc.name}”`, 2000);
+          if (!names.length) { closeSheet(); return; } k = Math.min(k, names.length - 1); show(); }; } };
     nav.querySelector('.scn-prev').onclick = () => { k = (k + names.length - 1) % names.length; show(); };
     nav.querySelector('.scn-next').onclick = () => { k = (k + 1) % names.length; show(); };
     show();

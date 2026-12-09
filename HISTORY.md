@@ -761,3 +761,8 @@ New entries go at the bottom.
   choice as a ±25%-lightness version), which shows Angle / From / To, ✕ No fade, and a normal colour pane for the fade's
   paint and finish. Render: `fadePx` (pattern branch of `shadeAt`, unwarped pixel position) uses `blendK` (factored out of
   `blendAt`) across each part's box; the boxes are made when any fade exists. Test: tools/fade-test.js (8).
+- v8.7 (2026-12-09): **Take a colour out of a scheme** (GitHub issue #6, "can't delete colours from scheme"). The project
+  screen's scheme colour sheet (`schemeColourSheet`, opened by tapping a scheme's colour) has 🗑 Take this colour out of the
+  scheme (confirm; deleted from `sc.roles` and saved at once; the sheet moves to the next colour, or closes on the last).
+  Models keep the colour: applying or updating a scheme already keeps colours a model has that the scheme lacks. Test:
+  project-colours-test (+2).

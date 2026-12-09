@@ -335,10 +335,9 @@ export function surfaceWarp(labels, parts, w, h, L, depth = null) {
 const T1 = [0, 0, 0], T2 = [0, 0, 0];
 function shadeAt(out, p, pt, ref, l0, d, i, wi, w, warp) {
   const P = pt.pat;
-  if (!P) { paintPx(out, p, pt, ref, l0, d); return; }
+  if (!P) { if (pt.fade) { const X0 = i % w; fadePx(out, p, pt, ref, l0, d, X0, (i - X0) / w, wi, warp); } else paintPx(out, p, pt, ref, l0, d); return; }
   let X = i % w, Y = (i - X) / w;
   if (warp) { X += warp.dx[wi] * P.curve + warp.fx[wi] * P.folds; Y += warp.dy[wi] * P.curve + warp.fy[wi] * P.folds; }
-  if (P.kind === 'blend') { blendAt(out, p, pt, ref, l0, d, P, X, Y, wi, warp); return; }
   const u = (X * P.c + Y * P.s) / P.size + P.ox, v = (-X * P.s + Y * P.c) / (P.size * P.asp) + P.oy;
   // which colour (0 = the paint, 1 = the second colour) and how many pixels to the nearest edge between them
   let par, e;
@@ -371,10 +370,12 @@ function shadeAt(out, p, pt, ref, l0, d, i, wi, w, warp) {
   out[p] = T1[0] + (T2[0] - T1[0]) * k; out[p + 1] = T1[1] + (T2[1] - T1[1]) * k; out[p + 2] = T1[2] + (T2[2] - T1[2]) * k;
 }
 // v8.6 (issue #3): a pattern's colour that fades into another colour (pt.fade: { pt2, c, s, from, to, bx, ... } as a
-// linear blend across each part)
+// linear blend across each part). v9.6: any colour can (the old ◐ Blend pattern became this): linear or radial, across
+// each part or the whole colour, bent by the surface warp (F.curve / F.folds) like a pattern
 const T3 = [0, 0, 0], T4 = [0, 0, 0];
 function fadePx(out, p, pt, ref, l0, d, X, Y, wi, warp) {
   const F = pt.fade; if (!F) { paintPx(out, p, pt, ref, l0, d); return; }
+  if (warp && (F.curve || F.folds)) { X += warp.dx[wi] * F.curve + warp.fx[wi] * F.folds; Y += warp.dy[wi] * F.curve + warp.fy[wi] * F.folds; }
   const k = blendK(F, X, Y, wi, warp);
   if (k <= 0) { paintPx(out, p, pt, ref, l0, d); return; }
   if (k >= 1) { paintPx(out, p, F.pt2, ref, l0, d); return; }
@@ -382,7 +383,7 @@ function fadePx(out, p, pt, ref, l0, d, X, Y, wi, warp) {
   out[p] = T3[0] + (T4[0] - T3[0]) * k; out[p + 1] = T3[1] + (T4[1] - T3[1]) * k; out[p + 2] = T3[2] + (T4[2] - T3[2]) * k;
 }
 
-// A transition (v4.7): the paint blends into the second colour across each part (or across all of the colour, P.whole),
+// A transition (v4.7; a fade since v9.6): the paint blends into the second colour across each part (or across all of the colour, P.whole),
 // linear (along the angle, from the box's first corner to its last) or radial (out from the centre, P.cx/P.cy of the
 // box, reaching the box's edge at 1). P.from / P.to: where on that 0…1 scale the blend starts and ends (to < from
 // reverses it); smoothed at both ends.
@@ -396,14 +397,6 @@ function blendK(P, X, Y, wi, warp) { // how far into the second colour (0…1), 
   else { const hw = Math.max(1, (x1 - x0) / 2), hh = Math.max(1, (y1 - y0) / 2);
     t = Math.hypot((X - (x0 + P.cx * (x1 - x0))) / hw, (Y - (y0 + P.cy * (y1 - y0))) / hh); }
   let k = (t - P.from) / ((P.to - P.from) || 1e-3); k = k < 0 ? 0 : k > 1 ? 1 : k; return k * k * (3 - 2 * k) * P.op;
-}
-function blendAt(out, p, pt, ref, l0, d, P, X, Y, wi, warp) {
-  const k = blendK(P, X, Y, wi, warp);
-  if (k < 0) { paintPx(out, p, pt, ref, l0, d); return; }
-  if (k <= 0) { paintPx(out, p, pt, ref, l0, d); return; }
-  if (k >= 1) { paintPx(out, p, P.pt2, ref, l0, d); return; }
-  paintPx(T1, 0, pt, ref, l0, d); paintPx(T2, 0, P.pt2, ref, l0, d);
-  out[p] = T1[0] + (T2[0] - T1[0]) * k; out[p + 1] = T1[1] + (T2[1] - T1[1]) * k; out[p + 2] = T1[2] + (T2[2] - T1[2]) * k;
 }
 // the box round each value of A (x0, y0, x1, y1 at value × 4; x0 > x1 where there's none), for transitions
 export function valueBoxes(A, w, h, nv) {

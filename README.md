@@ -10,7 +10,7 @@ shading. Every area with the same colour takes the same paint.
 0. **Projects** (the title screen; ☰ opens it): a project holds the photos of one army, team or game's models, grouped
    by its **category** (set when creating it). It collects the part names and colours used on its models: a new model
    starts with the project's colours, 🏷 Name offers the project's names first (with their colour), and a colour
-   changed on one model is used on the project's other models (when they're opened). A pattern or blend is shared
+   changed on one model is used on the project's other models (when they're opened). A pattern or fade is shared
    too (its colours, kind, linear/radial), but where it sits (angle, From/To, centre, size, shift…) is each model's own. **▾** beside the open model's name lists the project's models, to go straight to another. **⇄ Transfer** starts a new
    project with another project's part names and/or colours. ⋯ on a project renames it, changes its category or
    deletes it; ⋯ on a model renames, moves or deletes it; the models can be sorted by Last edited, Newest, Oldest or A–Z. Models from before v4.6 are in "My models".
@@ -42,15 +42,16 @@ shading. Every area with the same colour takes the same paint.
    delete, outlines, the primer under the paint, schemes). 🎛 Mix… (first in the paints) mixes any colour with Colour,
    Strength and Light sliders. The paint reaches the parts' edges: a thin rim of the old colour just outside a
    part (where its outline stops short) is painted over, blending into the background.
-   **◐ Blend** (in the Pattern tab, v4.7): the paint blends into Colour 2, **Linear** (along the Angle; 90° = top to
-   bottom) or **Radial** (out from the Centre), across **Each part** or the **Whole colour**; **From / To** set where
-   the blend starts and ends (To below From reverses it), plus Opacity and Follow surface / folds. While the Pattern
-   tab is open, the blend's **From / To points** (and Radial's centre) show on the picture: drag them (each goes where it's put; the small square between linear's points slides the whole blend).
    **Pattern** (its own tab): ◆ Diamonds, ▦ Checks, ▥ Stripes or ⌓ Scales in a second colour (set in 🎨 Colour 2, or Colour 2 → Change… in the Pattern tab), with Size, Angle, Stretch or Width, Opacity, Shift, Follow surface (bends it round each
    part as if rounded, from its outline; or with Shape from 🧠 AI 3D, from a depth map an AI works out from the photo,
    ~27 MB once) and Follow folds (ripples it over the light and dark folds in the photo).
-   **◐ Fades to** (v8.6, at the top of 🎨 Colour and 🎨 Colour 2 once there's a pattern that isn't a blend): that colour fades into
-   another across each part (Angle, From, To; its own paint and finish; ✕ No fade).
+   **◐ Fades to** (v8.6; v9.6: for every colour, replacing v4.7's ◐ Blend pattern), at the top of 🎨 Colour (and 🎨 Colour 2
+   for a pattern's second colour): that colour fades into another, **Linear** (along the Angle; 90° = top to bottom) or
+   **Radial** (out from the Centre), across **Each part** or the **Whole colour**; **From / To** (To below From reverses
+   it), Opacity, Follow surface / folds; its own paint and finish; an **On** tick box (off: just the colour, the fade
+   kept); ✕ No fade. While that tab is open, its **From / To points** (and Radial's centre) show on the picture: drag
+   them (each goes where it's put; the small square between linear's points slides the whole fade). Old blends are
+   turned into fades on start (models, projects, schemes, the ⧉ Copy clipboard; restored back-ups too).
    **⭐ Transfers** (a mode of its own): the placed ones are listed first; ＋ Add shows the symbols (heart, lightning,
    skull, flames, star, crescent, diamond, teardrop, orc skull, elf leaf / rune / star, omega, and numbers in three styles, whose
    number is typed in ✥ Place): tap one, then the picture; it
@@ -63,7 +64,7 @@ shading. Every area with the same colour takes the same paint.
    has parts, Paint mode is just the colours: a tap on a part opens its colour below (outlining the part; an unpainted
    part gets a colour of its own), and the drawing tools are left to Parts. Above the colour's tabs: **This part:** moves
    the part to another colour or gives it one of its own; **⧉ Copy** / **📋 Paste** copy a colour's whole set-up (paint,
-   shade, wash, highlight, pattern or blend) onto another colour, all its parts or just the part tapped.
+   shade, wash, highlight, pattern or fade) onto another colour, all its parts or just the part tapped.
    **Remove markings on this part** (a tick box there) smooths decals, freehand symbols or old paint lines out of the
    photo's light and shade on that part, so they don't show through the new paint.
    Paint follows the parts: each part is one colour, what's added to a part takes its colour, and naming a part
@@ -141,7 +142,7 @@ With no photo it uses `tools/out/elf.jpg` (the owner's elf, from his back-up) wi
 `node tools/projects-test.js [photo]` (quick, no AI): the title screen, a new project, part names and colours carried
 between its models, ⇄ Transfer, and older models going into "My models".
 
-`node tools/blend-test.js [photo]` (quick, no AI): ◐ Blend linear / radial / reversed / whole colour, dragging its points.
+`node tools/blend-test.js [photo]` (quick, no AI): ◐ Fades to linear / radial / reversed / whole colour, dragging its points, On / off.
 `node tools/colsplit-test.js` (quick, no AI): Find parts' split by paint colour on made-up painted / unpainted pictures; `node tools/colsplit-eval.js` on the owner's saved parts (tools/out).
 `node tools/scheme-test.js [photo]` (quick, no AI): applying / updating schemes keeps colours a model has and the scheme lacks, and each project keeps its own schemes.
 `node tools/edgeflames-test.js` (quick, no AI): Edge flames along a part's edge (makes its own test picture).

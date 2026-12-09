@@ -36,14 +36,14 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   // an unpainted part gets a colour of its own
   await tap(0.5, 0.62); const s2 = await st();
   ok(s2.roles.length === s1.roles.length + 1 && s2.of[4] === s2.active && s2.ed === s2.active && s2.paint[s2.active], `an unpainted part gets a colour of its own (“${s2.active}”), opened`);
-  // copy Armour (with a blend) and paste onto just part 2
+  // copy Armour (with a fade) and paste onto just part 2
   await tap(0.3, 0.3);
-  await page.click('#pe .petabs [data-t="pattern"]'); await page.click('#pe .patsec .chip[data-k="blend"]'); await page.waitForTimeout(150);
+  await page.click('#pe .petabs [data-t="colour"]'); await page.click('#pe .pepane[data-t="colour"] .fade-seg [data-f="1"]'); await page.waitForTimeout(150);
   await page.click('#pe .pe-copy'); await page.waitForTimeout(100);
   const clip = await page.evaluate(() => JSON.parse(localStorage.getItem('mp-clip')));
-  ok(clip && clip.from === 'Armour' && clip.spec.pattern?.kind === 'blend', '⧉ Copy copies the whole set-up, blend included (kept for other models too)');
+  ok(clip && clip.from === 'Armour' && clip.spec.fade?.hex, '⧉ Copy copies the whole set-up, fade included (kept for other models too)');
   await tap(0.5, 0.62); await page.click('#pe .pe-paste'); await page.waitForTimeout(250); const s3 = await st();
-  ok(s3.paint[s3.active]?.hex === '#b01818' && s3.paint[s3.active]?.pattern?.kind === 'blend' && s3.of[4] === s3.active && s3.paint.Armour.pattern, `📋 Paste onto a colour with one part sets its paint and blend (“${s3.active}”)`);
+  ok(s3.paint[s3.active]?.hex === '#b01818' && s3.paint[s3.active]?.fade?.hex && s3.of[4] === s3.active && s3.paint.Armour.fade, `📋 Paste onto a colour with one part sets its paint and fade (“${s3.active}”)`);
   // paste with a choice: the Base colour pasted onto just part 2 of Armour
   await tap(0.5, 0.9); await page.click('#pe .pe-copy');
   await tap(0.7, 0.3); await page.click('#pe .pe-paste'); await page.waitForTimeout(150);

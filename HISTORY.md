@@ -827,3 +827,17 @@ New entries go at the bottom.
   the single Take it out of the project in a name's sheet (now both use removeProjNames). ◆2 items in the selection are
   ignored (they're a colour's second colour, not a name); not offered under a model's picture (groupUI's `remove` arg).
 - Test: tools/remove-many-test.js.
+- v9.6 (2026-12-09): **◐ Fades to for every fade; ◐ Blend is gone** (owner: the Fades to interface is better; use it for all
+  fades, with an on/off toggle and on-picture control). ◐ Fades to sits at the top of 🎨 Colour for every colour (and of 🎨
+  Colour 2 for a pattern's second colour), whatever the pattern. The fade (`p.fade` / `p.pattern.fade`) took over the
+  blend's keys: type linear|radial, across part|colour, angle, from, to, cx, cy, lx, ly, opacity, curve, folds (new fades
+  start from FADE_START, flat), plus `off` (the **On** tick box in the switch row: off = not drawn, no handles, kept).
+  Fade pane: Linear/Radial and Each part/Whole colour chips, From/To/Angle (or Centre)/Opacity/Follow surface/folds.
+  Handles (`blendCtx`): the fade of the open tab's colour (🎨 Colour → p.fade, 🎨 Colour 2 → pattern.fade), when on;
+  dragging syncs the sliders (`S.fadeSync`). Render: `fadePx` handles plain colours too and bends X/Y by F.curve/F.folds
+  (`blendAt` and the blend pattern kind removed). Old data: `blendToFade` turns a blend pattern into a fade with the same
+  colour, finish and placement (curve/folds defaults 1/0.5 as before) in `upgradeBlends` on every start (schemes,
+  projects, minis; restore calls loadLibraries) and in getClip. Checked on the owner's backup: 47 blends, 4 models
+  rendered pixel-identical before/after. Fade placement (FADE_PLACE, incl. lx/ly) stays per model like a pattern's
+  (`keepPlace`, used by applyProjectTo / withPlace; specKey ignores it). Tests: blend-test (18, now on fades), fade-test,
+  paint-tap-test, projects-test updated.

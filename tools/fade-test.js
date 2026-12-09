@@ -22,7 +22,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
       res[nm] = [a, c].map(t => t.slice(0, 3).map(v => Math.round(v / Math.max(1, t[3])))); }
     return res; });
   const before = await look();
-  ok(await page.isVisible('.pepane[data-t="colour"] .fade-seg'), 'with a pattern, 🎨 Colour has the ◐ Fades to… switch');
+  ok(await page.isVisible('.pepane[data-t="colour"] .fade-seg'), '🎨 Colour has the ◐ Fades to… switch');
   await page.click('.pepane[data-t="colour"] .fade-seg [data-f="1"]'); await page.waitForTimeout(200);
   if (process.env.SHOT) await page.screenshot({ path: 'tools/out/fade.png' });
   ok(await page.evaluate(() => !!MP.S.mini.paint.Cloth.fade), 'choosing it starts a fade (a darker or lighter version of the colour)');
@@ -39,8 +39,11 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   ok(f2.bot[1][1] > f1.bot[1][1] + 60, `Colour 2 has its own fade (green at the bottom ${f1.bot[1][1]} → ${f2.bot[1][1]})`);
   await page.click('.pepane[data-t="colour2"] .fade-rm'); await page.waitForTimeout(200);
   ok(await page.evaluate(() => !MP.S.mini.paint.Cloth.pattern.fade), '✕ No fade takes it off');
-  // a blend instead of a pattern: no fade switch
-  await page.click('.petabs [data-t="pattern"]'); await page.click('.patsec [data-k="blend"]'); await page.click('.petabs [data-t="colour"]'); await page.waitForTimeout(200);
-  ok(!(await page.isVisible('.pepane[data-t="colour"] .fade-seg')), 'with ◐ Blend (already a fade) the switch is hidden');
+  // v9.6: the switch is there without a pattern too (it replaced ◐ Blend), and the fade's points show on the picture
+  await page.click('.petabs [data-t="pattern"]'); await page.click('.patsec [data-k=""]'); await page.click('.petabs [data-t="colour"]'); await page.waitForTimeout(200);
+  ok(await page.isVisible('.pepane[data-t="colour"] .fade-seg') && await page.evaluate(() => !!MP.S.mini.paint.Cloth.fade), 'without a pattern the switch stays, and the colour keeps its fade');
+  const f3 = await look();
+  ok(f3.bot[0][1] > before.bot[0][1] + 60, `...which still shows (green at the bottom ${f3.bot[0][1]})`);
+  ok(!!(await page.evaluate(() => MP.blendHandles())), "...with its points on the picture");
   await b.close(); process.exit(fails ? 1 : 0);
 })();

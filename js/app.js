@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '9.5';
+export const VERSION = '9.6';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1038,20 +1038,21 @@ function paintNow(noDraw = false) {
   const paints = roles.map((r, ri) => { const p = m.paint[r]; if (!p) return null;
     const q = { ...p, lab: hexToLab(p.hex), shadeLab: lab(p.shadeHex), washLab: lab(p.washHex), hiLab: lab(p.hiHex), primer: PR };
     const P = p.pattern;
-    // v8.6 (issue #3): in a pattern (not a blend), each of the two colours may fade into another colour, top to bottom
-    // (or along its Angle) across each part, with its own finish (else its colour's)
-    const fadeOf = (F, own) => F && F.hex ? { pt2: { lab: hexToLab(F.hex), shade: F.shade ?? own.shade, wash: F.wash ?? own.wash, highlight: F.highlight ?? own.highlight,
+    // v8.6 (issue #3): each of a pattern's two colours may fade into another colour across each part (v9.6: any colour,
+    // the old ◐ Blend pattern became this; linear or radial, each part or the whole colour, bent like a pattern; off: not shown)
+    const fadeOf = (F, own) => F && F.hex && !F.off ? { pt2: { lab: hexToLab(F.hex), shade: F.shade ?? own.shade, wash: F.wash ?? own.wash, highlight: F.highlight ?? own.highlight,
       metal: F.metal ?? own.metal, shadeLab: lab(F.shadeHex), washLab: lab(F.washHex), hiLab: lab(F.hiHex), primer: PR },
-      lin: true, c: Math.cos((F.angle ?? 90) * Math.PI / 180), s: Math.sin((F.angle ?? 90) * Math.PI / 180), from: F.from ?? 0, to: F.to ?? 1, op: 1, whole: false, bx: BX } : null;
+      lin: F.type !== 'radial', c: Math.cos((F.angle ?? 90) * Math.PI / 180), s: Math.sin((F.angle ?? 90) * Math.PI / 180), from: F.from ?? 0, to: F.to ?? 1,
+      cx: F.cx ?? 0.5, cy: F.cy ?? 0.5, op: F.opacity ?? 1, whole: F.across === 'colour', ri: ri + 1, curve: F.curve || 0, folds: F.folds || 0, bx: BX } : null;
     if (P && PATTERNS[P.kind]) { // the pattern's second colour: its own shade / wash / highlight and finish (v4.0), else the main colour's finish
       const sz = Math.max(2, P.size * Math.max(W, H)), asp = P.stretch || 1, an = (P.angle || 0) * Math.PI / 180;
       q.pat = { pt2: { lab: hexToLab(P.hex), shade: P.shade ?? q.shade, wash: P.wash ?? q.wash, highlight: P.highlight ?? q.highlight,
         metal: P.metal ?? q.metal, shadeLab: lab(P.shadeHex), washLab: lab(P.washHex), hiLab: lab(P.hiHex), primer: PR }, size: sz, asp, c: Math.cos(an), s: Math.sin(an),
         curve: P.curve ?? 1, folds: P.folds ?? 0.5, ox: P.sx || 0, oy: P.sy || 0, g: Math.hypot(1 / sz, 1 / (sz * asp)),
-        kind: P.kind, ratio: P.ratio ?? PATTERNS[P.kind].ratio ?? 0.5, op: P.opacity ?? 1,
-        lin: P.type !== 'radial', from: P.from ?? 0, to: P.to ?? 1, cx: P.cx ?? 0.5, cy: P.cy ?? 0.5, whole: P.across === 'colour', ri: ri + 1, bx: BX };
+        kind: P.kind, ratio: P.ratio ?? PATTERNS[P.kind].ratio ?? 0.5, op: P.opacity ?? 1 };
     }
-    if (q.pat && P.kind !== 'blend') { const f1 = fadeOf(p.fade, q), f2 = fadeOf(P.fade, q.pat.pt2); if (f1) q.fade = f1; if (f2) q.pat.pt2.fade = f2; }
+    delete q.fade; const f1 = fadeOf(p.fade, q); if (f1) q.fade = f1;
+    if (q.pat) { const f2 = fadeOf(P.fade, q.pat.pt2); if (f2) q.pat.pt2.fade = f2; }
     return q; });
   // which colours are painted (a colour set to Unpainted shows the photo): the edge band depends on it too
   const isP = new Uint8Array(256); paints.forEach((p, r) => { if (p && r < 255) isP[r + 1] = 1; });
@@ -1063,13 +1064,13 @@ function paintNow(noDraw = false) {
     S.warp = null;
   }
   const TR = (m.transfers || []).filter(t => trShown(m, t)); // (v7.1: a transfer tied to another scheme isn't shown)
-  if (!S.warp && (TR.length || paints.some(p => p && p.pat))) // (only once a pattern or transfer needs it)
+  if (!S.warp && (TR.length || paints.some(p => p && (p.pat || p.fade)))) // (only once a pattern or transfer needs it)
     S.warp = surfaceWarp(m.labels, m.parts && m.parts.length === m.labels.length ? m.parts : null, W, H, paintPrep().L, m.shape === 'ai' ? m.depth || null : null);
-  if (paints.some(p => p && p.pat && (p.pat.kind === 'blend' || p.fade || p.pat.pt2.fade))) { // (each part's box, and each colour's)
+  if (paints.some(p => p && (p.fade || (p.pat && p.pat.pt2.fade)))) { // (each part's box, and each colour's)
     BX.l = valueBoxes(m.labels, W, H, 256);
     BX.r = valueBoxes(S.warp.reg, W, H, 1300);
   }
-  S.blendBX = BX.l ? BX : null; S.blendRefKey = null; // (for the blend handles on the picture)
+  S.blendBX = BX.l ? BX : null; S.blendRefKey = null; // (for the fade handles on the picture)
   // transfers: where on the picture, which area they sit on (they stay inside it), their paint, shaded like the paint under them
   const trs = S.warp ? TR.map(t => { if (SYMBOLS[t.shape]?.edge) return edgeTransfer(t, W, H, areaRole);
     const sm = symbolMask(t.shape, t.text), cx = t.x * W, cy = t.y * H;
@@ -1890,7 +1891,7 @@ function openPartAt(ix, iy) {
   updateOverlay(); requestAnimationFrame(draw);
 }
 // the colour clipboard (kept between models)
-function getClip() { if (S.clip === undefined) { try { S.clip = JSON.parse(localStorage.getItem('mp-clip') || 'null'); } catch { S.clip = null; } } return S.clip; }
+function getClip() { if (S.clip === undefined) { try { S.clip = JSON.parse(localStorage.getItem('mp-clip') || 'null'); } catch { S.clip = null; } if (S.clip) blendToFade(S.clip.spec); } return S.clip; }
 function setClip(c) { S.clip = c; try { localStorage.setItem('mp-clip', JSON.stringify(c)); } catch {} }
 
 // ---------- tools & panel UI ----------
@@ -2238,15 +2239,17 @@ function renderTransfers() {
     requestPaint(); saveSoon(); renderTransfers(); draw(); status('Copied. ' + MOVE_TIP, 3500); };
   acts.querySelector('.tr-del').onclick = () => { pushUndo(); T.splice(S.trSel, 1); S.trSel = -1; S.trMove = false; requestPaint(); saveSoon(); renderTransfers(); draw(); };
 }
-// ---------- blend handles (v4.9) ----------
-// While the chosen colour's ◆ Pattern tab shows a blend, its From and To points (linear) or its centre and From / To
-// rings (radial) are drawn on the picture and can be dragged. They sit on a reference box: the whole colour's (Whole
+// ---------- fade handles (v4.9 for blends; v9.6: fades) ----------
+// While the chosen colour's 🎨 Colour tab (or 🎨 Colour 2, for the pattern's second colour) is open and that colour fades
+// (◐ Fades to, switched on), its From and To points (linear) or its centre and From / To rings (radial) are drawn on the
+// picture and can be dragged. They sit on a reference box: the whole colour's (Whole
 // colour), or that of the part in this colour most in view (Each part); the other parts take the same proportions.
 const BLEND_HIT = 24; // (px on screen)
 function blendCtx() {
-  if (S.mode !== 'paint' || S.peTab !== 'pattern' || S.hold || !S.mini || !S.edRole || !S.blendBX || S.edMini !== S.mini) return null;
-  const P = S.mini.paint[S.edRole]?.pattern; if (!P || P.kind !== 'blend') return null;
-  const box = blendBox(P); return box ? { P, box, hex: S.mini.paint[S.edRole].hex } : null;
+  if (S.mode !== 'paint' || S.hold || !S.mini || !S.edRole || !S.blendBX || S.edMini !== S.mini) return null;
+  const sp = S.mini.paint[S.edRole], own = !sp ? null : S.peTab === 'colour' ? sp : S.peTab === 'colour2' ? sp.pattern : null;
+  const P = own && own.fade; if (!P || P.off || !P.hex) return null;
+  const box = blendBox(P); return box ? { P, box, hex: own.hex } : null;
 }
 function blendBox(P) {
   const m = S.mini, ri = m.roles.indexOf(S.edRole) + 1, BX = S.blendBX; if (ri < 1) return null;
@@ -2308,7 +2311,7 @@ function dragBlend(k, X, Y) {
   } else if (k === 'centre') { P.cx = clamp((X - x0) / Math.max(1, x1 - x0), -0.5, 1.5); P.cy = clamp((Y - y0) / Math.max(1, y1 - y0), -0.5, 1.5); }
   else { const dx = (X - pts.centre[0]) / pts.hw, dy = (Y - pts.centre[1]) / pts.hh;
     P[k] = clamp(Math.hypot(dx, dy), 0, 3); if (k === 'to' || P.from > 0.05) P.angle = (Math.round(Math.atan2(dy, dx) * 180 / Math.PI) + 360) % 360; }
-  requestPaint(); if (S.patView) S.patView();
+  requestPaint(); if (S.fadeSync) S.fadeSync();
 }
 function drawBlendHandles(ctx, bc, v, dpr) {
   const P = bc.P, pts = blendPts(P, bc.box), S_ = (q) => [v.x + q[0] * v.s, v.y + q[1] * v.s];
@@ -2356,11 +2359,25 @@ function placeTransfer(x, y) {
   requestPaint(); saveSoon(); renderTransfers(); draw();
 }
 
-// a new blend: top to bottom across each part, flat (it can follow the surface and folds like a pattern)
-const BLEND_START = { type: 'linear', across: 'part', angle: 90, from: 0, to: 1, cx: 0.5, cy: 0.5, curve: 0, folds: 0 };
+// a new fade: top to bottom across each part, flat (it can follow the surface and folds like a pattern)
+const FADE_START = { type: 'linear', across: 'part', angle: 90, from: 0, to: 1, cx: 0.5, cy: 0.5, curve: 0, folds: 0 };
+// v9.6: the ◐ Blend pattern (v4.7) became the colour's fade (◐ Fades to): a blend's Colour 2 is what it fades to, with
+// the blend's placement. Done to every saved colour on start (models, projects, schemes) and to the ⧉ Copy clipboard.
+function blendToFade(sp) {
+  const P = sp && sp.pattern; if (!P || P.kind !== 'blend') return false;
+  const F = { hex: P.hex, name: P.name || '', metal: !!P.metal };
+  for (const k of ['shade', 'wash', 'highlight', 'shadeHex', 'shadeName', 'washHex', 'washName', 'hiHex', 'hiName', 'snapK', 'type', 'across', 'cx', 'cy', 'lx', 'ly', 'opacity']) if (P[k] !== undefined) F[k] = P[k];
+  Object.assign(F, { angle: P.angle ?? 90, from: P.from ?? 0, to: P.to ?? 1, curve: P.curve ?? 1, folds: P.folds ?? 0.5 });
+  sp.fade = F; delete sp.pattern; return true;
+}
+const blendsToFades = (map) => { let ch = false; for (const sp of Object.values(map || {})) if (blendToFade(sp)) ch = true; return ch; };
+async function upgradeBlends() {
+  for (const sc of S.schemes) if (blendsToFades(sc.roles)) await DB.put('schemes', sc);
+  for (const p of S.projects) if (blendsToFades(p.paint)) await DB.put('projects', p);
+  for (const m of await DB.all('minis')) if (blendsToFades(m.paint)) { await DB.put('minis', m); if (S.mini && S.mini.id === m.id) blendsToFades(S.mini.paint); }
+}
 // The patterns (v3.3/3.4) with their starting size (fraction of the photo's long side), stretch and width
 const PATTERNS = {
-  blend: { label: '◐ Blend', size: 0.03, stretch: 1, ratio: 0.5 }, // v4.7: a transition into the second colour
   diamond: { label: '◆ Diamonds', size: 0.035, stretch: 1.6, ratio: 0.5 },
   checks: { label: '▦ Checks', size: 0.03, stretch: 1, ratio: 0.5 },
   stripes: { label: '▥ Stripes', size: 0.03, stretch: 1, ratio: 0.5 },
@@ -2626,32 +2643,50 @@ function openPaintEditor(role) {
     photo: () => { const pp = photoPaint(role);
       if (!pp) status(colourPhoto() ? 'Nothing to measure: name parts after this colour, or paint with it first.' : 'The photo looks grey, so there is no colour to take from it.', 3000);
       return pp; } });
-  // v8.6 (issue #3): in a pattern, each colour can fade into another: a switch at the top of its tab between the colour and
-  // what it fades to (made the first time it's chosen: a darker or lighter version of it), with Angle / From / To
+  // v8.6 (issue #3): each colour can fade into another (v9.6: any colour, not just a pattern's; this replaced ◐ Blend): a
+  // switch at the top of its tab between the colour and what it fades to (made the first time it's chosen: a darker or
+  // lighter version of it), an On tick box to try it with and without, and Linear / Radial, Each part / Whole colour, the
+  // From / To / Angle (or Centre) sliders and how it bends; its points can be dragged on the picture while the tab is open
   const fadeSec = (owner, label) => {
-    const seg = h(`<div class="chips fade-seg"><button class="chip" data-f="0">${label}</button><button class="chip" data-f="1" title="This colour fades into another across each part">◐ Fades to…</button></div>`);
+    const seg = h(`<div class="row fade-seg"><div class="chips"><button class="chip" data-f="0">${label}</button><button class="chip" data-f="1" title="This colour fades into another across each part">◐ Fades to…</button></div><span class="grow"></span><label class="chk fade-on hidden" title="Show the fade (off: just the colour, the fade kept for later)"><input type="checkbox"> On</label></div>`);
+    const onBox = seg.querySelector('.fade-on input');
     const fp = colourPane({ get: () => owner()?.fade || null, changed: () => { changed(); patView(); },
       defs: () => owner() || specFromPaint({}),
       base: (pp) => { const F = owner()?.fade; if (F) { F.hex = pp.hex; F.name = pp.name || ''; F.metal = !!pp.metal; } } });
-    const box = h(`<div class="fade-pane hidden"><div class="small">${label} fades into the colour below across each part: From and To set where (a share of the part along the Angle; 90° = top to bottom).</div></div>`);
-    const sl = h('<div class="sl2"></div>');
-    for (const [key, lab2, min, max, st, fmt] of [['angle', 'Angle', 0, 359, 1, v => Math.round(v) + '°'], ['from', 'From', 0, 1, 0.01, v => Math.round(v * 100) + '%'], ['to', 'To', 0, 1, 0.01, v => Math.round(v * 100) + '%']]) {
+    const box = h(`<div class="fade-pane hidden"></div>`);
+    const kind = h(`<div class="blendrow"><div class="row small"><span class="bl-l">Fade</span><div class="chips"><button class="chip" data-type="linear">⇢ Linear</button><button class="chip" data-type="radial">◎ Radial</button></div></div>
+      <div class="row small"><span class="bl-l">Across</span><div class="chips"><button class="chip" data-across="part" title="Each part fades from end to end">Each part</button><button class="chip" data-across="colour" title="One fade across everything in this colour">Whole colour</button></div></div></div>`);
+    kind.querySelectorAll('.chip').forEach(b => b.onclick = () => { const F = owner()?.fade; if (!F) return;
+      if (b.dataset.type) F.type = b.dataset.type; else F.across = b.dataset.across; syncSl(); requestPaint(); saveSoon(); draw(); });
+    const sl = h('<div class="sl2"></div>'), rows = [], pc = v => Math.round(v * 100) + '%', radial = (F) => F.type === 'radial';
+    for (const [key, lab2, min, max, st, fmt, only, def] of [['from', 'From', 0, 1, 0.01, pc, null, 0], ['to', 'To', 0, 1, 0.01, pc, null, 1],
+      ['angle', 'Angle', 0, 359, 1, v => Math.round(v) + '°', (F) => !radial(F), 90], ['cx', 'Centre ↔', 0, 1, 0.01, pc, radial, 0.5], ['cy', 'Centre ↕', 0, 1, 0.01, pc, radial, 0.5],
+      ['opacity', 'Opacity', 0.05, 1, 0.05, pc, null, 1], ['curve', 'Follow surface', 0, 1.5, 0.05, pc, null, 0], ['folds', 'Follow folds', 0, 1.5, 0.05, pc, null, 0]]) {
       const row = h(`<div class="slider"><span>${lab2}</span><input type="range" min="${min}" max="${max}" step="${st}"><output></output></div>`), inp = row.querySelector('input'), out = row.querySelector('output');
-      row.sync = () => { const F = owner()?.fade; if (!F) return; inp.value = F[key]; out.textContent = fmt(F[key]); };
-      inp.oninput = () => { const F = owner()?.fade; if (!F) return; F[key] = +inp.value; out.textContent = fmt(F[key]); requestPaint(); saveSoon(); };
-      sl.appendChild(row); }
+      row.sync = () => { const F = owner()?.fade; if (!F) return; row.classList.toggle('hidden', !!only && !only(F));
+        let v = F[key] ?? def; if (key === 'angle') v = ((Math.round(v) % 360) + 360) % 360; inp.value = v; out.textContent = fmt(v); };
+      inp.oninput = () => { const F = owner()?.fade; if (!F) return; F[key] = +inp.value; out.textContent = fmt(F[key]); S.grpAt = performance.now(); requestPaint(); saveSoon(); draw(); };
+      sl.appendChild(row); rows.push(row); }
+    const syncSl = () => { const F = owner()?.fade; if (!F) return; rows.forEach(r => r.sync());
+      kind.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b.dataset.type ? (F.type || 'linear') === b.dataset.type : (F.across || 'part') === b.dataset.across)); };
+    const tip = h(`<div class="small">${label} fades into the colour below, from From to To: along the Angle (90° = top to bottom) or out from the Centre for Radial. Drag its points on the picture (the small square between them slides the whole fade), or use the sliders. Follow surface bends it round each part; Follow folds ripples it over the folds in the photo.</div>`);
     const rm = h('<div class="row"><span class="grow"></span><button class="fade-rm">✕ No fade</button></div>');
-    box.append(sl, rm, fp);
+    box.append(kind, sl, tip, rm, fp);
     let on = false;
-    const show = (f) => { on = f; seg.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', +b.dataset.f === (f ? 1 : 0)));
-      seg.querySelector('[data-f="1"]').textContent = owner()?.fade ? '◐ Fades to' : '◐ Fades to…'; box.classList.toggle('hidden', !f); el.main.classList.toggle('hidden', f);
-      if (f) { fp.view(); sl.childNodes.forEach(r => r.sync && r.sync()); } };
+    const show = (f) => { on = f; const F = owner()?.fade;
+      seg.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', +b.dataset.f === (f ? 1 : 0)));
+      seg.querySelector('[data-f="1"]').textContent = F ? (F.off ? '◐ Fades to (off)' : '◐ Fades to') : '◐ Fades to…';
+      seg.querySelector('.fade-on').classList.toggle('hidden', !F); onBox.checked = !!F && !F.off;
+      box.classList.toggle('hidden', !f); el.main.classList.toggle('hidden', f);
+      if (f) { fp.view(); syncSl(); } };
     seg.querySelector('[data-f="0"]').onclick = () => show(false);
     seg.querySelector('[data-f="1"]').onclick = () => { const o = owner(); if (!o) return;
-      if (!o.fade) { const [hh, ss, ll] = hexToHsl(o.hex); o.fade = { hex: hslToHex(hh, ss, ll > 45 ? ll - 25 : ll + 25), name: '', angle: 90, from: 0, to: 1 }; changed(); }
-      show(true); };
-    rm.querySelector('button').onclick = () => { const o = owner(); if (o) delete o.fade; changed(); show(false); };
-    const el = { seg, box, main: null, sync: () => { const P = cur()?.pattern; seg.classList.toggle('hidden', !P || P.kind === 'blend' || !owner()); if (seg.classList.contains('hidden') && on) show(false); else show(on); } };
+      if (!o.fade) { const [hh, ss, ll] = hexToHsl(o.hex); o.fade = { hex: hslToHex(hh, ss, ll > 45 ? ll - 25 : ll + 25), name: '', ...FADE_START }; changed();
+        status('Fade added: drag its From and To points on the picture, and pick the colour it fades to below', 3000); }
+      show(true); draw(); };
+    onBox.onchange = () => { const F = owner()?.fade; if (!F) return; if (onBox.checked) delete F.off; else F.off = true; changed(); show(on); draw(); };
+    rm.querySelector('button').onclick = () => { const o = owner(); if (o) delete o.fade; changed(); show(false); draw(); };
+    const el = { seg, box, main: null, syncSl, sync: () => { seg.classList.toggle('hidden', !owner()); if (!owner() && on) show(false); else show(on); } };
     return el;
   };
   const fade1 = fadeSec(cur, '🎨 Colour'); fade1.main = main;
@@ -2670,13 +2705,7 @@ function openPaintEditor(role) {
   const patOpts = pat.querySelector('.patopts'), patRows = [], kinds = pat.firstElementChild;
   pat.querySelector('.pat2-change').onclick = () => showTab('colour2');
   pat.querySelector('.pat2').after(shapeRow());
-  // v4.7: a blend is linear or radial, across each part or across all of the colour
-  const blendRow = h(`<div class="blendrow"><div class="row small"><span class="bl-l">Blend</span><div class="chips"><button class="chip" data-type="linear">⇢ Linear</button><button class="chip" data-type="radial">◎ Radial</button></div></div>
-    <div class="row small"><span class="bl-l">Across</span><div class="chips"><button class="chip" data-across="part" title="Each part blends from end to end">Each part</button><button class="chip" data-across="colour" title="One blend across everything in this colour">Whole colour</button></div></div></div>`);
-  pat.querySelector('.pat2').after(blendRow);
-  blendRow.querySelectorAll('.chip').forEach(b => b.onclick = () => { const P = cur()?.pattern; if (!P) return;
-    if (b.dataset.type) P.type = b.dataset.type; else P.across = b.dataset.across; patView(); requestPaint(); saveSoon(); });
-  const PAT_ONLY = ['diamond', 'checks', 'stripes', 'scales'], isBlend = (P) => P.kind === 'blend';
+  const PAT_ONLY = ['diamond', 'checks', 'stripes', 'scales'];
   const mkP = (key, label, min, max, step, fmt, only) => {
     const row = h(`<div class="slider"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}"><output></output></div>`);
     const inp = row.querySelector('input'), out = row.querySelector('output');
@@ -2689,12 +2718,8 @@ function openPaintEditor(role) {
     patOpts.appendChild(row); patRows.push(row);
   };
   const pc = v => Math.round(v * 100) + '%';
-  mkP('from', 'From', 0, 1, 0.01, pc, isBlend);
-  mkP('to', 'To', 0, 1, 0.01, pc, isBlend);
   mkP('size', 'Size', 0.008, 0.12, 0.001, v => Math.round(v * 1000) / 10 + '%', PAT_ONLY);
-  mkP('angle', 'Angle', 0, 359, 1, v => Math.round(v) + '°', (P) => !isBlend(P) || P.type !== 'radial');
-  mkP('cx', 'Centre ↔', 0, 1, 0.01, pc, (P) => isBlend(P) && P.type === 'radial');
-  mkP('cy', 'Centre ↕', 0, 1, 0.01, pc, (P) => isBlend(P) && P.type === 'radial');
+  mkP('angle', 'Angle', 0, 359, 1, v => Math.round(v) + '°');
   mkP('stretch', 'Stretch', 1, 3, 0.05, v => '×' + (+v).toFixed(1), ['diamond', 'checks', 'scales']);
   mkP('ratio', 'Width', 0.05, 0.95, 0.01, v => Math.round(v * 100) + '%', ['stripes', 'scales']);
   mkP('opacity', 'Opacity', 0.05, 1, 0.05, v => Math.round(v * 100) + '%');
@@ -2702,23 +2727,18 @@ function openPaintEditor(role) {
   mkP('folds', 'Follow folds', 0, 1.5, 0.05, v => Math.round(v * 100) + '%');
   mkP('sx', 'Shift ↔', 0, 1, 0.01, v => Math.round(v * 100) + '%', PAT_ONLY);
   mkP('sy', 'Shift ↕', 0, 1, 0.01, v => Math.round(v * 100) + '%', PAT_ONLY);
-  patOpts.appendChild(h(`<div class="small">A blend runs from the paint (at From) into Colour 2 (at To): along the Angle (90° = top to bottom), or out from the Centre for Radial. Drag its points on the picture (From and To go where you put them; the small square between them slides the whole blend; for Radial, the centre), or use the sliders. Follow surface bends it round each part as if rounded like a sleeve; Follow folds ripples it over the folds in the photo. Every part with this colour gets the pattern: for one part only, tap it and choose This part: ＋ A colour of its own.</div>`));
+  patOpts.appendChild(h(`<div class="small">Follow surface bends the pattern round each part as if rounded like a sleeve; Follow folds ripples it over the folds in the photo. To fade a colour into another, use ◐ Fades to at the top of 🎨 Colour (or 🎨 Colour 2). Every part with this colour gets the pattern: for one part only, tap it and choose This part: ＋ A colour of its own.</div>`));
   const patView = () => { const p = cur(), P = p?.pattern;
     kinds.querySelectorAll('.chip').forEach(b => { b.classList.toggle('on', (P ? P.kind : '') === b.dataset.k); b.disabled = !p; });
     patOpts.classList.toggle('hidden', !P);
-    blendRow.classList.toggle('hidden', !P || P.kind !== 'blend');
-    if (P) blendRow.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b.dataset.type ? (P.type || 'linear') === b.dataset.type : (P.across || 'part') === b.dataset.across));
     if (P) { patRows.forEach(r => r.sync()); pat.querySelector('.pat2 .sw').style.background = P.hex; pat.querySelector('.pat2 b').textContent = P.name || P.hex; } };
   kinds.querySelectorAll('.chip').forEach(b => b.onclick = () => { const p = cur(); if (!p) return;
     const k = b.dataset.k, D = PATTERNS[k];
     if (!k) delete p.pattern;
     else if (!p.pattern) { const [hh, ss, ll] = hexToHsl(p.hex); // Colour 2 starts as the opposite colour
       p.pattern = { kind: k, hex: hslToHex((hh + 180) % 360, Math.max(ss, 40), ll < 50 ? Math.max(ll, 45) : Math.min(ll, 40)), name: '', size: D.size, angle: 0, stretch: D.stretch, ratio: D.ratio, curve: 1, folds: 0.5, sx: 0, sy: 0 };
-      if (k === 'blend') Object.assign(p.pattern, BLEND_START);
-      status(k === 'blend' ? 'Blend added: drag its From and To points on the picture; choose the colour it blends into in 🎨 Colour 2' : 'Pattern added: choose its colour in 🎨 Colour 2', 2500); }
-    else if (p.pattern.kind !== k) { // (keeps its colour and the rest)
-      if (k === 'blend') Object.assign(p.pattern, { kind: k }, BLEND_START);
-      else Object.assign(p.pattern, { kind: k, size: D.size, stretch: D.stretch, ratio: D.ratio }, p.pattern.kind === 'blend' ? { angle: 0, curve: 1, folds: 0.5 } : {}); }
+      status('Pattern added: choose its colour in 🎨 Colour 2', 2500); }
+    else if (p.pattern.kind !== k) Object.assign(p.pattern, { kind: k, size: D.size, stretch: D.stretch, ratio: D.ratio }); // (keeps its colour and the rest)
     sync(); requestPaint(); saveSoon(); });
   pane.pattern.appendChild(pat);
   // ⋯ More
@@ -2760,7 +2780,7 @@ function openPaintEditor(role) {
     if (S.peTab === 'colour2' && !P) showTab('colour');
     main.view(); col2.view(); patView(); fade1.sync(); fade2.sync();
   };
-  S.edView = view; S.patView = patView;
+  S.edView = view; S.patView = patView; S.fadeSync = () => { fade1.syncSl(); fade2.syncSl(); };
   showTab(S.peTab === 'finish' ? 'colour' : S.peTab || 'colour');
   sync();
 }
@@ -3003,7 +3023,8 @@ function updateScheme(sc, m) {
 // project's other models (the owner: they could be lost if you forget to). The model itself keeps its colours either
 // way (it's saved as you go, and the project's colours follow it). S.leaveSnap: each colour name's paint when the model
 // was opened or last asked (the project's, then the model's own), so a part named after a project colour isn't a change.
-const specKey = (v) => { const c = clone(v); if (c.pattern) for (const key of PLACE_KEYS) delete c.pattern[key]; return JSON.stringify(c); };
+const specKey = (v) => { const c = clone(v), fp = (F) => { if (F) for (const key of FADE_PLACE) delete F[key]; };
+  if (c.pattern) { for (const key of PLACE_KEYS) delete c.pattern[key]; fp(c.pattern.fade); } fp(c.fade); return JSON.stringify(c); };
 function markLeaveSnap() { const m = S.mini; if (!m) { S.leaveSnap = null; return; }
   const P = projById(m.projectId), b = {};
   for (const [k, v] of Object.entries(P ? P.paint : {})) b[lc(k)] = specKey(v);
@@ -3336,12 +3357,18 @@ function syncProjectFrom(m, p) {
 // v4.8: a pattern's or blend's placement stays the model's own (where it sits on this model's pose); the project
 // shares the colours, which kind it is (and linear / radial). A model without it yet starts with the latest placement.
 const PLACE_KEYS = ['angle', 'from', 'to', 'cx', 'cy', 'across', 'size', 'stretch', 'ratio', 'sx', 'sy', 'opacity', 'curve', 'folds'];
+// v9.6: a fade's placement (each colour's, and Colour 2's) stays the model's own too, as a blend's did
+const FADE_PLACE = ['angle', 'from', 'to', 'cx', 'cy', 'lx', 'ly', 'across', 'opacity', 'curve', 'folds'];
+function keepPlace(src, mine) { // src: a copy of the project's / scheme's colour; mine: the model's colour
+  const a = mine?.pattern, fp = (s, o) => { if (s && o) for (const key of FADE_PLACE) if (key in o) s[key] = o[key]; };
+  if (src.pattern && a && a.kind === src.pattern.kind) for (const key of PLACE_KEYS) if (key in a) src.pattern[key] = a[key];
+  fp(src.fade, mine?.fade); if (src.pattern && a) fp(src.pattern.fade, a.fade);
+  return src;
+}
 function applyProjectTo(m, p) {
   if (!m || !p) return;
   for (const r of m.roles) { const k = projKey(p, r); if (!k) continue;
-    const src = clone(p.paint[k]), mine = m.paint[r]?.pattern;
-    if (src.pattern && mine && mine.kind === src.pattern.kind) for (const key of PLACE_KEYS) if (key in mine) src.pattern[key] = mine[key];
-    m.paint[r] = src; }
+    m.paint[r] = keepPlace(clone(p.paint[k]), m.paint[r]); }
 }
 // ---------- 🖼 Side by side (v5.7): the project's models, photos along the top and painted beneath, as one image ----------
 // v7.4: which pictures: the original photo, each model's colours as they are, and any of the project's saved schemes;
@@ -3556,8 +3583,7 @@ function sameSizePanel(p, ms, after) {
 // colours, keeping the colour; "Face" → "Skin" tidies the project's words, it doesn't change the models. A new name
 // that's already used joins the two into one colour (the user picks which colour stays).
 const usesName = (m, n) => m.roles.some(r => lc(r) === lc(n)) || Object.values(m.partNames || {}).some(x => lc(x) === lc(n));
-const withPlace = (src, mine) => { src = clone(src); const a = mine?.pattern; // (a pattern's placement stays the model's own)
-  if (src.pattern && a && a.kind === src.pattern.kind) for (const key of PLACE_KEYS) if (key in a) src.pattern[key] = a[key]; return src; };
+const withPlace = (src, mine) => keepPlace(clone(src), mine); // (a pattern's / fade's placement stays the model's own)
 // one model: its parts named old and its colour old become nu. keep: 'old' / 'new', whose colour stays when nu is
 // already a colour of the model; pspec: the project's colour for nu (the model takes it), or null
 function renameIn(m, old, nu, keep = 'old', pspec = null) {
@@ -4247,6 +4273,7 @@ async function loadLibraries() {
   S.paints = [...STARTER_PAINTS, ...mine, ...BRAND_PAINTS];
   S.schemes = await DB.all('schemes');
   S.projects = await DB.all('projects');
+  await upgradeBlends(); // (v9.6: blends are fades now)
   await adoptOrphans();
   await adoptSchemes();
 }

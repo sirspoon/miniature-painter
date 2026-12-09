@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '9.6';
+export const VERSION = '9.7';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1874,8 +1874,10 @@ function nameAfterColour(id, n) { // names are colours: a named part moved to an
 }
 function openPartAt(ix, iy) {
   const m = S.mini, w = S.orig.width, id = m.parts[iy * w + ix];
-  if (!id) { S.tapPart = 0; updateHint(); status('That isn\'t in a part. Make it one in 🧩 Parts (✦ Pick), then tap it here.', 3000); return; }
-  S.tapPart = id;
+  // v9.7 (owner): a tap off the parts chooses nothing: no colour, no paint editor, no fade points over the picture
+  if (!id) { S.tapPart = 0; S.noSel = true; renderPalette(); updateHint(); updateOverlay(); requestAnimationFrame(draw);
+    status('Nothing chosen. Tap a part to see its colour (to make that spot a part: 🧩 Parts, ✦ Pick).', 2500); return; }
+  S.tapPart = id; S.noSel = false;
   let k = partRole(id); const nm = partName(id), what = nm ? `“${nm}”` : 'That part';
   if (!k) { // not painted yet: give it a colour (its name's, or a new one with the photo's colour)
     if (m.roles.length >= 250) { status('That is the most colours a miniature can have.', 2500); return; }
@@ -2030,7 +2032,7 @@ function addRole() {
   return n;
 }
 function setActive(i) {
-  S.active = i;
+  S.active = i; S.noSel = false;
   renderPalette(); updateHint();
 }
 
@@ -2061,14 +2063,14 @@ function renderPalette() {
   if (!shown[S.active]) { const i = shown.findIndex(v => v === 1); if (i >= 0) S.active = i; else { const j = shown.findIndex(v => v); if (j >= 0) S.active = j; } }
   const byName = (x, y) => byOrder(projById(m.projectId), m.roles[x], m.roles[y]); // (v7.0: the project's colour order, set by dragging on the project screen)
   const order = [...m.roles.keys()].filter(i => shown[i] === 1).sort(byName).concat([...m.roles.keys()].filter(i => shown[i] === 2).sort(byName));
-  let also = false;
+  let also = false; const none = S.noSel && S.byParts; // (v9.7: a tap off the parts chose nothing)
   order.forEach((i) => { const r = m.roles[i];
     if (shown[i] === 2 && !also) { also = true; box.appendChild(h('<span class="small also" title="Colours on the model (or just added) that no part is named after">Other colours:</span>')); }
     const p = m.paint[r];
     const b = document.createElement('button');
-    b.className = 'chip pal' + (i === S.active ? ' on' : '') + (used[i + 1] ? ' used' : ''); b.dataset.n = r;
+    b.className = 'chip pal' + (i === S.active && !none ? ' on' : '') + (used[i + 1] ? ' used' : ''); b.dataset.n = r;
     b.innerHTML = `<span class="sw" style="background:${p ? p.hex : UNPAINTED_BG}"></span>${esc(r)}`;
-    b.onclick = (e) => { if (proj && (e.shiftKey || e.ctrlKey || e.metaKey || S.palSel.set.size)) { S.palUI.toggle(r); return; } if (i !== S.active) setActive(i); };
+    b.onclick = (e) => { if (proj && (e.shiftKey || e.ctrlKey || e.metaKey || S.palSel.set.size)) { S.palUI.toggle(r); return; } if (i !== S.active || none) setActive(i); };
     box.appendChild(b);
   });
   // v7.3: hold a colour and drag to change the order, or hold and let go (or shift-click) to select it for 🔗 Group,
@@ -2084,6 +2086,7 @@ function renderPalette() {
   // the chosen colour's paint editor, always shown under the colours (rebuilt when another colour is chosen)
   const r = m.roles[S.active];
   if (!r) { $('pe').innerHTML = '<div class="small">Add a colour to start.</div>'; S.edRole = null; }
+  else if (none) { $('pe').innerHTML = '<div class="small pe-none">Nothing chosen: tap a part, or a colour above, to see its paint.</div>'; S.edRole = null; }
   else if (S.edRole !== r || S.edMini !== m) openPaintEditor(r);
   else S.edView?.(); // (its paint may have changed elsewhere, e.g. a part's name took the photo's colour)
   $('btn-byname').classList.toggle('hidden', !namesToPaint(m));
@@ -4201,7 +4204,7 @@ async function openMini(id) {
   S.project = projById(m.projectId); applyProjectTo(m, S.project); closeHome();
   S.mini = m; S.undo = []; $('btn-undo').disabled = true;
   S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; S.prefShift = 0; S.active = 0;
-  S.joinSel = 0; S.selPart = 0; S.tapPart = 0; S.edRole = null; S.trSel = -1; S.trPlace = null; S.trMove = false; S.trAdd = false; S.warp = null;
+  S.joinSel = 0; S.selPart = 0; S.tapPart = 0; S.noSel = false; S.edRole = null; S.trSel = -1; S.trPlace = null; S.trMove = false; S.trAdd = false; S.warp = null;
   localStorage.setItem('mp-last', id); S.openedAt = performance.now(); $('btn-models').classList.remove('hidden');
   $('mini-name').textContent = m.name;
   const bmp = await createImageBitmap(m.photo);

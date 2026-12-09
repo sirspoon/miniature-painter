@@ -19,6 +19,7 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - v9.4: 👀 Compare: models side by side, live, while a scheme's colours change; ▢ make the project's photos one size (#14).
 - v9.5: Project screen: 🗑 Remove from project for the selected colours (several at once).
 - v9.6: ◐ Fades to is how every colour fades (◐ Blend pattern gone, old blends converted), with an On tick box and points to drag on the picture.
+- v9.7: Paint: a tap off the parts chooses nothing (no colour, no editor, no fade points in the way).
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

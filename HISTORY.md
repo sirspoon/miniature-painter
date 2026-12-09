@@ -841,3 +841,7 @@ New entries go at the bottom.
   rendered pixel-identical before/after. Fade placement (FADE_PLACE, incl. lx/ly) stays per model like a pattern's
   (`keepPlace`, used by applyProjectTo / withPlace; specKey ignores it). Tests: blend-test (18, now on fades), fade-test,
   paint-tap-test, projects-test updated.
+- v9.7 (2026-12-09): **a tap off the parts chooses nothing** (owner: a small part's fade points got in the way of the
+  picture with no way to put them away). In Paint (tap-a-part), `openPartAt` on no part sets `S.noSel`: renderPalette marks
+  no chip and shows "Nothing chosen…" instead of the paint editor (S.edRole null, so no fade handles); a part tap,
+  setActive (a chip, ] [ keys) or opening a model clears it. Test: tools/deselect-test.js (5).

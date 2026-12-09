@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '9.0';
+export const VERSION = '9.1';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -3746,6 +3746,24 @@ function modelMenu(mm, p) {
 }
 function openLibrary() { openHome(S.project ? S.project.id : 'projects'); }
 $('btn-library').onclick = async () => { if (await leaveCheck()) openLibrary(); };
+// v9.1 (issue #12): ▾ beside the model's name: the project's other models, to go straight to one
+$('btn-models').onclick = async () => {
+  const m = S.mini; if (!m) return; const p = projById(m.projectId);
+  const ms = (await DB.all('minis')).filter(x => x.projectId === m.projectId);
+  const added = (x) => parseInt(x.id.slice(0, -5), 36) || 0, sk = localStorage.getItem('mp-msort') || 'edited', live = (x) => x.id === m.id ? m : x;
+  const cmp = { edited: (a, b) => (b.edited || b.updated || 0) - (a.edited || a.updated || 0), new: (a, b) => added(b) - added(a), old: (a, b) => added(a) - added(b), az: (a, b) => abc(a.name || '', b.name || '') }[sk];
+  if (cmp) ms.sort((a, b) => cmp(live(a), live(b)));
+  openSheet(p ? p.name : 'Models', (body) => {
+    const list = h('<div class="list mswitch"></div>');
+    for (const x of ms) { const cur = x.id === m.id;
+      const it = h(`<button class="item${cur ? ' cur' : ''}" data-id="${x.id}"><img src="${mThumb(live(x))}" alt=""><div class="grow"><b>${esc(live(x).name)}</b>${cur ? '<div class="small">Open now</div>' : ''}</div></button>`);
+      it.onclick = async () => { if (cur) { closeSheet(); return; } closeSheet(); if (!await leaveCheck()) return; await saveNow(); await openMini(x.id); };
+      list.appendChild(it); }
+    body.appendChild(list);
+    const all = h('<p><button class="ms-proj">☰ The project’s screen</button></p>'); all.querySelector('button').onclick = async () => { closeSheet(); if (await leaveCheck()) openLibrary(); };
+    body.appendChild(all);
+  });
+};
 
 // ---------- menu ----------
 $('btn-menu').onclick = () => openSheet('More', (body) => {
@@ -3935,7 +3953,7 @@ async function openMini(id) {
   S.mini = m; S.undo = []; $('btn-undo').disabled = true;
   S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; S.prefShift = 0; S.active = 0;
   S.joinSel = 0; S.selPart = 0; S.tapPart = 0; S.edRole = null; S.trSel = -1; S.trPlace = null; S.trMove = false; S.trAdd = false; S.warp = null;
-  localStorage.setItem('mp-last', id); S.openedAt = performance.now();
+  localStorage.setItem('mp-last', id); S.openedAt = performance.now(); $('btn-models').classList.remove('hidden');
   $('mini-name').textContent = m.name;
   const bmp = await createImageBitmap(m.photo);
   setImage(bmp);
@@ -3956,7 +3974,7 @@ function setImage(src) {
   S.edges = computeEdges(S.prep);
   S.refsDirty = true;
 }
-function showEmpty(on) { $('empty').classList.toggle('hidden', !on); if (on) { $('mini-name').textContent = 'Mini Painter'; renderPalette(); draw(); openHome(S.project ? S.project.id : 'projects'); } }
+function showEmpty(on) { $('empty').classList.toggle('hidden', !on); if (on) { $('btn-models').classList.add('hidden'); $('mini-name').textContent = 'Mini Painter'; renderPalette(); draw(); openHome(S.project ? S.project.id : 'projects'); } }
 
 // crop
 const endCrop = () => setTool(S.mode === 'parts' ? 'none' : 'fill'); // back to the mode the crop started in

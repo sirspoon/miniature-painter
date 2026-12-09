@@ -11,7 +11,7 @@ shading. Every area with the same colour takes the same paint.
    by its **category** (set when creating it). It collects the part names and colours used on its models: a new model
    starts with the project's colours, 🏷 Name offers the project's names first (with their colour), and a colour
    changed on one model is used on the project's other models (when they're opened). A pattern or blend is shared
-   too (its colours, kind, linear/radial), but where it sits (angle, From/To, centre, size, shift…) is each model's own. **⇄ Transfer** starts a new
+   too (its colours, kind, linear/radial), but where it sits (angle, From/To, centre, size, shift…) is each model's own. **▾** beside the open model's name lists the project's models, to go straight to another. **⇄ Transfer** starts a new
    project with another project's part names and/or colours. ⋯ on a project renames it, changes its category or
    deletes it; ⋯ on a model renames, moves or deletes it; the models can be sorted by Last edited, Newest, Oldest or A–Z. Models from before v4.6 are in "My models".
 1. **Import** a photo (＋ Add a model, in a project; several at once all go into that project), then name it (⋮ → ✎ Rename this model renames it later). Grey or white undercoated minis on a plain, darker background work best. **⋮ → Crop photo**
@@ -177,6 +177,7 @@ coats smooth areas a little and recesses much more, shows less on dark paints an
 `node tools/join-test.js` (quick, no AI): 🔗 Join with named parts.
 `node tools/model-sort-test.js` (quick, no AI): sorting the project's models.
 `node tools/restore-test.js` (quick, no AI): restoring a back-up from the title screen.
+`node tools/model-switch-test.js` (quick, no AI): ▾ switching models.
 `node tools/primer-test.js` (quick, no AI): the primer under the paint (grey photos start on Grey).
 
 `node tools/spikes-test.js <photo>` (quick, no AI): a part drawn as several small pieces with the Parts Brush keeps

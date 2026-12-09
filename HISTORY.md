@@ -782,3 +782,7 @@ New entries go at the bottom.
 - v9.0 (2026-12-09): **⤒ Restore from back-up on the title screen and the projects screen** (GitHub issue #11: it was only in
   ⋮, shown with a model open). Restoring closes the title screen and says how many projects and models came back. (The
   version before this was numbered 8.10 by mistake; it should have been 9.0, by the +0.1 rule.) Test: tools/restore-test.js (3).
+- v9.1 (2026-12-09): **▾ Switch model** (GitHub issue #12). A ▾ button (#btn-models) beside the model's name in the top bar
+  (shown once a model is open) opens a sheet of the project's models (thumbnail and name, in the project screen's sort
+  order, the open one marked); tapping one opens it (with the leave check), plus "☰ The project's screen". Test:
+  tools/model-switch-test.js (5).

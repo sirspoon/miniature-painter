@@ -444,7 +444,7 @@ function paintPx(out, p, pt, ref, l0, d) {
     // v6.6: the lit side follows Edge highlight (the owner: Shading brightened the highlights too); at the usual 35% it's as
     // bright as Shading 100% made it before, and Shading is only the shadows now
     const hl = Math.pow(Math.max(0, pt.highlight ?? 0.35) / 0.35, 0.7) * (pt.metal ? 1.45 : 1);
-    const t = ((l0 - ref) / (100.5 - ref)) * hl * (pt.metal ? 1.1 : 0.75);
+    const t = ((l0 - ref) / (100.5 - ref)) * hl * (pt.metal ? 1.1 : 0.75) * (1 - 0.4 * (pt.primer || 0));
     if (HL) { const k = Math.min(1, t * 1.3); L = Lt + (HL[0] - Lt) * k; A += (HL[1] - A) * k; B += (HL[2] - B) * k; }
     else L = Lt + (100 - Lt) * t;
   }
@@ -487,6 +487,11 @@ function paintPx(out, p, pt, ref, l0, d) {
   // Auto highlights: paler towards white (strongly for metal). A chosen highlight colour sets its own chroma.
   let cf = 1;
   if (!HL && L > Lt) cf = 1 - ((L - Lt) / (100.5 - Lt)) * (pt.metal ? 0.85 : 0.55);
+  // v8.4 (issue #2, the owner: "a bit too garish… simulate a darker primer coat"): over a grey (0.5) or black (1)
+  // primer the paint comes out a little darker and less vivid, most of all in the shadows, and the highlights
+  // (above) climb less far
+  const pr = pt.primer || 0;
+  if (pr) { const dk = Lt > 0 ? Math.max(0, Math.min(1, (Lt - L) / Lt)) : 0; L *= 1 - 0.1 * pr; cf *= (1 - 0.3 * pr) * (1 - 0.5 * pr * dk); }
   labTo(out, p, L, A * cf, B * cf);
 }
 

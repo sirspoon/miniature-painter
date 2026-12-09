@@ -38,7 +38,7 @@ shading. Every area with the same colour takes the same paint.
    paints; choose another colour to edit that one. The editor has tabs: 🎨 Colour (Base / Shade / Wash /
    Highlight, the paints, then the finish: shading, wash, edge highlight, metallic), 🎨 Colour 2 (the pattern's
    second colour, with the same options, once there's a pattern), ◆ Pattern and ⋯ More (save, unpainted, rename,
-   delete, outlines, schemes). 🎛 Mix… (first in the paints) mixes any colour with Colour,
+   delete, outlines, the primer under the paint, schemes). 🎛 Mix… (first in the paints) mixes any colour with Colour,
    Strength and Light sliders. The paint reaches the parts' edges: a thin rim of the old colour just outside a
    part (where its outline stops short) is painted over, blending into the background.
    **◐ Blend** (in the Pattern tab, v4.7): the paint blends into Colour 2, **Linear** (along the Angle; 90° = top to
@@ -169,6 +169,7 @@ coats smooth areas a little and recesses much more, shows less on dark paints an
 
 `node tools/cut-test.js` (quick, no AI): ✂ Split along a drawn line.
 `node tools/transfers-more-test.js` (quick, no AI): the v8.3 transfers and number transfers.
+`node tools/primer-test.js` (quick, no AI): the primer under the paint (grey photos start on Grey).
 
 `node tools/spikes-test.js <photo>` (quick, no AI): a part drawn as several small pieces with the Parts Brush keeps
 them all, and rubbing across one with the Eraser leaves both halves; a double tap with the Eraser removes the chosen part.

@@ -736,3 +736,10 @@ New entries go at the bottom.
   typed in ✥ Place → Number; masks cached per text; the stencil has a bridge cut across its middle). "Ultra" from the issue
   was left out: the stylised omega is a Games Workshop chapter badge (CLAUDE.md: no GW logos). Test:
   tools/transfers-more-test.js (14).
+- v8.4 (2026-12-09): **Primer under the paint** (GitHub issue #2: colours on grey photos "a bit too garish… maybe simulate a
+  darker primer coat first"). `m.primer` ('white' | 'grey' | 'black'; unset = grey on a grey photo, white on a colour
+  photo, `primerOf`), shown in the paint editor's ⋯ More as three chips. In `paintPx` (`pt.primer` 0 / 0.5 / 1, also on
+  Colour 2 and transfers): highlights climb 40%·pr less far, L × (1 − 0.1·pr), chroma × (1 − 0.3·pr) and a further
+  (1 − 0.5·pr·darkness below the paint's L), so shadows go duller. On a lit grey sphere, red #c02020: chroma 61 → 51
+  (grey) → 41 (black), mean L 38 → 35 → 32. In `lookKey` so thumbnails follow it. Test: tools/primer-test.js (4).
+  (finish-test and markings-test fail the same 3 checks before and after on a made-up photo: they need the owner's elf.)

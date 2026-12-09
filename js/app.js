@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '8.3';
+export const VERSION = '8.4';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -982,6 +982,10 @@ function paintPrep() {
   if (S.cleanFor !== S.prep || S.cleanKey !== key) { S.cleanPrep = cleanMarkings(S.prep, P, ids); S.cleanFor = S.prep; S.cleanKey = key; }
   return S.cleanPrep;
 }
+// v8.4 (issue #2): the primer the paint goes over: on a grey photo it starts as grey (paint a little darker and less vivid,
+// as over a mid-grey undercoat), on a colour photo as white (as before); ⋯ More in the paint editor changes it
+const PRIMERS = { white: 0, grey: 0.5, black: 1 };
+const primerOf = (m) => m.primer || (S.orig && !colourPhoto() ? 'grey' : 'white');
 let paintQueued = false;
 function requestPaint() {
   groupTick(); // (v7.1: a change in the paint editor goes to the rest of the colour's group)
@@ -995,14 +999,15 @@ function paintNow(noDraw = false) {
   for (let i = 0; i < roles.length && i < 255; i++) areaRole[i + 1] = i;
   const lab = (hx) => hx ? hexToLab(hx) : null;
   const W = S.orig.width, H = S.orig.height;
+  const PR = PRIMERS[primerOf(m)] ?? 0; // v8.4: the primer under the paint
   const BX = {}; // (v4.7: the boxes transitions are measured across, filled in below once the surface warp is known)
   const paints = roles.map((r, ri) => { const p = m.paint[r]; if (!p) return null;
-    const q = { ...p, lab: hexToLab(p.hex), shadeLab: lab(p.shadeHex), washLab: lab(p.washHex), hiLab: lab(p.hiHex) };
+    const q = { ...p, lab: hexToLab(p.hex), shadeLab: lab(p.shadeHex), washLab: lab(p.washHex), hiLab: lab(p.hiHex), primer: PR };
     const P = p.pattern;
     if (P && PATTERNS[P.kind]) { // the pattern's second colour: its own shade / wash / highlight and finish (v4.0), else the main colour's finish
       const sz = Math.max(2, P.size * Math.max(W, H)), asp = P.stretch || 1, an = (P.angle || 0) * Math.PI / 180;
       q.pat = { pt2: { lab: hexToLab(P.hex), shade: P.shade ?? q.shade, wash: P.wash ?? q.wash, highlight: P.highlight ?? q.highlight,
-        metal: P.metal ?? q.metal, shadeLab: lab(P.shadeHex), washLab: lab(P.washHex), hiLab: lab(P.hiHex) }, size: sz, asp, c: Math.cos(an), s: Math.sin(an),
+        metal: P.metal ?? q.metal, shadeLab: lab(P.shadeHex), washLab: lab(P.washHex), hiLab: lab(P.hiHex), primer: PR }, size: sz, asp, c: Math.cos(an), s: Math.sin(an),
         curve: P.curve ?? 1, folds: P.folds ?? 0.5, ox: P.sx || 0, oy: P.sy || 0, g: Math.hypot(1 / sz, 1 / (sz * asp)),
         kind: P.kind, ratio: P.ratio ?? PATTERNS[P.kind].ratio ?? 0.5, op: P.opacity ?? 1,
         lin: P.type !== 'radial', from: P.from ?? 0, to: P.to ?? 1, cx: P.cx ?? 0.5, cy: P.cy ?? 0.5, whole: P.across === 'colour', ri: ri + 1, bx: BX };
@@ -1032,7 +1037,7 @@ function paintNow(noDraw = false) {
     return { mask: sm.mask, S: sm.S, cx, cy, wcIdx: ci, region: S.warp.reg[ci], size: Math.max(4, t.size * Math.max(W, H)), c: Math.cos(an), s: Math.sin(an),
       curve: t.curve ?? 1, folds: t.folds ?? 0.5, op: t.opacity ?? 1, ref: r >= 0 && S.refs[r] ? S.refs[r] : 60, cdf: r >= 0 && S.refs.cdf ? S.refs.cdf[r] : null, lo: r >= 0 && S.refs.lo ? S.refs.lo[r] : null,
       paint: { lab: hexToLab(t.hex), shade: t.shade ?? TR_DEFS.shade, wash: t.wash ?? TR_DEFS.wash, highlight: t.highlight ?? TR_DEFS.highlight, metal: !!t.metal,
-        shadeLab: lab(t.shadeHex), washLab: lab(t.washHex), hiLab: lab(t.hiHex) } }; }) : [];
+        shadeLab: lab(t.shadeHex), washLab: lab(t.washHex), hiLab: lab(t.hiHex), primer: PR } }; }) : [];
   render(S.out, S.orig, paintPrep(), m.labels, areaRole, paints, S.refs, S.stroke || window.MP_NOBAND ? null : S.band, S.warp, trs); // (MP_NOBAND: for comparing in tests)
   S.outCv.getContext('2d').putImageData(S.out, 0, 0); S.outFor = m.id; // (v7.6: which model S.outCv shows, for its thumbnail)
   if (!noDraw) draw();
@@ -2595,6 +2600,10 @@ function openPaintEditor(role) {
   outl.querySelector('input').checked = !!S.outlines;
   outl.querySelector('input').onchange = (e) => { $('outlines').checked = e.target.checked; $('outlines').dispatchEvent(new Event('change')); };
   pane.more.appendChild(outl);
+  const prm = h(`<div class="row small pe-primer"><span class="grow" title="What the paint goes over: a darker primer makes it a little darker and less vivid">Primer under the paint</span><div class="chips"><button class="chip" data-p="white">White</button><button class="chip" data-p="grey">Grey</button><button class="chip" data-p="black">Black</button></div></div>`);
+  const prSync = () => prm.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b.dataset.p === primerOf(m)));
+  prm.querySelectorAll('.chip').forEach(b => b.onclick = () => { m.primer = b.dataset.p; prSync(); requestPaint(); saveSoon(); });
+  prSync(); pane.more.appendChild(prm);
   const sch = h(`<div class="row"><span class="grow small">${m.schemeName ? 'Scheme: <b>' + esc(m.schemeName) + '</b>' : 'Save all the colours as a scheme to reuse them'}</span><button>Schemes…</button></div>`);
   sch.querySelector('button').onclick = openSchemes; pane.more.appendChild(sch);
   acts.querySelector('#pe-save').onclick = async () => {
@@ -2811,7 +2820,7 @@ function modelLook(mm, p) { if (S.mini && S.mini.id === mm.id) return S.mini;
   const t = { ...mm, roles: [...mm.roles], paint: clone(mm.paint) }; applyProjectTo(t, p); return t; }
 function lookDots(t, p) { const up = usedPaint(t), o = {}; Object.keys(up).sort((a, b) => byOrder(p, a, b)).forEach(k => { o[k] = up[k]; }); return schemeDots(o); }
 // what its picture depends on: the colours it uses, the transfers shown, its scheme (a short hash, kept with the picture)
-function lookKey(t) { const str = JSON.stringify([usedPaint(t), (t.transfers || []).filter(tr => trShown(t, tr)), t.schemeId || null, t.labels ? t.labels.length : 0]);
+function lookKey(t) { const str = JSON.stringify([usedPaint(t), (t.transfers || []).filter(tr => trShown(t, tr)), t.schemeId || null, t.labels ? t.labels.length : 0, t.primer || null]);
   let x = 2166136261; for (let i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 16777619); } return (x >>> 0).toString(36) + str.length; }
 const mThumb = (mm) => mm.pthumb || mm.thumb; // (painted, else the photo)
 // the painted pictures that are out of date (the project's colours or a scheme changed since), painted again one by one

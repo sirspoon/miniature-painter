@@ -7,7 +7,6 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - (nothing)
 
 ## Recently done (details in HISTORY.md)
-- v7.4: 🖼 Side by side: schemes as rows.
 - v7.5: Title screen; no keyboard popping up when naming.
 - v7.6: Model cards show the model as it looks.
 - v7.7: Project screen keeps its scroll; title screen first.
@@ -17,6 +16,7 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - v8.1: 🎯 Snap all colours of a scheme to paints.
 - v8.2: ✂ Split: draw a line across a part to cut it there (issue #1).
 - v8.3: More transfers: diamond, teardrop, orc skull, elf symbols, numbers (issue #4).
+- v8.4: Primer under the paint (White / Grey / Black); grey photos start on Grey: less garish (issue #2).
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

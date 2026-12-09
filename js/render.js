@@ -364,26 +364,42 @@ function shadeAt(out, p, pt, ref, l0, d, i, wi, w, warp) {
   }
   // how much of the second colour (soft across the edge; v3.8: times its opacity, P.op, so the paint shows through)
   const t = Math.min(1, 0.5 + e), k = (par ? t : 1 - t) * P.op;
-  if (k <= 0) { paintPx(out, p, pt, ref, l0, d); return; }
-  if (k >= 1) { paintPx(out, p, P.pt2, ref, l0, d); return; }
-  paintPx(T1, 0, pt, ref, l0, d); paintPx(T2, 0, P.pt2, ref, l0, d);
+  const X0 = i % w, Y0 = (i - X0) / w; // (v8.6: each of the two colours may fade into another; measured on the photo, unwarped)
+  if (k <= 0) { fadePx(out, p, pt, ref, l0, d, X0, Y0, wi, warp); return; }
+  if (k >= 1) { fadePx(out, p, P.pt2, ref, l0, d, X0, Y0, wi, warp); return; }
+  fadePx(T1, 0, pt, ref, l0, d, X0, Y0, wi, warp); fadePx(T2, 0, P.pt2, ref, l0, d, X0, Y0, wi, warp);
   out[p] = T1[0] + (T2[0] - T1[0]) * k; out[p + 1] = T1[1] + (T2[1] - T1[1]) * k; out[p + 2] = T1[2] + (T2[2] - T1[2]) * k;
+}
+// v8.6 (issue #3): a pattern's colour that fades into another colour (pt.fade: { pt2, c, s, from, to, bx, ... } as a
+// linear blend across each part)
+const T3 = [0, 0, 0], T4 = [0, 0, 0];
+function fadePx(out, p, pt, ref, l0, d, X, Y, wi, warp) {
+  const F = pt.fade; if (!F) { paintPx(out, p, pt, ref, l0, d); return; }
+  const k = blendK(F, X, Y, wi, warp);
+  if (k <= 0) { paintPx(out, p, pt, ref, l0, d); return; }
+  if (k >= 1) { paintPx(out, p, F.pt2, ref, l0, d); return; }
+  paintPx(T3, 0, pt, ref, l0, d); paintPx(T4, 0, F.pt2, ref, l0, d);
+  out[p] = T3[0] + (T4[0] - T3[0]) * k; out[p + 1] = T3[1] + (T4[1] - T3[1]) * k; out[p + 2] = T3[2] + (T4[2] - T3[2]) * k;
 }
 
 // A transition (v4.7): the paint blends into the second colour across each part (or across all of the colour, P.whole),
 // linear (along the angle, from the box's first corner to its last) or radial (out from the centre, P.cx/P.cy of the
 // box, reaching the box's edge at 1). P.from / P.to: where on that 0…1 scale the blend starts and ends (to < from
 // reverses it); smoothed at both ends.
-function blendAt(out, p, pt, ref, l0, d, P, X, Y, wi, warp) {
-  const B = P.whole ? P.bx.l : P.bx.r, o = (P.whole ? P.ri : warp ? warp.reg[wi] : 0) * 4;
+function blendK(P, X, Y, wi, warp) { // how far into the second colour (0…1), or −1 where there's no box
+  const B = P.whole ? P.bx.l : P.bx.r; if (!B) return -1; const o = (P.whole ? P.ri : warp ? warp.reg[wi] : 0) * 4;
   const x0 = B[o], y0 = B[o + 1], x1 = B[o + 2], y1 = B[o + 3];
-  if (!(x1 >= x0)) { paintPx(out, p, pt, ref, l0, d); return; }
+  if (!(x1 >= x0)) return -1;
   let t;
   if (P.lin) { const ax = P.c >= 0 ? x0 : x1, bx = P.c >= 0 ? x1 : x0, ay = P.s >= 0 ? y0 : y1, by = P.s >= 0 ? y1 : y0;
     const a = ax * P.c + ay * P.s, b = bx * P.c + by * P.s; t = (X * P.c + Y * P.s - a) / (b - a || 1); }
   else { const hw = Math.max(1, (x1 - x0) / 2), hh = Math.max(1, (y1 - y0) / 2);
     t = Math.hypot((X - (x0 + P.cx * (x1 - x0))) / hw, (Y - (y0 + P.cy * (y1 - y0))) / hh); }
-  let k = (t - P.from) / ((P.to - P.from) || 1e-3); k = k < 0 ? 0 : k > 1 ? 1 : k; k = k * k * (3 - 2 * k) * P.op;
+  let k = (t - P.from) / ((P.to - P.from) || 1e-3); k = k < 0 ? 0 : k > 1 ? 1 : k; return k * k * (3 - 2 * k) * P.op;
+}
+function blendAt(out, p, pt, ref, l0, d, P, X, Y, wi, warp) {
+  const k = blendK(P, X, Y, wi, warp);
+  if (k < 0) { paintPx(out, p, pt, ref, l0, d); return; }
   if (k <= 0) { paintPx(out, p, pt, ref, l0, d); return; }
   if (k >= 1) { paintPx(out, p, P.pt2, ref, l0, d); return; }
   paintPx(T1, 0, pt, ref, l0, d); paintPx(T2, 0, P.pt2, ref, l0, d);
@@ -510,6 +526,7 @@ function prepPaint(pt, ref, lo, wk, cdf) {
   pt.cdf = cdf || null; pt.lo = lo ?? ref * 0.6;
   pt.sL = pt.shadeLab || [pt.lab[0] * (pt.metal ? 0.2 : 0.3), pt.lab[1], pt.lab[2]];
   if (pt.pat && pt.pat.pt2) prepPaint(pt.pat.pt2, ref, lo, wk, cdf);
+  if (pt.fade && pt.fade.pt2) prepPaint(pt.fade.pt2, ref, lo, wk, cdf);
 }
 
 export function render(out, orig, prep, labels, areaRole, paints, refs, band, warp, transfers) {

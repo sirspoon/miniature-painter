@@ -49,6 +49,8 @@ shading. Every area with the same colour takes the same paint.
    **Pattern** (its own tab): ◆ Diamonds, ▦ Checks, ▥ Stripes or ⌓ Scales in a second colour (set in 🎨 Colour 2, or Colour 2 → Change… in the Pattern tab), with Size, Angle, Stretch or Width, Opacity, Shift, Follow surface (bends it round each
    part as if rounded, from its outline; or with Shape from 🧠 AI 3D, from a depth map an AI works out from the photo,
    ~27 MB once) and Follow folds (ripples it over the light and dark folds in the photo).
+   **◐ Fades to** (v8.6, at the top of 🎨 Colour and 🎨 Colour 2 once there's a pattern that isn't a blend): that colour fades into
+   another across each part (Angle, From, To; its own paint and finish; ✕ No fade).
    **⭐ Transfers** (a mode of its own): the placed ones are listed first; ＋ Add shows the symbols (heart, lightning,
    skull, flames, star, crescent, diamond, teardrop, orc skull, elf leaf / rune / star, omega, and numbers in three styles, whose
    number is typed in ✥ Place): tap one, then the picture; it
@@ -171,6 +173,7 @@ coats smooth areas a little and recesses much more, shows less on dark paints an
 `node tools/cut-test.js` (quick, no AI): ✂ Split along a drawn line.
 `node tools/transfers-more-test.js` (quick, no AI): the v8.3 transfers and number transfers.
 `node tools/import-test.js` (quick, no AI): importing several photos and naming them, Rename, crop corners, ⭘ Outline the model.
+`node tools/fade-test.js` (quick, no AI): each pattern colour's own fade.
 `node tools/primer-test.js` (quick, no AI): the primer under the paint (grey photos start on Grey).
 
 `node tools/spikes-test.js <photo>` (quick, no AI): a part drawn as several small pieces with the Parts Brush keeps

@@ -754,3 +754,10 @@ New entries go at the bottom.
   mode with ✦ Pick on, a crop drag became a scribble (the pick check came first): crop and lasso are now handled first in
   pointerdown. Crop starts with a box at 5% in; its corners (28 px) drag, inside moves the box, outside draws a new one,
   a tap puts the default box back. Test: tools/import-test.js (12).
+- v8.6 (2026-12-09): **Each pattern colour fades into another** (GitHub issue #3: "each of the two colours in a pattern could
+  have their own transition… careful the UI is still easy"). `p.fade` (Colour 1) and `p.pattern.fade` (Colour 2):
+  `{ hex, name, metal, angle (90), from, to, shade/wash/highlight… }`, only for pattern kinds other than blend. UI: a
+  two-chip switch at the top of 🎨 Colour / 🎨 Colour 2 (`fadeSec`): the colour itself, or ◐ Fades to (made on first
+  choice as a ±25%-lightness version), which shows Angle / From / To, ✕ No fade, and a normal colour pane for the fade's
+  paint and finish. Render: `fadePx` (pattern branch of `shadeAt`, unwarped pixel position) uses `blendK` (factored out of
+  `blendAt`) across each part's box; the boxes are made when any fade exists. Test: tools/fade-test.js (8).

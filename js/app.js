@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '8.5';
+export const VERSION = '8.6';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1035,6 +1035,11 @@ function paintNow(noDraw = false) {
   const paints = roles.map((r, ri) => { const p = m.paint[r]; if (!p) return null;
     const q = { ...p, lab: hexToLab(p.hex), shadeLab: lab(p.shadeHex), washLab: lab(p.washHex), hiLab: lab(p.hiHex), primer: PR };
     const P = p.pattern;
+    // v8.6 (issue #3): in a pattern (not a blend), each of the two colours may fade into another colour, top to bottom
+    // (or along its Angle) across each part, with its own finish (else its colour's)
+    const fadeOf = (F, own) => F && F.hex ? { pt2: { lab: hexToLab(F.hex), shade: F.shade ?? own.shade, wash: F.wash ?? own.wash, highlight: F.highlight ?? own.highlight,
+      metal: F.metal ?? own.metal, shadeLab: lab(F.shadeHex), washLab: lab(F.washHex), hiLab: lab(F.hiHex), primer: PR },
+      lin: true, c: Math.cos((F.angle ?? 90) * Math.PI / 180), s: Math.sin((F.angle ?? 90) * Math.PI / 180), from: F.from ?? 0, to: F.to ?? 1, op: 1, whole: false, bx: BX } : null;
     if (P && PATTERNS[P.kind]) { // the pattern's second colour: its own shade / wash / highlight and finish (v4.0), else the main colour's finish
       const sz = Math.max(2, P.size * Math.max(W, H)), asp = P.stretch || 1, an = (P.angle || 0) * Math.PI / 180;
       q.pat = { pt2: { lab: hexToLab(P.hex), shade: P.shade ?? q.shade, wash: P.wash ?? q.wash, highlight: P.highlight ?? q.highlight,
@@ -1043,6 +1048,7 @@ function paintNow(noDraw = false) {
         kind: P.kind, ratio: P.ratio ?? PATTERNS[P.kind].ratio ?? 0.5, op: P.opacity ?? 1,
         lin: P.type !== 'radial', from: P.from ?? 0, to: P.to ?? 1, cx: P.cx ?? 0.5, cy: P.cy ?? 0.5, whole: P.across === 'colour', ri: ri + 1, bx: BX };
     }
+    if (q.pat && P.kind !== 'blend') { const f1 = fadeOf(p.fade, q), f2 = fadeOf(P.fade, q.pat.pt2); if (f1) q.fade = f1; if (f2) q.pat.pt2.fade = f2; }
     return q; });
   // which colours are painted (a colour set to Unpainted shows the photo): the edge band depends on it too
   const isP = new Uint8Array(256); paints.forEach((p, r) => { if (p && r < 255) isP[r + 1] = 1; });
@@ -1056,7 +1062,7 @@ function paintNow(noDraw = false) {
   const TR = (m.transfers || []).filter(t => trShown(m, t)); // (v7.1: a transfer tied to another scheme isn't shown)
   if (!S.warp && (TR.length || paints.some(p => p && p.pat))) // (only once a pattern or transfer needs it)
     S.warp = surfaceWarp(m.labels, m.parts && m.parts.length === m.labels.length ? m.parts : null, W, H, paintPrep().L, m.shape === 'ai' ? m.depth || null : null);
-  if (paints.some(p => p && p.pat && p.pat.kind === 'blend')) { // (each part's box, and each colour's)
+  if (paints.some(p => p && p.pat && (p.pat.kind === 'blend' || p.fade || p.pat.pt2.fade))) { // (each part's box, and each colour's)
     BX.l = valueBoxes(m.labels, W, H, 256);
     BX.r = valueBoxes(S.warp.reg, W, H, 1300);
   }
@@ -2586,13 +2592,43 @@ function openPaintEditor(role) {
     photo: () => { const pp = photoPaint(role);
       if (!pp) status(colourPhoto() ? 'Nothing to measure: name parts after this colour, or paint with it first.' : 'The photo looks grey, so there is no colour to take from it.', 3000);
       return pp; } });
-  pane.colour.appendChild(main);
+  // v8.6 (issue #3): in a pattern, each colour can fade into another: a switch at the top of its tab between the colour and
+  // what it fades to (made the first time it's chosen: a darker or lighter version of it), with Angle / From / To
+  const fadeSec = (owner, label) => {
+    const seg = h(`<div class="chips fade-seg"><button class="chip" data-f="0">${label}</button><button class="chip" data-f="1" title="This colour fades into another across each part">◐ Fades to…</button></div>`);
+    const fp = colourPane({ get: () => owner()?.fade || null, changed: () => { changed(); patView(); },
+      defs: () => owner() || specFromPaint({}),
+      base: (pp) => { const F = owner()?.fade; if (F) { F.hex = pp.hex; F.name = pp.name || ''; F.metal = !!pp.metal; } } });
+    const box = h(`<div class="fade-pane hidden"><div class="small">${label} fades into the colour below across each part: From and To set where (a share of the part along the Angle; 90° = top to bottom).</div></div>`);
+    const sl = h('<div class="sl2"></div>');
+    for (const [key, lab2, min, max, st, fmt] of [['angle', 'Angle', 0, 359, 1, v => Math.round(v) + '°'], ['from', 'From', 0, 1, 0.01, v => Math.round(v * 100) + '%'], ['to', 'To', 0, 1, 0.01, v => Math.round(v * 100) + '%']]) {
+      const row = h(`<div class="slider"><span>${lab2}</span><input type="range" min="${min}" max="${max}" step="${st}"><output></output></div>`), inp = row.querySelector('input'), out = row.querySelector('output');
+      row.sync = () => { const F = owner()?.fade; if (!F) return; inp.value = F[key]; out.textContent = fmt(F[key]); };
+      inp.oninput = () => { const F = owner()?.fade; if (!F) return; F[key] = +inp.value; out.textContent = fmt(F[key]); requestPaint(); saveSoon(); };
+      sl.appendChild(row); }
+    const rm = h('<div class="row"><span class="grow"></span><button class="fade-rm">✕ No fade</button></div>');
+    box.append(sl, rm, fp);
+    let on = false;
+    const show = (f) => { on = f; seg.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', +b.dataset.f === (f ? 1 : 0)));
+      seg.querySelector('[data-f="1"]').textContent = owner()?.fade ? '◐ Fades to' : '◐ Fades to…'; box.classList.toggle('hidden', !f); el.main.classList.toggle('hidden', f);
+      if (f) { fp.view(); sl.childNodes.forEach(r => r.sync && r.sync()); } };
+    seg.querySelector('[data-f="0"]').onclick = () => show(false);
+    seg.querySelector('[data-f="1"]').onclick = () => { const o = owner(); if (!o) return;
+      if (!o.fade) { const [hh, ss, ll] = hexToHsl(o.hex); o.fade = { hex: hslToHex(hh, ss, ll > 45 ? ll - 25 : ll + 25), name: '', angle: 90, from: 0, to: 1 }; changed(); }
+      show(true); };
+    rm.querySelector('button').onclick = () => { const o = owner(); if (o) delete o.fade; changed(); show(false); };
+    const el = { seg, box, main: null, sync: () => { const P = cur()?.pattern; seg.classList.toggle('hidden', !P || P.kind === 'blend' || !owner()); if (seg.classList.contains('hidden') && on) show(false); else show(on); } };
+    return el;
+  };
+  const fade1 = fadeSec(cur, '🎨 Colour'); fade1.main = main;
+  pane.colour.append(fade1.seg, main, fade1.box);
   // 🎨 Colour 2: the pattern's second colour, with its own shade / wash / highlight and finish (where it has none of
   // its own, the finish is the main colour's)
   const col2 = colourPane({ get: () => cur()?.pattern || null, changed: () => { patView(); changed(); },
     defs: () => cur() || specFromPaint({}),
     base: (pp) => { const P = cur()?.pattern; if (P) { P.hex = pp.hex; P.name = pp.name || ''; P.metal = !!pp.metal; } } });
-  pane.colour2.appendChild(col2);
+  const fade2 = fadeSec(() => cur()?.pattern || null, '🎨 Colour 2'); fade2.main = col2;
+  pane.colour2.append(fade2.seg, col2, fade2.box);
   // ◆ Pattern (v3.3/3.4): the kind, with its size, angle, stretch or width, opacity, shift, and how it bends round the part
   const pat = h(`<div class="patsec">
     <div class="chips scrollx"><button class="chip" data-k="">None</button>${Object.entries(PATTERNS).map(([k, v]) => `<button class="chip" data-k="${k}">${v.label}</button>`).join('')}</div>
@@ -2688,7 +2724,7 @@ function openPaintEditor(role) {
     const P = cur()?.pattern;
     tabs.querySelector('[data-t="colour2"]').classList.toggle('hidden', !P);
     if (S.peTab === 'colour2' && !P) showTab('colour');
-    main.view(); col2.view(); patView();
+    main.view(); col2.view(); patView(); fade1.sync(); fade2.sync();
   };
   S.edView = view; S.patView = patView;
   showTab(S.peTab === 'finish' ? 'colour' : S.peTab || 'colour');

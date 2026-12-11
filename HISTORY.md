@@ -859,3 +859,12 @@ New entries go at the bottom.
   side of the line (ends carried on straight) each bit's centre is on (`piecesBySide`; the bigger side keeps the id).
   Owner's case: Squig Gums = gums + eyes. Tests: tools/drop-colour-test.js (7), cut-test (16), smoke 100.
   (join-test's "says what the other part was called" is flaky, ~1 in 4, before this change too.)
+- v10.0 (2026-12-11): **Find parts on a small model** (owner: a phone screenshot of a painted squig, with a logo, browser bar
+  and other models round it, gave poor parts). Nothing had regressed: SAM sees the whole photo at one size (and photos are
+  stored ≤1400 px), so a model filling little of it gets few, coarse parts. After Find parts, `offerFigCrop` boxes the AI's
+  figure outline (+ parts touching it and not the photo's edges, as the outline can miss a piece) with an 8% margin; if
+  that's under 40% of the photo, a sheet offers ✂ Crop to the model and find again / Adjust the box first / Keep these
+  parts (once per model and photo; `MP_NOFIGCROP` turns it off for tests). On the owner's screenshot: box 36%, the crop held
+  the whole model. **Crop gestures**: a corner (32 px) or side (16 px) moves by as much as the finger does (no jump to the
+  finger); anywhere else one finger moves the picture and two zoom (v8.5's new box from outside / move from inside are
+  gone; they made pan and zoom impossible). Tests: import-test (14).

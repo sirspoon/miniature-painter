@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '9.9';
+export const VERSION = '10.0';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1309,6 +1309,46 @@ function foundParts(n) {
     msg = `Found ${n} parts and painted the base. Split, join or pick parts to tidy them, then 🎨 Paint: tap a part to choose its colour.`;
   }
   partsChanged(); status(S.refN ? `Found ${n} parts. ✨ Name from project names them like your other models in “${S.project?.name || 'the project'}”.` : msg, 5000);
+  offerFigCrop();
+}
+// v10.0 (owner: Find parts struggled on a screenshot where the model was small, with a logo and other models round it).
+// The AI sees the whole photo at a fixed size, so a model that fills little of it gets few, coarse parts, and most of
+// the AI's points land off the model. After Find parts, if the box round the model's outline (plus a margin) is under 40%
+// of the photo, offer to crop to it and find the parts again (once per model and photo).
+function figCropBox() {
+  const F = S.figMask, w = S.orig.width, h = S.orig.height; if (!F || S.figTok !== S.sam.token || F.length !== w * h) return null;
+  let x0 = w, y0 = h, x1 = -1, y1 = -1, n = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (F[y * w + x]) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (n < 400) return null;
+  // the AI's outline can miss a piece (on the owner's squig, the top of its helmet): parts that touch the outline and not
+  // the photo's edges count too
+  const P = S.mini.parts;
+  if (P && P.length === w * h) {
+    const bx = new Int32Array(256 * 4).fill(-1), touch = new Uint8Array(256), edge = new Uint8Array(256), d = 4;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, id = P[i]; if (!id) continue;
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) edge[id] = 1;
+      if (!touch[id] && (F[i] || (x >= d && F[i - d]) || (x < w - d && F[i + d]) || (y >= d && F[i - d * w]) || (y < h - d && F[i + d * w]))) touch[id] = 1;
+      const b = id * 4; if (bx[b] < 0) { bx[b] = x; bx[b + 1] = y; bx[b + 2] = x; bx[b + 3] = y; }
+      else { if (x < bx[b]) bx[b] = x; if (x > bx[b + 2]) bx[b + 2] = x; if (y < bx[b + 1]) bx[b + 1] = y; if (y > bx[b + 3]) bx[b + 3] = y; } }
+    for (let id = 1; id < 256; id++) if (touch[id] && !edge[id]) { const b = id * 4;
+      x0 = Math.min(x0, bx[b]); y0 = Math.min(y0, bx[b + 1]); x1 = Math.max(x1, bx[b + 2]); y1 = Math.max(y1, bx[b + 3]); }
+  }
+  const m = 0.08 * Math.max(x1 - x0, y1 - y0);
+  return { x0: Math.max(0, x0 - m), y0: Math.max(0, y0 - m), x1: Math.min(w, x1 + 1 + m), y1: Math.min(h, y1 + 1 + m) };
+}
+function offerFigCrop() {
+  const key = S.mini.id + '|' + S.sam.token; if (window.MP_NOFIGCROP || S.figCropAsked === key) return;
+  const b = figCropBox(); if (!b) return;
+  const frac = (b.x1 - b.x0) * (b.y1 - b.y0) / (S.orig.width * S.orig.height); if (frac > 0.4) return;
+  S.figCropAsked = key;
+  const go = (adjust) => { closeSheet(); S.refindAfterCrop = true; setTool('crop'); S.crop = { ...b }; draw();
+    if (adjust) status('Drag the box or its corners, then Crop: the parts are found again after.', 4000); else $('crop-apply').onclick(); };
+  openSheet('The model is small in this photo', (body) => {
+    body.appendChild(h(`<p class="small">It fills about ${Math.max(1, Math.round(frac * 100))}% of the photo. The AI looks at the whole photo at one size, so a small model gets few, rough parts. Cropping the photo to the model and finding the parts again gives much finer ones. (A crop can't be undone.)</p>`));
+    const row = h('<div class="row" style="flex-wrap:wrap;gap:8px"><button class="primary fc-go">✂ Crop to the model and find again</button><button class="fc-adj">Adjust the box first</button><button class="fc-no">Keep these parts</button></div>');
+    row.querySelector('.fc-go').onclick = () => go(false); row.querySelector('.fc-adj').onclick = () => go(true); row.querySelector('.fc-no').onclick = closeSheet;
+    body.appendChild(row);
+  });
 }
 // Tap fill on a guessed part: put the part among the sizes (in place of a SAM size within 15% of it) and return its index.
 function addGuessedPart(masks, pIdx) {
@@ -1768,13 +1808,18 @@ cv.addEventListener('pointerdown', (e) => {
   // v4.4: with ◐ Original locked on, the picture only moves and zooms (taps and strokes do nothing)
   if (S.holdLock) { gest = { mode: 'tap', locked: true, x0: x, y0: y, moved: false, v: { ...S.view } }; return; }
   const [ix, iy] = toImg(x, y);
-  if (S.tool === 'crop') { // v8.5 (issue #5): a corner drags that corner, inside the box moves it, outside starts a new box
+  if (S.tool === 'crop') { // v10.0 (owner): a corner (or a side) moves by as much as the finger does; anywhere else
+    // one finger moves the picture and two zoom (v8.5's new box from outside / move from inside got in the way of that)
     const c = S.crop, v = S.view;
     if (c) { const cs = [[c.x0, c.y0, 'x0', 'y0'], [c.x1, c.y0, 'x1', 'y0'], [c.x0, c.y1, 'x0', 'y1'], [c.x1, c.y1, 'x1', 'y1']];
-      let best = null, bd = 28; for (const k of cs) { const d = Math.hypot(v.x + k[0] * v.s - x, v.y + k[1] * v.s - y); if (d < bd) { bd = d; best = k; } }
-      if (best) { gest = { mode: 'cropc', kx: best[2], ky: best[3], moved: false }; return; }
-      if (ix > Math.min(c.x0, c.x1) && ix < Math.max(c.x0, c.x1) && iy > Math.min(c.y0, c.y1) && iy < Math.max(c.y0, c.y1)) { gest = { mode: 'cropm', at: [ix, iy], c0: { ...c }, moved: false }; return; } }
-    gest = { mode: 'crop', moved: false }; S.crop = { x0: ix, y0: iy, x1: ix, y1: iy }; draw(); return;
+      let best = null, bd = 32; for (const k of cs) { const d = Math.hypot(v.x + k[0] * v.s - x, v.y + k[1] * v.s - y); if (d < bd) { bd = d; best = k; } }
+      if (!best) { // a side: within 16 px of it, between the corners
+        const X0 = v.x + Math.min(c.x0, c.x1) * v.s, X1 = v.x + Math.max(c.x0, c.x1) * v.s, Y0 = v.y + Math.min(c.y0, c.y1) * v.s, Y1 = v.y + Math.max(c.y0, c.y1) * v.s;
+        const inX = x > X0 && x < X1, inY = y > Y0 && y < Y1, kx = c.x0 < c.x1, ky = c.y0 < c.y1;
+        if (inY && Math.abs(x - X0) < 16) best = [0, 0, kx ? 'x0' : 'x1', null]; else if (inY && Math.abs(x - X1) < 16) best = [0, 0, kx ? 'x1' : 'x0', null];
+        else if (inX && Math.abs(y - Y0) < 16) best = [0, 0, null, ky ? 'y0' : 'y1']; else if (inX && Math.abs(y - Y1) < 16) best = [0, 0, null, ky ? 'y1' : 'y0']; }
+      if (best) { gest = { mode: 'cropc', kx: best[2], ky: best[3], at: [ix, iy], c0: { ...c }, moved: false }; return; } }
+    gest = { mode: 'tap', locked: true, x0: x, y0: y, moved: false, v: { ...S.view } }; return;
   }
   if (S.tool === 'lasso') { gest = { mode: 'lasso', moved: false }; S.lasso = [[ix, iy]]; draw(); return; }
   const bt = brushTool();
@@ -1824,7 +1869,8 @@ cv.addEventListener('pointermove', (e) => {
     gest.last = [ix, iy]; S.cursor = [ix, iy]; strokeShow(); return;
   }
   if (gest.mode === 'crop') { const [ix, iy] = toImg(x, y); S.crop.x1 = ix; S.crop.y1 = iy; draw(); return; }
-  if (gest.mode === 'cropc') { const [ix, iy] = toImg(x, y), W = S.orig.width, H = S.orig.height; S.crop[gest.kx] = Math.max(0, Math.min(W, ix)); S.crop[gest.ky] = Math.max(0, Math.min(H, iy)); draw(); return; }
+  if (gest.mode === 'cropc') { const [ix, iy] = toImg(x, y), W = S.orig.width, H = S.orig.height, c0 = gest.c0;
+    if (gest.kx) S.crop[gest.kx] = Math.max(0, Math.min(W, c0[gest.kx] + ix - gest.at[0])); if (gest.ky) S.crop[gest.ky] = Math.max(0, Math.min(H, c0[gest.ky] + iy - gest.at[1])); draw(); return; }
   if (gest.mode === 'cropm') { const [ix, iy] = toImg(x, y), c0 = gest.c0, W = S.orig.width, H = S.orig.height;
     const dx = Math.max(-Math.min(c0.x0, c0.x1), Math.min(W - Math.max(c0.x0, c0.x1), ix - gest.at[0])), dy = Math.max(-Math.min(c0.y0, c0.y1), Math.min(H - Math.max(c0.y0, c0.y1), iy - gest.at[1]));
     S.crop = { x0: c0.x0 + dx, y0: c0.y0 + dy, x1: c0.x1 + dx, y1: c0.y1 + dy }; draw(); return; }
@@ -4090,7 +4136,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     const ok = async () => { const n = inp.value.trim().slice(0, 60); closeSheet(); if (!n) return; S.mini.name = n; $('mini-name').textContent = n; await saveNow(); };
     go.querySelector('button').onclick = ok; inp.onkeydown = (e) => { if (e.key === 'Enter') ok(); };
     b2.append(f, go); setTimeout(() => { inp.focus(); inp.select(); }, 60); }));
-  if (S.mini) add('Crop photo', () => { closeSheet(); setTool('crop'); status('Drag a box around the miniature, or drag its corners', 2500); });
+  if (S.mini) add('Crop photo', () => { closeSheet(); setTool('crop'); status('Drag the corners or sides of the box round the miniature. One finger moves the picture, two zoom.', 3500); });
   if (S.mini) add('⭘ Outline the model (the rest is background)', () => { closeSheet(); setTool('lasso'); status('Draw round the miniature with one finger', 2500); });
   add('Fit to screen', () => { fitView(); closeSheet(); });
   add(`AI select engine: ${aiEngine() === 'gpu' ? 'Graphics chip (experimental)' : 'CPU (reliable)'} – change`, () => {
@@ -4291,7 +4337,7 @@ function showEmpty(on) { $('empty').classList.toggle('hidden', !on); if (on) { $
 
 // crop
 const endCrop = () => setTool(S.mode === 'parts' ? 'none' : 'fill'); // back to the mode the crop started in
-$('crop-cancel').onclick = endCrop;
+$('crop-cancel').onclick = () => { S.refindAfterCrop = false; endCrop(); };
 $('crop-apply').onclick = async () => {
   const c = S.crop; if (!c) return;
   S.sam.embedded = false; S.sam.token++;
@@ -4313,6 +4359,7 @@ $('crop-apply').onclick = async () => {
   setImage(cc); endCrop(); fitView(); partsChanged(); embedCurrent();
   if (S.depthWant && S.depthWant.mini === m) S.depthWant = null; // (a depth map of the uncropped photo is dropped)
   if (m.shape === 'ai') wantDepth();
+  if (S.refindAfterCrop) { S.refindAfterCrop = false; guessParts(); } // (v10.0: cropped to the model: find its parts again)
 };
 
 // ---------- saving ----------

@@ -35,6 +35,15 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   ok(await page.evaluate(() => !MP.S.scribble && MP.S.tool === 'crop'), 'dragging in Crop (from Parts with Pick on) is a crop, not a scribble');
   const c = await page.evaluate(() => { const c = MP.S.crop, w = MP.S.orig.width, h = MP.S.orig.height; return [c.x0 / w, c.y0 / h, c.x1 / w, c.y1 / h].map(v => +v.toFixed(2)); });
   ok(Math.abs(c[2] - 0.5) < 0.03 && Math.abs(c[3] - 0.6) < 0.03 && Math.abs(c[0] - 0.05) < 0.01, `dragging a corner moves just that corner (${c})`);
+  // v10.0: a drag off the corners and sides moves the picture and leaves the box alone; a corner moves by the finger's move
+  const v0 = await page.evaluate(() => ({ ...MP.S.view })), [px, py] = await scr(0.25, 0.3);
+  await page.mouse.move(px, py); await page.mouse.down(); for (let k = 1; k <= 10; k++) await page.mouse.move(px + 6 * k, py + 4 * k); await page.mouse.up(); await page.waitForTimeout(200);
+  const v1 = await page.evaluate(() => ({ ...MP.S.view })), c1 = await page.evaluate(() => { const c = MP.S.crop, w = MP.S.orig.width, h = MP.S.orig.height; return [c.x0 / w, c.y0 / h, c.x1 / w, c.y1 / h].map(v => +v.toFixed(2)); });
+  ok(Math.abs(v1.x - v0.x - 60) < 2 && Math.abs(v1.y - v0.y - 40) < 2 && c1.join() === c.join(), `a drag inside the box moves the picture, not the box (${c1})`);
+  const [ex, ey] = await scr(0.5, 0.6); await page.mouse.move(ex + 8, ey + 8); await page.mouse.down(); for (let k = 1; k <= 5; k++) await page.mouse.move(ex + 8 + 4 * k, ey + 8); await page.mouse.up(); await page.waitForTimeout(200);
+  const c2 = await page.evaluate(() => { const c = MP.S.crop; return [c.x1, c.x0]; });
+  ok(Math.abs(c2[0] - (await page.evaluate(() => MP.S.orig.width)) * 0.5 - 20 / v1.s) < 2, `grabbing a corner off-centre moves it by the drag, without jumping (${c2[0].toFixed(1)})`);
+  await page.evaluate(([x]) => { MP.S.crop.x1 = x; }, [await page.evaluate(() => MP.S.orig.width * 0.5)]);
   await page.click('#crop-apply'); await page.waitForTimeout(500);
   ok(await page.evaluate(() => [MP.S.orig.width, MP.S.orig.height].join()) === '270,220', `the crop is applied (${await page.evaluate(() => [MP.S.orig.width, MP.S.orig.height].join())})`);
   // outline: a loop round the middle; outside loses its parts and paint, also after a later change

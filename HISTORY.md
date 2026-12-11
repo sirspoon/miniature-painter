@@ -851,3 +851,11 @@ New entries go at the bottom.
   as before); the AI split moved to a **✨ AI split** button in sel-row (`#sel-ai`). Also the palette's "Other colours:" label
   is gone (owner took those for spare parts; they're colours painted on the model that no part is named after, still shown
   after the named ones). Tests: cut-test (14), smoke-test split step updated (100 pass on elf.jpg).
+- v9.9 (2026-12-11): **unused old colours go** (owner: the colours filled up with ones left from finding parts). When a part
+  moves to another colour (This part ▾, ＋ own colour, naming it, 🔗 Join), `dropUnusedColours(old)` removes the old colour from
+  the model if it's painted nowhere, no part is named after it, it isn't in the model's scheme and isn't S.keepRole (labels
+  shifted down, S.active kept on the same colour, S.taps cleared; ↶ brings it back). The project's colour list is untouched.
+  **✂ Split a part in separate bits**: with a part chosen, a line that cuts none of its bits in two splits the bits by which
+  side of the line (ends carried on straight) each bit's centre is on (`piecesBySide`; the bigger side keeps the id).
+  Owner's case: Squig Gums = gums + eyes. Tests: tools/drop-colour-test.js (7), cut-test (16), smoke 100.
+  (join-test's "says what the other part was called" is flaky, ~1 in 4, before this change too.)

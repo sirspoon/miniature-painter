@@ -7,7 +7,6 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - (nothing)
 
 ## Recently done (details in HISTORY.md)
-- v8.8: 🖼 Side by side: ▢ All the same size (on by default) (issue #7).
 - v8.9: 🔗 Join two named parts: the first's name and colour win (issue #8).
 - v8.10: Project screen: sort models by Last edited / Newest / Oldest / A–Z (issue #10).
 - v9.0: ⤒ Restore from back-up on the title and projects screens (issue #11). (8.10 should have been 9.0.)
@@ -20,6 +19,7 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - v9.6: ◐ Fades to is how every colour fades (◐ Blend pattern gone, old blends converted), with an On tick box and points to drag on the picture.
 - v9.7: Paint: a tap off the parts chooses nothing (no colour, no editor, no fade points in the way).
 - v9.8: Parts: with no tool (or ✂ Split) a tap only chooses a part; ✂ Split's line cuts only the chosen part, ✨ AI split is a button. "Other colours:" label gone.
+- v9.9: A part's old colour goes when the part moves to another and nothing else uses it. ✂ Split's line between a part's separate bits splits them.
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

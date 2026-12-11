@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '9.8';
+export const VERSION = '9.9';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1348,7 +1348,7 @@ export function cutPartsAlong(P, w, h, path, only = 0) { // only: cut just this 
     for (let j = 1; j <= m; j++) { const x = Math.floor(ax + (bx - ax) * j / m), y = Math.floor(ay + (by - ay) * j / m);
       if (x !== px && y !== py) mark(x, py); mark(x, y); px = x; py = y; }
   }
-  if (!crossed.size) return 0;
+  if (!crossed.size) return only ? piecesBySide(P, w, h, path, only) : 0;
   const used = new Uint8Array(256); for (let i = 0; i < P.length; i++) used[P[i]] = 1;
   const freeId = () => { for (let k = 1; k < 256; k++) if (!used[k]) { used[k] = 1; return k; } return 0; };
   const comp = new Int32Array(w * h), stack = []; let nc = 0, made = 0;
@@ -1386,7 +1386,35 @@ export function cutPartsAlong(P, w, h, path, only = 0) { // only: cut just this 
       }
     }
   }
-  return made;
+  return made || (only ? piecesBySide(P, w, h, path, only) : 0);
+}
+// v9.8 (owner: eyes and gums were one part in separate bits, and a line between them "didn't cut it"): a part made of
+// separate bits that the line doesn't cut is split by which side of the line (carried on straight past its ends) each bit
+// is on; the side with more of the part keeps its id. Returns 1 if it split, else 0.
+function piecesBySide(P, w, h, path, pid) {
+  const pts = path.filter((p, k) => !k || Math.hypot(p[0] - path[k - 1][0], p[1] - path[k - 1][1]) > 0.5); if (pts.length < 2) return 0;
+  const comp = new Int32Array(w * h), pieces = [], stack = [];
+  for (let s = 0; s < P.length; s++) if (P[s] === pid && !comp[s]) {
+    const lab = pieces.length + 1; let n = 0, sx = 0, sy = 0; comp[s] = lab; stack.push(s);
+    while (stack.length) { const i = stack.pop(), x = i % w; n++; sx += x; sy += (i - x) / w;
+      for (const j of [i - w, i + w, x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1]) if (j >= 0 && j < P.length && P[j] === pid && !comp[j]) { comp[j] = lab; stack.push(j); } }
+    pieces.push({ n, c: [sx / n + 0.5, sy / n + 0.5] });
+  }
+  if (pieces.length < 2) return 0;
+  const side = ([cx, cy]) => { // the sign of the side of the nearest segment (the end segments carry on straight)
+    let best = Infinity, sg = 0;
+    for (let k = 1; k < pts.length; k++) { const [ax, ay] = pts[k - 1], [bx, by] = pts[k], dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+      let t = ((cx - ax) * dx + (cy - ay) * dy) / l2; if (k > 1) t = Math.max(0, t); if (k < pts.length - 1) t = Math.min(1, t);
+      const d = Math.hypot(ax + dx * t - cx, ay + dy * t - cy); if (d < best) { best = d; sg = Math.sign(dx * (cy - ay) - dy * (cx - ax)); } }
+    return sg >= 0 ? 1 : -1; };
+  pieces.forEach(p => { p.s = side(p.c); });
+  const a = pieces.filter(p => p.s > 0).reduce((t, p) => t + p.n, 0), b = pieces.filter(p => p.s < 0).reduce((t, p) => t + p.n, 0);
+  if (!a || !b) return 0;
+  const used = new Uint8Array(256); for (let i = 0; i < P.length; i++) used[P[i]] = 1;
+  let nid = 0; for (let k = 1; k < 256; k++) if (!used[k]) { nid = k; break; } if (!nid) return 0;
+  const move = a >= b ? -1 : 1;
+  for (let i = 0; i < P.length; i++) if (comp[i] && pieces[comp[i] - 1].s === move) P[i] = nid;
+  return 1;
 }
 function cutParts(path) {
   const w = S.orig.width, h = S.orig.height, P = S.mini.parts;
@@ -1489,7 +1517,7 @@ function partTap(ix, iy) {
   }
   // join: the first part tapped is kept; each part tapped after it joins it
   if (!S.joinSel || S.joinSel === pid) { S.joinSel = S.joinSel === pid ? 0 : pid; status(S.joinSel ? 'Now tap the parts to join to it.' : 'Nothing chosen.', 2000); updateOverlay(); draw(); return; }
-  pushUndo();
+  pushUndo(); const olds = [partRole(pid), partRole(S.joinSel)].map(k => S.mini.roles[k - 1]);
   for (let k = 0; k < P.length; k++) if (P[k] === pid) P[k] = S.joinSel;
   // v8.9 (issue #8): the joined part is all one name and that name's colour. Before, it kept the first part's name but took
   // the colour most of it had (often the other part's), so name and colour disagreed.
@@ -1497,7 +1525,7 @@ function partTap(ix, iy) {
   if (keep) { (S.mini.partNames ||= {})[S.joinSel] = keep;
     const k = ensureRole(keep) + 1, L = S.mini.labels; if (k > 0) for (let i = 0; i < P.length; i++) if (P[i] === S.joinSel) L[i] = k; }
   if (S.selPart === pid) S.selPart = S.joinSel;
-  partsChanged(); status(was && keep && lc(was) !== lc(keep) ? `Joined into “${keep}” (that part was “${was}”). Tap more parts to add them.` : 'Joined. Tap more parts to add them.', 2500);
+  partsChanged(); dropUnusedColours(olds); status(was && keep && lc(was) !== lc(keep) ? `Joined into “${keep}” (that part was “${was}”). Tap more parts to add them.` : 'Joined. Tap more parts to add them.', 2500);
 }
 $('sel-ai').onclick = () => { // ✂ Split's ✨ AI split: the AI breaks the chosen part into smaller parts
   const pid = S.selPart; if (!pid || !partSize(pid)) { status('Tap a part to choose it first.', 2000); return; }
@@ -1518,11 +1546,11 @@ function rememberName(n) { const r = recentNames().filter(x => x.toLowerCase() !
 function setPartName(pid, n) {
   const N = S.mini.partNames || (S.mini.partNames = {});
   if ((N[pid] || '') === n) return;
-  pushUndo();
+  pushUndo(); const old = n && S.mini.roles[partRole(pid) - 1];
   if (n) { N[pid] = n; rememberName(n); if (addProjName(S.project, n)) saveProject(S.project); // naming a part paints it in that name's colour
     const k = ensureRole(n) + 1, P = S.mini.parts, L = S.mini.labels;
     if (k > 0) for (let i = 0; i < P.length; i++) if (P[i] === pid) L[i] = k; } else delete N[pid];
-  partsChanged(); status(n ? `Named “${n}”. Tap the next part.` : 'Name removed.', 1800);
+  partsChanged(); if (old) dropUnusedColours([old]); status(n ? `Named “${n}”. Tap the next part.` : 'Name removed.', 1800);
 }
 function openNameSheet(pid) {
   const cur = partName(pid), seen = new Set(), list = [];
@@ -1883,6 +1911,23 @@ function uniqueRole(base) {
   if (!has(base)) return base; let i = 2; while (has(`${base} ${i}`)) i++; return `${base} ${i}`;
 }
 function relabelPart(id, k) { const m = S.mini, P = m.parts, L = m.labels; for (let i = 0; i < P.length; i++) if (P[i] === id) L[i] = k; }
+// v9.8 (owner): when a part moves to another colour, its old colour goes if nothing uses it any more (painted nowhere on the
+// model, no part named after it, not in the model's scheme, not just added), so the colours don't fill up with the
+// "Colour 7"s left over from finding parts. Call after the labels are final, with the old colours' names. ↶ brings it back.
+function dropUnusedColours(names) {
+  const m = S.mini; let gone = 0;
+  const named = new Set(Object.values(m.partNames || {}).map(lc)), sc = m.schemeId && S.schemes.find(x => x.id === m.schemeId);
+  const inScheme = (r) => !!sc && Object.keys(sc.roles || {}).some(x => lc(x) === lc(r));
+  for (const r of new Set(names.filter(Boolean))) {
+    const k = m.roles.indexOf(r) + 1; if (!k || r === S.keepRole || named.has(lc(r)) || inScheme(r) || m.labels.includes(k)) continue;
+    if (!gone) finishLast();
+    m.roles.splice(k - 1, 1); delete m.paint[r]; gone++;
+    const L = m.labels; for (let i = 0; i < L.length; i++) if (L[i] > k) L[i]--;
+    if (S.active >= k) S.active = Math.max(0, S.active - 1); if (S.edRole === r) S.edRole = null;
+  }
+  if (gone) { S.taps = []; renderPalette(); updateOverlay(); requestPaint(); saveSoon(); }
+  return gone;
+}
 function nameAfterColour(id, n) { // names are colours: a named part moved to another colour takes that colour's name
   if (!partName(id)) return; S.mini.partNames[id] = n; if (addProjName(S.project, n)) saveProject(S.project);
 }
@@ -2851,9 +2896,11 @@ function peHead(role) {
     sel.innerHTML = [...m.roles.keys()].filter(i => shown[i] || i === k - 1).sort((x, y) => abc(m.roles[x], m.roles[y])).map(i => `<option value="${i}"${i === k - 1 ? ' selected' : ''}>${esc(m.roles[i])}</option>`).join('')
       + (others ? '<option value="own">＋ A colour of its own (a copy of this one)</option>' : '');
     sel.onchange = () => { finishLast(); pushUndo();
-      if (sel.value === 'own') { const r = ownColour(tp); if (r) done(`${nm ? '“' + nm + '”' : 'This part'} has its own colour now: “${r}”.`, m.roles.indexOf(r)); return; }
-      const i = +sel.value; relabelPart(tp, i + 1); nameAfterColour(tp, m.roles[i]);
-      done(`${nm ? '“' + nm + '”' : 'This part'} is ${m.roles[i]} now. ↶ undoes it.`, i); };
+      const old = m.roles[k - 1];
+      if (sel.value === 'own') { const r = ownColour(tp); if (r) { done(`${nm ? '“' + nm + '”' : 'This part'} has its own colour now: “${r}”.`, m.roles.indexOf(r)); dropUnusedColours([old]); } return; }
+      const i = +sel.value, to = m.roles[i]; relabelPart(tp, i + 1); nameAfterColour(tp, to);
+      const gone = dropUnusedColours([old]);
+      done(`${nm ? '“' + nm + '”' : 'This part'} is ${to} now${gone ? ` (“${old}” was used nowhere else, so it's gone)` : ''}. ↶ undoes it.`, m.roles.indexOf(to)); };
   }
   return el;
 }

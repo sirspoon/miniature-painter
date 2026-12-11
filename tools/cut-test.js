@@ -64,5 +64,12 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   ok(await page.evaluate(() => MP.S.selPart) === 2 && /Chosen/.test(await page.textContent('#sel-name')), 'with no tool, a tap chooses the part');
   const undo0 = await page.evaluate(() => MP.S.undo.length);
   ok(await at(0.1, 0.1) === 2 && await page.evaluate(() => MP.S.undo.length) === undo0, 'and changes nothing');
+  // a part in separate bits (the box and the blob far right): a line between them, across no bit, separates them
+  await page.click('[data-ptool="split"]'); await page.waitForTimeout(100);
+  await tap(0.4, 0.5);
+  await drag([[0.7, 0.3], [0.72, 0.7]]);
+  const bx = await at(0.4, 0.5), bl = await at(0.85, 0.45);
+  ok(bx !== bl && [bx, bl].includes(1) && await at(0.1, 0.1) === 2, `a line between a part's separate bits splits them (${bx} / ${bl}), the part around untouched`);
+  ok(await at(0.3, 0.3) === bx && await at(0.55, 0.75) === bx, 'the bit on each side stays whole');
   await b.close(); process.exit(fails ? 1 : 0);
 })();

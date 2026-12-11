@@ -436,7 +436,9 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     await page.click('[data-ptool="split"]');
     ok(await page.evaluate(() => MP.S.ptool === 'split' && MP.S.tool === 'none'), '✂ Split chosen: taps act on parts');
     const n0 = await nParts(), [p1] = await big();
-    await ptap(p1);
+    await ptap(p1); // v9.8: a tap only chooses the part; ✨ AI split splits it
+    ok(await nParts() === n0 && await page.isVisible('#sel-ai'), 'a tap in Split only chooses the part');
+    await page.click('#sel-ai'); await page.evaluate(async () => { await new Promise(r => setTimeout(r, 50)); while (MP.S.decoding || MP.S.tapQueue.length) await new Promise(r => setTimeout(r, 30)); });
     const n1 = await nParts();
     ok(n1 > n0 || /no smaller parts/.test(await page.textContent('#status')), `splitting a part gives more parts, or says it can't (${n0} -> ${n1})`);
     await page.click('[data-ptool="join"]');

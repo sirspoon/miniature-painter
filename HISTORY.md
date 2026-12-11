@@ -845,3 +845,9 @@ New entries go at the bottom.
   picture with no way to put them away). In Paint (tap-a-part), `openPartAt` on no part sets `S.noSel`: renderPalette marks
   no chip and shows "Nothing chosen…" instead of the paint editor (S.edRole null, so no fade handles); a part tap,
   setActive (a chip, ] [ keys) or opening a model clears it. Test: tools/deselect-test.js (5).
+- v9.8 (2026-12-11): **choose a part, then ✂ Split** (owner: a tap meant to choose the part to cut started the AI split).
+  In Parts, with no tool or ✂ Split a tap only sets `S.selPart` (highlighted; a tap off the parts clears it); sel-row now shows
+  for none/split too. ✂ Split's line cuts only the chosen part (`cutPartsAlong(..., only)`; nothing chosen: every part crossed,
+  as before); the AI split moved to a **✨ AI split** button in sel-row (`#sel-ai`). Also the palette's "Other colours:" label
+  is gone (owner took those for spare parts; they're colours painted on the model that no part is named after, still shown
+  after the named ones). Tests: cut-test (14), smoke-test split step updated (100 pass on elf.jpg).

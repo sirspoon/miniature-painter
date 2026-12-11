@@ -1,5 +1,5 @@
 // v8.2 (issue #1): ✂ Split with a drag cuts a part in two along the line drawn (the line's ends carry on to the part's
-// edge; a part crossed twice by a zigzag gives three; a tap still asks the AI). Makes its own test picture, no AI.
+// edge; a part crossed twice by a zigzag gives three; a tap chooses the part; ✨ AI split asks the AI). Makes its own test picture, no AI.
 //   Needs the folder served on :8765:   node tools/cut-test.js
 const { chromium } = require('playwright');
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
@@ -20,7 +20,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
     S.mini.parts = P; MP.setPartName(1, 'Armour'); MP.partsChanged(); await MP.saveNow(); });
   await page.click('[data-mode="parts"]'); await page.waitForTimeout(200);
   await page.click('[data-ptool="split"]'); await page.waitForTimeout(100);
-  ok(/Draw a line across a part/.test(await page.textContent('body')), 'the Split hint says a line can be drawn');
+  ok(/draw a line across/i.test(await page.textContent('body')), 'the Split hint says a line can be drawn');
   const at = (x, y) => page.evaluate(([x, y]) => { const S = MP.S, w = S.orig.width; return S.mini.parts[Math.floor(y * S.orig.height) * w + Math.floor(x * w)]; }, [x, y]);
   const scr = (x, y) => page.evaluate(([x, y]) => { const S = MP.S, v = S.view, r = document.getElementById('view').getBoundingClientRect(); return [r.left + v.x + x * S.orig.width * v.s, r.top + v.y + y * S.orig.height * v.s]; }, [x, y]);
   // a short line across the middle of the box, not reaching its edges (a real drag on the picture)
@@ -48,5 +48,21 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   const und = await page.evaluate(() => MP.S.undo.length);
   await drag([[0.05, 0.5], [0.15, 0.5]]); // across the ring round the box once: it stays in one piece
   ok(await page.evaluate(() => MP.S.undo.length) === und && await at(0.1, 0.1) === 2 && await at(0.1, 0.9) === 2, 'a line that leaves the part in one piece (once across a ring) changes nothing and leaves no undo step');
+  // v9.8: a tap in ✂ Split only chooses the part (no AI); then a line cuts only the chosen part
+  const tap = async (x, y) => { const [sx, sy] = await scr(x, y); await page.mouse.click(sx, sy); await page.waitForTimeout(250); };
+  await tap(0.4, 0.5);
+  ok(await page.evaluate(() => MP.S.selPart) === 1 && await page.evaluate(() => MP.S.tapQueue.length) === 0, 'a tap in Split chooses the part and doesn\'t start the AI');
+  ok(/Draw a line across/.test(await page.textContent('#sel-name')) && await page.isVisible('#sel-ai'), 'the row says to draw a line, with ✨ AI split');
+  await drag([[0.05, 0.5], [0.5, 0.5]]); // from the ring right across into the box
+  const t2 = await at(0.4, 0.3), b2 = await at(0.4, 0.7);
+  ok(t2 !== b2 && await at(0.1, 0.3) === 2 && await at(0.1, 0.7) === 2, `the line cuts only the chosen part (${t2}/${b2}), not the ring it also crossed`);
+  await page.evaluate(() => MP.doUndo()); await page.waitForTimeout(200);
+  // no tool: a tap chooses a part (then ✂ Split cuts it)
+  await page.click('[data-ptool="split"]'); await page.waitForTimeout(100);
+  ok(await page.evaluate(() => MP.S.ptool) === 'none', 'tapping ✂ Split again leaves no tool chosen');
+  await tap(0.1, 0.1);
+  ok(await page.evaluate(() => MP.S.selPart) === 2 && /Chosen/.test(await page.textContent('#sel-name')), 'with no tool, a tap chooses the part');
+  const undo0 = await page.evaluate(() => MP.S.undo.length);
+  ok(await at(0.1, 0.1) === 2 && await page.evaluate(() => MP.S.undo.length) === undo0, 'and changes nothing');
   await b.close(); process.exit(fails ? 1 : 0);
 })();

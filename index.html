@@ -52,14 +52,14 @@
         <button data-ptool="pick" class="tool" title="Tap something, or scribble along it: the AI outlines it as a new part">✦ Pick</button>
         <button data-ptool="brush" class="tool" title="Drag to add to the chosen part">🖌 Brush</button>
         <button data-ptool="erase" class="tool" title="Drag to rub out of the chosen part">⌫ Eraser</button>
-        <button data-ptool="split" class="tool" title="Tap a part to break it into smaller parts">✂ Split</button>
+        <button data-ptool="split" class="tool" title="Tap a part to choose it, then draw a line across it to cut it">✂ Split</button>
         <button data-ptool="join" class="tool" title="Tap a part, then the parts to join to it">🔗 Join</button>
         <button data-ptool="name" class="tool" title="Tap a part to give it a name (Cloak, Skin…)">🏷 Name</button>
       </div>
     </div>
     <div id="sel-row" class="row opts hidden">
       <span class="sw" id="sel-sw" style="width:22px;height:22px;border-radius:6px"></span><span id="sel-name" class="grow small"></span>
-      <button id="sel-new" title="Start a new part (draw it with the Brush)">＋ New part</button><button id="sel-del" title="Remove the chosen part">🗑</button>
+      <button id="sel-ai" class="hidden" title="Let the AI break the chosen part into smaller parts (a few seconds)">✨ AI split</button><button id="sel-new" title="Start a new part (draw it with the Brush)">＋ New part</button><button id="sel-del" title="Remove the chosen part">🗑</button>
     </div>
     <div id="parts-opts" class="row opts hidden">
       <button id="btn-parts" class="primary" title="Let the AI find all the parts (takes a little while)">✨ Find parts</button>

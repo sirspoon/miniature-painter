@@ -7,7 +7,6 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - (nothing)
 
 ## Recently done (details in HISTORY.md)
-- v8.10: Project screen: sort models by Last edited / Newest / Oldest / A–Z (issue #10).
 - v9.0: ⤒ Restore from back-up on the title and projects screens (issue #11). (8.10 should have been 9.0.)
 - v9.1: ▾ beside the model's name: switch to another model in the project (issue #12).
 - v9.2: Keyboard shortcuts (O, Tab, Ctrl+Z, [ ], tools, Esc; ? lists them) (issue #13).
@@ -20,6 +19,7 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - v9.8: Parts: with no tool (or ✂ Split) a tap only chooses a part; ✂ Split's line cuts only the chosen part, ✨ AI split is a button. "Other colours:" label gone.
 - v9.9: A part's old colour goes when the part moves to another and nothing else uses it. ✂ Split's line between a part's separate bits splits them.
 - v10.0: Find parts offers to crop to the model when it's small in the photo, then finds again. Crop: corners/sides move with the finger, elsewhere pan/zoom.
+- v10.1: ✨ Find parts reads ✨ Find subparts while a part is chosen (any tool but Join); ✕ beside the chosen part unchooses it.
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

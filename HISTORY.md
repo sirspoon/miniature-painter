@@ -868,3 +868,8 @@ New entries go at the bottom.
   the whole model. **Crop gestures**: a corner (32 px) or side (16 px) moves by as much as the finger does (no jump to the
   finger); anywhere else one finger moves the picture and two zoom (v8.5's new box from outside / move from inside are
   gone; they made pan and zoom impossible). Tests: import-test (14).
+- v10.1 (2026-12-11): **Find parts / Find subparts** (owner: Find parts seemed to look only inside a tiny part he'd just picked).
+  The chosen part (S.selPart; ✦ Pick sets it to the new part) now shows in Parts with every tool but Join, in the sel-row
+  with a **✕** (`#sel-x`) that chooses nothing. While one is chosen, `#btn-parts` reads **✨ Find subparts** and runs the
+  AI split of that part (`findSubparts`, was v9.8's ✨ AI split button, now gone); with nothing chosen it's ✨ Find parts on
+  the whole model. A whole Find parts clears the choice. Tests: cut-test (18), smoke split step uses #btn-parts.

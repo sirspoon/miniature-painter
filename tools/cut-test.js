@@ -52,7 +52,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   const tap = async (x, y) => { const [sx, sy] = await scr(x, y); await page.mouse.click(sx, sy); await page.waitForTimeout(250); };
   await tap(0.4, 0.5);
   ok(await page.evaluate(() => MP.S.selPart) === 1 && await page.evaluate(() => MP.S.tapQueue.length) === 0, 'a tap in Split chooses the part and doesn\'t start the AI');
-  ok(/Draw a line across/.test(await page.textContent('#sel-name')) && await page.isVisible('#sel-ai'), 'the row says to draw a line, with ✨ AI split');
+  ok(/Draw a line across/.test(await page.textContent('#sel-name')) && (await page.textContent('#btn-parts')).includes('Find subparts'), 'the row says to draw a line, and ✨ Find parts reads Find subparts');
   await drag([[0.05, 0.5], [0.5, 0.5]]); // from the ring right across into the box
   const t2 = await at(0.4, 0.3), b2 = await at(0.4, 0.7);
   ok(t2 !== b2 && await at(0.1, 0.3) === 2 && await at(0.1, 0.7) === 2, `the line cuts only the chosen part (${t2}/${b2}), not the ring it also crossed`);
@@ -71,5 +71,10 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   const bx = await at(0.4, 0.5), bl = await at(0.85, 0.45);
   ok(bx !== bl && [bx, bl].includes(1) && await at(0.1, 0.1) === 2, `a line between a part's separate bits splits them (${bx} / ${bl}), the part around untouched`);
   ok(await at(0.3, 0.3) === bx && await at(0.55, 0.75) === bx, 'the bit on each side stays whole');
+  // v10.1: with ✦ Pick (any tool but Join) a chosen part shows, ✨ Find parts reads Find subparts, ✕ unchooses it
+  await page.click('[data-ptool="pick"]'); await page.waitForTimeout(100);
+  ok(await page.isVisible('#sel-row') && await page.isVisible('#sel-x') && /Find subparts/.test(await page.textContent('#btn-parts')), 'with a part chosen (✦ Pick on) the row shows it with ✕, and the button reads Find subparts');
+  await page.click('#sel-x'); await page.waitForTimeout(100);
+  ok(await page.evaluate(() => MP.S.selPart) === 0 && /^✨ Find parts$/.test(await page.textContent('#btn-parts')) && !await page.isVisible('#sel-row'), '✕ chooses nothing: the button reads Find parts again');
   await b.close(); process.exit(fails ? 1 : 0);
 })();

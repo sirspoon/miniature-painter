@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '10.0';
+export const VERSION = '10.1';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -816,21 +816,26 @@ function tidyParts(keepId = 0, touched = null) {
     for (const i of c.px) { P[i] = best; comp[i] = -2; }
   });
 }
+const chosenPartSize = () => S.mode === 'parts' && S.mini && S.ptool !== 'join' ? partSize(S.selPart) : 0; // (Join has its own)
 const partSize = (id) => { const P = S.mini.parts; let c = 0; if (P && id) for (let i = 0; i < P.length; i++) if (P[i] === id) c++; return c; };
 // The row showing the chosen part (Brush / Eraser in Parts mode).
 function updateSelRow() {
-  const t = S.ptool, on = S.mode === 'parts' && (t === 'brush' || t === 'erase' || t === 'split' || (t === 'none' && !!S.mini?.parts));
+  const t = S.ptool, c0 = chosenPartSize();
+  // v10.1 (owner): ✨ Find parts reads ✨ Find subparts while a part is chosen (it then looks inside that part only)
+  const fb = $('btn-parts'); fb.textContent = c0 ? '✨ Find subparts' : '✨ Find parts';
+  fb.title = c0 ? 'Let the AI break the chosen part into smaller parts (✕ beside the chosen part to find all the parts instead)' : 'Let the AI find all the parts (takes a little while)';
+  const on = S.mode === 'parts' && (t === 'brush' || t === 'erase' || t === 'split' || (t === 'none' && !!S.mini?.parts) || !!c0);
   $('sel-row').classList.toggle('hidden', !on);
   if (!on) return;
-  const id = S.selPart, c = partSize(id), col = id ? PART_COLS[id % PART_COLS.length] : null;
+  const id = S.selPart, c = c0, col = id ? PART_COLS[id % PART_COLS.length] : null;
   const nm = partName(id) ? '<b>' + esc(partName(id)) + '</b>' : 'this part', px = ` <span class="small">(${c} px)</span>`;
   $('sel-sw').style.background = col ? `rgb(${col.join(',')})` : UNPAINTED_BG;
   $('sel-name').innerHTML = t === 'split' ? (c ? `Draw a line across ${nm} to cut it` : 'Tap the part to split') // v9.8
-    : t === 'none' ? (c ? `Chosen: ${nm}${px}` : 'Tap a part to choose it')
+    : t === 'none' || t === 'pick' || t === 'name' ? (c ? `Chosen: ${nm}${px}` : 'Tap a part to choose it')
     : !id ? 'No part chosen: tap a part' : c ? `Editing ${nm}${px}` : 'Editing a new part: draw it with the Brush';
   $('sel-del').disabled = !c;
-  $('sel-new').classList.toggle('hidden', t === 'split');
-  $('sel-ai').classList.toggle('hidden', t !== 'split'); $('sel-ai').disabled = !c;
+  $('sel-new').classList.toggle('hidden', t === 'split' || t === 'pick' || t === 'name');
+  $('sel-x').classList.toggle('hidden', !c);
 }
 const strokeLayer = (layer) => layer === 'parts' ? S.mini.parts : S.mini.labels;
 // Can the stroke change this pixel? With "Keep other colours" the brush paints unpainted pixels, its own colour and
@@ -1140,7 +1145,7 @@ function updateOverlay() {
   S.ovOn = false;
   updatePartsCount();
   const P = S.mini.parts && S.mini.parts.length === L.length ? S.mini.parts : null, inParts = S.mode === 'parts';
-  const sel = inParts && (S.ptool === 'brush' || S.ptool === 'erase' || S.ptool === 'name' || S.ptool === 'split' || S.ptool === 'none') ? S.selPart : 0;
+  const sel = inParts && S.ptool !== 'join' ? S.selPart : 0; // (v10.1: the chosen part shows with every tool but Join)
   const tp = !inParts && S.mode === 'paint' && S.byParts ? S.tapPart : 0;
   const tr = Math.max(1, Math.round(Math.max(w, h) / 350)); // (its outline's width: thick enough to see on a phone)
   if (P) { // guessed parts: a tint each on what's still unpainted, and a light line between parts
@@ -1293,7 +1298,7 @@ function onParts(m) {
   n = cs.n;
   if (m.figInfo) console.log('figure', JSON.stringify(m.figInfo));
   pushUndo();
-  S.mini.parts = parts; S.mini.partNames = {}; S.joinSel = 0;
+  S.mini.parts = parts; S.mini.partNames = {}; S.joinSel = 0; S.selPart = 0;
   console.log(`parts: ${n} (${m.n} pieces, ${m.decodes} decodes, ${(m.ms / 1000).toFixed(1)}s)`);
   // tidy the edges first (a fraction of a second, in the same undo step), then recognise the base
   if (S.sam.embedded) { tidyEdgesNow(n); return; }
@@ -1534,7 +1539,7 @@ function partTap(ix, iy) {
     if (!P) { status('No parts yet: ✨ Find parts, or ✦ Pick them one by one.', 2500); return; }
     S.selPart = pid; updateSelRow(); updateOverlay(); draw();
     if (!pid) status('Nothing chosen.', 1200);
-    else if (S.ptool === 'split') status('Now draw a line across it to cut it there (or ✨ AI split).', 2500);
+    else if (S.ptool === 'split') status('Now draw a line across it to cut it there (or ✨ Find subparts).', 2500);
     return;
   }
   if (S.ptool === 'pick') { // the AI outlines what's tapped; it becomes a new part (− Smaller / + Larger as usual)
@@ -1567,11 +1572,12 @@ function partTap(ix, iy) {
   if (S.selPart === pid) S.selPart = S.joinSel;
   partsChanged(); dropUnusedColours(olds); status(was && keep && lc(was) !== lc(keep) ? `Joined into “${keep}” (that part was “${was}”). Tap more parts to add them.` : 'Joined. Tap more parts to add them.', 2500);
 }
-$('sel-ai').onclick = () => { // ✂ Split's ✨ AI split: the AI breaks the chosen part into smaller parts
+function findSubparts() { // ✨ Find subparts: the AI breaks the chosen part into smaller parts
   const pid = S.selPart; if (!pid || !partSize(pid)) { status('Tap a part to choose it first.', 2000); return; }
   if (S.tapQueue.some(q => q.kind === 'parts')) { status('Still looking…', 1200); return; }
   S.tapQueue.push({ kind: 'parts', id: ++S.partsSeq, split: pid }); runQueue();
-};
+}
+$('sel-x').onclick = () => { S.selPart = 0; S.lastPartTap = null; updateSelRow(); updateOverlay(); draw(); status('Nothing chosen: ✨ Find parts looks at the whole model.', 2200); };
 $('sel-new').onclick = () => { const id = newPartId(); if (!id) { status('Too many parts: join or remove some first.', 2500); return; } S.selPart = id; if (S.ptool !== 'brush') setPtool('brush'); updateSelRow(); updateOverlay(); draw(); };
 $('sel-del').onclick = () => removePart(S.selPart);
 function removePart(id) {
@@ -1685,7 +1691,7 @@ $('btn-byname').onclick = () => {
 };
 document.querySelectorAll('#modes button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
 document.querySelectorAll('[data-ptool]').forEach(b => b.addEventListener('click', () => setPtool(b.dataset.ptool === S.ptool ? 'none' : b.dataset.ptool)));
-$('btn-parts').onclick = guessParts;
+$('btn-parts').onclick = () => { if (chosenPartSize()) findSubparts(); else guessParts(); };
 // ✨ Tidy edges: the worker pulls the parts' outlines onto the photo's edges (see tidyEdges in sam-worker.js)
 function tidyEdgesNow(found) { // found: called by ✨ Find parts with the number of parts (no undo step of its own)
   if (!S.mini.parts) { status('No parts yet: ✨ Find parts, or ✦ Pick them.', 2000); return; }
@@ -2015,7 +2021,7 @@ const HINTS = {
 };
 const PHINTS = {
   pick: 'Tap something, or scribble along it, to make it a part (− Smaller / + Larger to adjust). Or ✨ Find parts to let the AI find them all.',
-  split: 'Tap a part to choose it, then draw a line across it to cut it in two there (only the chosen part is cut). ✨ AI split breaks the chosen part into smaller parts (a few seconds).',
+  split: 'Tap a part to choose it, then draw a line across it to cut it in two there (only the chosen part is cut). ✨ Find subparts breaks the chosen part into smaller parts (a few seconds).',
   join: 'Tap a part, then the parts to join to it.',
   name: 'Tap a part to name it. Give parts the names of colours (Armour, Skin…) and in 🎨 Paint, 🏷 Paint parts by their names paints them all at once.',
   brush: 'Tap a part to choose it, then drag to add to it. A stroke takes over the part it starts on, or (started inside the chosen part) the first part it goes into, and areas in no part; never more. ＋ New part to draw a new one.',
@@ -4156,7 +4162,7 @@ $('btn-menu').onclick = () => openSheet('More', (body) => {
     <p><b>2. Pick a colour</b> (Armour, Cloth, Skin…) at the bottom (hold one and drag to change their order; hold it and let go, or shift-click, to select colours to 🔗 group, as on the project screen). Its paint is underneath, in tabs: <b>🎨 Colour</b> (the paint, or Mix… for any colour; its shade, wash and highlight colours start on auto, worked out from the base: tap Shade, Wash or Highlight to choose your own; then the finish: shading, wash, edge highlight, metallic), <b>🎨 Colour 2</b> (a pattern's second colour, with the same options), <b>◆ Pattern</b> (◐ Blend: a transition into the second colour, linear or radial, across each part or the whole colour, with From / To, Angle or Centre, or drag its points on the picture; or diamonds, checks, stripes or scales in a second colour) and <b>⋯ More</b> (save to my paints, rename, delete, outlines, schemes).</p>
     <p><b>3. ✦ Tap fill</b>: tap a part and the AI paints it. Too much or too little? Press − Smaller / + Larger (the size shows as e.g. 3/7; more sizes appear a moment after the tap, and − Smaller at the smallest asks the AI for a smaller piece still). Tapping a part that already has a colour repaints it.</p>
     <p><b>⭐ Transfers</b> puts symbols (heart, skull, flames…) on the model: tap one, then the picture; <b>Edge flames</b> grow in from the edge of the part nearest your tap (✥ Place: how high, how far along the edge, spacing, thickness, curl, uneven, joined into a band, and skipping small bits in the way such as spikes or bullet holes); tap a transfer on the picture to choose it: 🎨 Colour has the same options as a colour's paint, ✥ Place its size, angle and the rest. ⧉ Copy makes another; with ✥ Move on, tap where it goes or drag anywhere to slide it. A transfer added while the model is on a saved scheme shows only with that scheme (its row has <b>With every scheme</b> to show it on all of them).</p>
-    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between those modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap (or scribble along) a part, <b>✨ Tidy edges</b> pulls all the outlines onto the edges in the photo, <b>✂ Split</b> breaks a part into smaller ones (tap it to choose it, then draw a line across it to cut it there, or <b>✨ AI split</b> lets the AI break it up; with no tool chosen a tap also just chooses a part), <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it (a stroke takes over the part it starts on, or, started inside the chosen part, the first part it goes into, and areas in no part, never more, so you can carve a new part out of an old one), the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> (or a double tap on it with the Eraser) removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
+    <p><b>🧩 Parts / 🎨 Paint</b> at the top switch between those modes. In <b>Parts</b> (optional) you mark out the parts first: <b>✨ Find parts</b> lets the AI find them all (the base gets painted straight away), <b>✦ Pick</b> makes the thing you tap (or scribble along) a part, <b>✨ Tidy edges</b> pulls all the outlines onto the edges in the photo, <b>✂ Split</b> breaks a part into smaller ones (tap it to choose it, then draw a line across it to cut it there, or <b>✨ Find subparts</b> lets the AI break it up; with no tool chosen a tap also just chooses a part, and ✕ beside it unchooses it), <b>🔗 Join</b> joins the parts you tap to the first, <b>🖌 Brush</b> and <b>⌫ Eraser</b> edit the chosen part (tap a part to choose it; it's highlighted): the Brush adds to it (a stroke takes over the part it starts on, or, started inside the chosen part, the first part it goes into, and areas in no part, never more, so you can carve a new part out of an old one), the Eraser rubs out of it only (with <b>Give to the part next to it</b>, the neighbouring part takes over what you rub out). <b>＋ New part</b> starts a new one, <b>🗑</b> (or a double tap on it with the Eraser) removes the chosen part. Back in <b>Paint</b>, a tap on a part paints all of it; unpainted parts stay lightly tinted.</p>
     <p><b>4. 🖌 Brush</b> to touch up edges, <b>⌫ Eraser</b> to remove: tap a painted bit to remove that piece, or drag to rub out. Pinch to zoom in for detail.</p>
     <p>Tap the chosen tool again to choose <b>nothing</b>: then one finger moves the picture.</p>
     <p><b>Snap to edges</b> keeps taps and Brush strokes inside the sculpt's lines (crevices, rims). <b>Keep other colours</b> stops taps and Brush strokes spreading over colours already there (only the colour you start on is replaced). Untick either for free painting. The Eraser always rubs out exactly what's under it.</p>

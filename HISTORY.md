@@ -873,3 +873,11 @@ New entries go at the bottom.
   with a **✕** (`#sel-x`) that chooses nothing. While one is chosen, `#btn-parts` reads **✨ Find subparts** and runs the
   AI split of that part (`findSubparts`, was v9.8's ✨ AI split button, now gone); with nothing chosen it's ✨ Find parts on
   the whole model. A whole Find parts clears the choice. Tests: cut-test (18), smoke split step uses #btn-parts.
+- v10.2 (2026-12-16): **Group fades on their own; take one colour out of a group** (owner: couldn't find ◆2 grouping, wanted
+  fade colours too). Group members can now be `name#2` (pattern Colour 2), `name#f` (what the colour fades to) or `name#2f`
+  (what Colour 2 fades to): helpers `SUBS`, `subOf`, `baseOf`, `subAt`, `subKeys` (fades take COL_KEYS less `fade`),
+  `subChips`. `groupSync` generalised: the main group doesn't copy a sub that's grouped on its own (nor a colour's `fade`
+  key when its `#f` is grouped), each sub's group gets its paint keys. Chips (dashed, smaller: `.chip.c2`) after each colour
+  on the project screen and now also under the picture (Paint tab, `.pal-sub`, tap to select; not draggable). groupUI:
+  **Take out of group** (`.grp-out`) takes the selected out, the rest stay grouped. Renames/removal follow every suffix.
+  Test: tools/group-c2-test.js (13).

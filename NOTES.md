@@ -7,7 +7,6 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - (nothing)
 
 ## Recently done (details in HISTORY.md)
-- v9.0: ⤒ Restore from back-up on the title and projects screens (issue #11). (8.10 should have been 9.0.)
 - v9.1: ▾ beside the model's name: switch to another model in the project (issue #12).
 - v9.2: Keyboard shortcuts (O, Tab, Ctrl+Z, [ ], tools, Esc; ? lists them) (issue #13).
 - v9.3: A pattern's Colour 2 (◆2) can be grouped on its own (issue #9).
@@ -20,6 +19,7 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - v9.9: A part's old colour goes when the part moves to another and nothing else uses it. ✂ Split's line between a part's separate bits splits them.
 - v10.0: Find parts offers to crop to the model when it's small in the photo, then finds again. Crop: corners/sides move with the finger, elsewhere pan/zoom.
 - v10.1: ✨ Find parts reads ✨ Find subparts while a part is chosen (any tool but Join); ✕ beside the chosen part unchooses it.
+- v10.2: Colour 2 (◆2) and what a colour fades to (fade, ◆2 fade) show as their own chips to group, under the picture too; Take out of group.
 
 ## Ideas / to do (owner's wishes)
 - Patterns/transfers, next steps: drag/pinch on the picture to move, turn and size a pattern or transfer; per-part

@@ -230,6 +230,8 @@ select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(
 #pal-grp{position:static;margin:4px 0 2px;padding:0;background:none}
 .chip.pal.on.grp{box-shadow:inset 0 -3px 0 var(--g),0 0 0 2px var(--acc)}
 .chip.pal.sel{opacity:1}
+.chip.c2{font-size:12px;border-style:dashed;opacity:.85}
+.chip.c2.sel{opacity:1}
 .pe-grp{margin:2px 0 4px;color:#9fc4ff}
 .lift{transform:scale(1.18);box-shadow:0 4px 14px rgba(0,0,0,.6),0 0 0 2px var(--acc);z-index:2;position:relative}
 .sorting{cursor:grabbing}

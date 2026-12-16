@@ -1,4 +1,4 @@
-// v9.3 (issue #9): a pattern's second colour (◆2) can be grouped on its own. No AI.   Needs :8765:  node tools/group-c2-test.js
+// v9.3 (issue #9): a pattern's second colour (◆2) can be grouped on its own. No AI.   Needs :8765:  node tools/group-c2-test.js  (v10.2: + fades, Take out of group)
 const { chromium } = require('playwright');
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 (async () => {
@@ -35,5 +35,38 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await page.click('#home .proj-names .chip.c2'); await page.click('#home .proj-names .chip[data-n="Trim"]', { modifiers: ['Shift'] }); await page.waitForTimeout(100);
   await page.click('#home .grp-make'); await page.waitForTimeout(400);
   ok(await page.evaluate(() => JSON.stringify(MP.S.project.groups)) === JSON.stringify([['shield#2', 'trim']]), `tapping ◆2 and Trim, then 🔗 Group, groups them (${await page.evaluate(() => JSON.stringify(MP.S.project.groups))})`);
+  // v10.2: what a colour fades to (#f) and what Colour 2 fades to (#2f) group on their own too
+  const f = await page.evaluate(() => {
+    const fd = (hex) => ({ hex, name: '', type: 'linear', across: 'part', angle: 90, from: 0, to: 1 });
+    const p = { groups: [['cloak#f', 'gems'], ['cloak', 'robe'], ['shield#2f', 'trim']] };
+    const map = { Cloak: { hex: '#aa0000', name: '', fade: fd('#220000') }, Robe: { hex: '#aa0000', name: '', fade: fd('#000022') }, Gems: { hex: '#00aa00', name: '' },
+      Shield: { hex: '#111111', name: '', pattern: { kind: 'stripes', hex: '#222222', name: '', fade: fd('#333333') } }, Trim: { hex: '#444444', name: '' } };
+    const keys = Object.keys(map), out = {}; let before;
+    before = JSON.parse(JSON.stringify(map.Cloak)); map.Cloak.fade.hex = '#ff8800';
+    MP.groupSync(p, map, keys, 'Cloak', before); out.gems = map.Gems.hex; out.robeF = map.Robe.fade.hex;
+    before = JSON.parse(JSON.stringify(map.Gems)); map.Gems.hex = '#00ffff';
+    MP.groupSync(p, map, keys, 'Gems', before); out.cloakF = map.Cloak.fade.hex; out.cloak = map.Cloak.hex;
+    before = JSON.parse(JSON.stringify(map.Cloak)); map.Cloak.hex = '#ff00ff';
+    MP.groupSync(p, map, keys, 'Cloak', before); out.robe = map.Robe.hex; out.gems2 = map.Gems.hex;
+    before = JSON.parse(JSON.stringify(map.Trim)); map.Trim.hex = '#abcdef';
+    MP.groupSync(p, map, keys, 'Trim', before); out.shield2f = map.Shield.pattern.fade.hex; out.shield2 = map.Shield.pattern.hex;
+    return out; });
+  ok(f.gems === '#ff8800' && f.robeF === '#000022', `Cloak's fade grouped with Gems: changing it changes Gems (${f.gems}), not Robe's fade (${f.robeF})`);
+  ok(f.cloakF === '#00ffff' && f.cloak === '#aa0000', `changing Gems changes what Cloak fades to (${f.cloakF}), not Cloak (${f.cloak})`);
+  ok(f.robe === '#ff00ff' && f.gems2 === '#00ffff', `Cloak's main colour still goes to Robe (${f.robe}), not Gems (${f.gems2})`);
+  ok(f.shield2f === '#abcdef' && f.shield2 === '#222222', `Colour 2's fade grouped with Trim follows it (${f.shield2f}), Colour 2 stays (${f.shield2})`);
+  // the chips: ◐ for a fade, and Take out of group leaves the rest grouped
+  await page.evaluate(async () => { const p = MP.S.project; p.names.push('Cloak', 'Gems'); p.paint.Cloak = { hex: '#aa0000', name: '', fade: { hex: '#220000', name: '' } }; p.paint.Gems = { hex: '#00aa00', name: '' };
+    p.groups = [['shield#2', 'trim', 'gems']]; await MP.saveProject?.(p); MP.openHome(p.id); });
+  await page.waitForTimeout(500);
+  ok(await page.isVisible('#home .proj-names .chip.c2[data-n="Cloak#f"]'), 'the project screen shows Cloak fade (what it fades to) to group');
+  await page.click('#home .proj-names .chip[data-n="Gems"]', { modifiers: ['Shift'] }); await page.waitForTimeout(100);
+  ok(await page.isVisible('#home .grp-out'), 'a grouped colour selected: Take out of group is offered');
+  await page.click('#home .grp-out'); await page.waitForTimeout(400);
+  ok(await page.evaluate(() => JSON.stringify(MP.S.project.groups)) === JSON.stringify([['shield#2', 'trim']]), `Take out of group takes only Gems out (${await page.evaluate(() => JSON.stringify(MP.S.project.groups))})`);
+  await page.click('#home .proj-names .chip[data-n="Cloak#f"]'); await page.click('#home .proj-names .chip[data-n="Gems"]', { modifiers: ['Shift'] }); await page.waitForTimeout(100);
+  await page.click('#home .grp-make'); await page.waitForTimeout(400);
+  ok((await page.evaluate(() => JSON.stringify(MP.S.project.groups))).includes('["cloak#f","gems"]'), `fade and Gems grouped (${await page.evaluate(() => JSON.stringify(MP.S.project.groups))})`);
+  await page.screenshot({ path: 'tools/out/group-c2.png' });
   await b.close(); process.exit(fails ? 1 : 0);
 })();

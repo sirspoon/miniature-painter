@@ -8,7 +8,7 @@ const photo = process.argv[2] || 'tools/out/elf.jpg';
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 (async () => {
   const b = await chromium.launch(); const page = await b.newPage({ viewport: { width: 400, height: 840 }, hasTouch: true });
-  await page.addInitScript(() => { window.MP_NOLEAVE = true; window.MP_NOTITLE = true; }); // (v6.9: no leave-the-model question here; tools/leave-test.js tests it)
+  await page.addInitScript(() => { window.MP_NOLEAVE = true; if (!localStorage.getItem("mp-folds")) localStorage.setItem("mp-folds", "{\"finish\":true,\"sw\":true,\"part\":true,\"fadeset\":true}"); /* v10.5/10.6: folds open for the tests */ window.MP_NOTITLE = true; }); // (v6.9: no leave-the-model question here; tools/leave-test.js tests it)
   page.on('pageerror', e => { console.log('ERR', e.message); fails++; });
   await page.goto('http://localhost:8765/'); await page.setInputFiles('#file-photo', photo);
   await page.waitForFunction(() => window.MP && MP.S.mini && MP.S.orig, null, { timeout: 60000 }); await page.waitForTimeout(800);
@@ -23,20 +23,20 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await settle(); const s0 = await sum();
   ok(!(await page.isVisible('#pe .patsec .chip[data-k="blend"]').catch(() => false)), 'no ◐ Blend pattern any more');
   ok(await page.isVisible('#pe .seg.look [data-look="fade"]'), 'a plain colour (no pattern) has ◐ Fade');
-  await page.click('#pe .seg.look [data-look="fade"]');
-  await page.click('#pe .pepane[data-t="fade"] .swatch[title="Sunshine Yellow"]');
+  await page.click('#pe .seg.look [data-look="fade"]'); await page.click('#pe .peslots [data-t="fade"]');
+  await page.click('#pe .pepane[data-t="fade"] .swatch[title="Sunshine Yellow"]'); await page.evaluate(() => { const b = document.querySelector('#pe .pe-backb'); if (b && b.offsetParent) b.click(); }); 
   await settle(); const s1 = await sum();
   const P = await page.evaluate(() => MP.S.mini.paint.Armour.fade);
-  ok(P && P.hex === '#f2c81d' && true && s1 !== s0 && await page.isVisible('#pe .pepane[data-t="fade"] .blendrow'), `◐ Fades to adds a fade (${P && P.hex}) and the picture changes`);
+  ok(P && P.hex === '#f2c81d' && true && s1 !== s0 && await page.isVisible('#pe .pepane[data-t="home"] .blendrow'), `◐ Fades to adds a fade (${P && P.hex}) and the picture changes`);
   // top to bottom: the top of a part is red, the bottom yellow
   const ends = () => page.evaluate(() => { const S = MP.S, w = S.orig.width, h = S.orig.height, d = S.outCv.getContext('2d').getImageData(0, 0, w, h).data;
     const at = (fx, fy) => { const i = (Math.round(fy * h) * w + Math.round(fx * w)) * 4; return [d[i], d[i + 1], d[i + 2]]; };
     const r = w * 0.17 / h; return [at(0.3, 0.4 - r * 0.85), at(0.3, 0.4 + r * 0.85)]; });
   const [top, bot] = await ends();
   ok(top[0] > top[1] * 1.6 && bot[1] > bot[0] * 0.6, `linear, 90°: red at the top of the part, yellow at the bottom (${top} / ${bot})`);
-  const sl = (t, v) => page.locator('#pe .pepane[data-t="fade"] .slider', { hasText: t }).locator('input').evaluate((e, v) => { e.value = v; e.dispatchEvent(new Event('input')); }, v);
+  const sl = (t, v) => page.locator('#pe .pepane[data-t="home"] details.fold:not(.hidden) .slider', { hasText: t }).locator('input').evaluate((e, v) => { e.value = v; e.dispatchEvent(new Event('input')); }, v);
   await page.click('#pe .blendrow .chip[data-type="radial"]'); await settle(); const s2 = await sum();
-  ok(s2 !== s1 && await page.isVisible('#pe .pepane[data-t="fade"] .slider >> text=Centre ↔') && !(await page.isVisible('#pe .pepane[data-t="fade"] .slider >> text=Angle')), '◎ Radial draws differently (with Centre sliders instead of Angle)');
+  ok(s2 !== s1 && await page.isVisible('#pe .pepane[data-t="home"] details.fold:not(.hidden) .slider >> text=Centre ↔') && !(await page.isVisible('#pe .pepane[data-t="home"] details.fold:not(.hidden) .slider >> text=Angle')), '◎ Radial draws differently (with Centre sliders instead of Angle)');
   await sl('From', 1); await sl('To', 0); await settle(); const s3 = await sum();
   ok(s3 !== s2, 'From / To reverse it');
   await page.click('#pe .blendrow .chip[data-type="linear"]'); await sl('From', 0); await sl('To', 1); await settle(); const s4 = await sum();
@@ -53,7 +53,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await drag(hd.to, [hd.to[0] + 60, hd.to[1] - 30]);
   const a1 = await page.evaluate(() => ({ ...MP.S.mini.paint.Armour.fade })), hd1 = await page.evaluate(() => MP.blendHandles());
   ok(a1.angle !== a0.angle && await sum() !== q0 && Math.hypot(hd1.from[0] - hd.from[0], hd1.from[1] - hd.from[1]) < 25, `dragging To turns and moves the blend (angle ${a0.angle}° → ${a1.angle}°, to ${(+a0.to).toFixed(2)} → ${a1.to.toFixed(2)}), From stays`);
-  ok(await page.evaluate((v) => +document.querySelector('#pe .pepane[data-t="fade"] .slider input[min="0"][max="359"]').value === v, a1.angle), '...and the Angle slider follows');
+  ok(await page.evaluate((v) => +document.querySelector('#pe .pepane[data-t="home"] details.fold:not(.hidden) .slider input[min="0"][max="359"]').value === v, a1.angle), '...and the Angle slider follows');
   // v5.1: linear From / To go where they're dragged, the other point stays; the middle handle slides both
   const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
   hd = await page.evaluate(() => MP.blendHandles());
@@ -76,12 +76,12 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await page.screenshot({ path: path.join(__dirname, 'out', 'blend-handles-radial.png') });
   await page.click('#pe .petabs [data-t="more"]'); await page.waitForTimeout(200);
   ok(!(await page.evaluate(() => MP.blendHandles())), 'the points show only while the 🎨 Colour tab is open');
-  await page.click('#pe .peslots [data-t="colour"]'); await page.waitForTimeout(200);
+  await page.evaluate(() => { const b = document.querySelector('#pe .pe-backb'); if (b && b.offsetParent) b.click(); }); await page.click('#pe .peslots [data-t="colour"]'); await page.waitForTimeout(200);
   ok(!!(await page.evaluate(() => MP.blendHandles())), '...also while looking at the colour itself');
   // the On tick box: off shows just the colour (the fade kept), on brings it back
-  const onq = await sum(); await page.click('#pe .seg.look [data-look="solid"]'); await settle();
+  const onq = await sum(); await page.evaluate(() => { const b = document.querySelector('#pe .pe-backb'); if (b && b.offsetParent) b.click(); }); await page.click('#pe .seg.look [data-look="solid"]'); await settle();
   ok(await page.evaluate(() => MP.S.mini.paint.Armour.fade.off === true) && await sum() === s0 && !(await page.evaluate(() => MP.blendHandles())), 'v10.5: Solid: the picture is just the colour again, no points, the fade kept');
-  await page.click('#pe .seg.look [data-look="fade"]'); await settle();
+  await page.evaluate(() => { const b = document.querySelector('#pe .pe-backb'); if (b && b.offsetParent) b.click(); }); await page.click('#pe .seg.look [data-look="fade"]'); await settle();
   ok(await sum() === onq && !('off' in await page.evaluate(() => MP.S.mini.paint.Armour.fade)), '◐ Fade again: the fade is back as it was');
   await page.evaluate(() => MP.partsChanged()); await settle();
   ok(await page.evaluate(() => !!MP.S.mini.paint.Armour.fade), 'the fade stays when the parts change');

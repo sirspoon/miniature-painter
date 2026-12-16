@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '10.5';
+export const VERSION = '10.6';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -2022,15 +2022,15 @@ function setClip(c) { S.clip = c; try { localStorage.setItem('mp-clip', JSON.str
 // ---------- tools & panel UI ----------
 // Tapping the chosen tool again chooses nothing: then one finger moves the picture (instead of two).
 document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool === S.tool ? 'none' : b.dataset.tool)));
-// v10.5 (UI review): help text that took room for good: it shows until ⓘ is tapped to fold it away (remembered), and
-// ⓘ shows it again
+// v10.5 (UI review): help text that took room for good sits behind ⓘ (v10.6: folded to start with; ⓘ opens or shuts it)
 const tipsHidden = new Set(JSON.parse(localStorage.getItem('mp-tips') || '[]'));
 const saveTips = () => localStorage.setItem('mp-tips', JSON.stringify([...tipsHidden]));
+const tipsOpen = new Set(JSON.parse(localStorage.getItem('mp-tips-open') || '[]'));
 function infoTip(text, key) {
   const el = h(`<div class="itip"><button class="ibtn" title="Help: show or hide" aria-label="Help">ⓘ</button><div class="small itxt">${text}</div></div>`);
-  el.classList.toggle('open', !tipsHidden.has(key));
+  el.classList.toggle('open', tipsOpen.has(key)); // (v10.6: they start folded, just the ⓘ; open or shut as last left)
   el.querySelector('.ibtn').onclick = () => { const o = !el.classList.contains('open'); el.classList.toggle('open', o);
-    if (o) tipsHidden.delete(key); else tipsHidden.add(key); saveTips(); };
+    if (o) tipsOpen.add(key); else tipsOpen.delete(key); localStorage.setItem('mp-tips-open', JSON.stringify([...tipsOpen])); };
   return el;
 }
 const HINTS = {
@@ -2395,7 +2395,7 @@ function renderTransfers() {
 const BLEND_HIT = 24; // (px on screen)
 function blendCtx() {
   if (S.mode !== 'paint' || S.hold || !S.mini || !S.edRole || !S.blendBX || S.edMini !== S.mini) return null;
-  const sp = S.mini.paint[S.edRole], own = !sp ? null : S.peTab === 'colour' || S.peTab === 'fade' ? sp : S.peTab === 'colour2' || S.peTab === 'fade2' ? sp.pattern : null;
+  const sp = S.mini.paint[S.edRole], on = (o) => !!(o && o.fade && !o.fade.off), own = !sp ? null : S.peTab === 'colour' || S.peTab === 'fade' ? sp : S.peTab === 'colour2' || S.peTab === 'fade2' ? sp.pattern : S.peTab === 'home' ? (on(sp) ? sp : sp.pattern) : null;
   const P = own && own.fade; if (!P || P.off || !P.hex) return null;
   const box = blendBox(P); return box ? { P, box, hex: own.hex } : null;
 }
@@ -2657,9 +2657,10 @@ function colourPane(api) {
   // v8.0: 🎨 Paints / ⚡ Speedpaints, either or (the owner: not mixed up). A Speedpaint is its three colours (base, shade,
   // highlight) and a finish; while a colour is on one, Shade / Wash / Highlight can't be set on their own. In Speedpaints
   // mode, Mix…, 📷 Photo colour and 🎯 give the nearest Speedpaint.
-  const prow = h(`<div class="prow"><div class="seg p-kind"><button data-k="paint">🎨 Paints</button><button data-k="speed">⚡ Speedpaints</button></div>
-    <div class="row small"><select class="p-range grow" title="Which paints to show"></select>
-    <label class="chk p-snap" title="Mixed and photo colours become the nearest paint of the range shown, and so do shade, wash and highlight"><input type="checkbox"> 🎯 Snap to paints</label></div></div>`);
+  // v10.6: one row: the range, 🎨 / ⚡ (Paints or Speedpaints) and 🎯 Snap
+  const prow = h(`<div class="prow"><div class="row small prow1"><select class="p-range grow" title="Which paints to show"></select><span class="p-rangesp grow hidden">Speedpaints</span>
+    <div class="seg p-kind"><button data-k="paint" title="Paints">🎨</button><button data-k="speed" title="Speedpaints (base, shade and highlight in one)">⚡</button></div>
+    <label class="chk p-snap" title="🎯 Snap to paints: mixed and photo colours become the nearest paint of the range shown, and so do shade, wash and highlight"><input type="checkbox"> 🎯</label></div></div>`);
   const rsel = prow.querySelector('.p-range'), snap = prow.querySelector('.p-snap input');
   let kind = api.get()?.tri ? 'speed' : 'paint'; let seenTri = api.get()?.tri || '';
   const paintsOf = (k) => k === 'speed' ? S.paints.filter(p => p.contrast) : ordinaryPaints();
@@ -2669,7 +2670,7 @@ function colourPane(api) {
     const names = [...new Set(paintsOf(kind).map(p => p.range || 'My paints'))];
     rsel.innerHTML = ['All paints', ...names].map(r => `<option>${esc(r)}</option>`).join('');
     rsel.value = kind === 'paint' && names.includes(S.paintRange) ? S.paintRange : 'All paints';
-    rsel.classList.toggle('hidden', kind === 'speed' && names.length < 2);
+    rsel.classList.toggle('hidden', kind === 'speed' && names.length < 2); prow.querySelector('.p-rangesp').classList.toggle('hidden', !rsel.classList.contains('hidden'));
     prow.querySelector('.p-snap').classList.toggle('hidden', kind === 'speed');
     prow.querySelectorAll('.p-kind button').forEach(b => b.classList.toggle('on', b.dataset.k === kind));
   };
@@ -2749,7 +2750,12 @@ function colourPane(api) {
   // v10.5: the finish folds away (its values in the summary), so the paints fit on a phone without scrolling
   const finV = (k) => { const p = api.get(); return p ? Math.round((p[k] ?? api.defs()[k]) * 100) + '%' : ''; };
   const finF = foldSec('finish', () => api.get() ? `Finish <span class="dim">· shading ${finV('shade')} · wash ${finV('wash')} · edge ${finV('highlight')}${metalOf() ? ' · metallic' : ''}</span>` : 'Finish', [fin]);
-  el.append(slots, autoAll, prow, mix, grid, top, finF);
+  // v10.6: Base / Shade / Wash / Highlight fold away (mostly on auto); shut, the paints go on the base
+  const swhF = foldSec('sw', () => { const p = api.get(); if (!p) return 'Shade, wash &amp; highlight';
+    const own = [['shade', 'shade'], ['wash', 'wash'], ['hi', 'highlight']].filter(([k]) => !colourOf(k)?.auto).map(([k, l]) => `${l} ${esc(colourOf(k).name || colourOf(k).hex)}`);
+    return `Shade, wash &amp; highlight <span class="dim">· ${p.tri ? 'from the Speedpaint' : own.length ? own.join(' · ') : 'all auto'}</span>`; }, [slots, autoAll]);
+  swhF.addEventListener('toggle', () => { if (!swhF.open && slot !== 'base') { slot = 'base'; el.view(); } });
+  el.append(prow, mix, grid, top, swhF, finF);
   el.view = () => {
     const p = api.get();
     if (p && p.tri && slot !== 'base') slot = 'base';
@@ -2769,7 +2775,7 @@ function colourPane(api) {
       b.querySelector('.sw').style.background = cc ? cc.hex : 'repeating-conic-gradient(#555 0 25%,#333 0 50%) 0/8px 8px';
       b.querySelector('small').textContent = !cc ? '' : cc.auto ? 'auto' : cc.snapped ? '🎯 ' + cc.name : (cc.name || cc.hex);
     });
-    sl.forEach(s => s.sync()); finF.sync();
+    sl.forEach(s => s.sync()); finF.sync(); swhF.sync();
     metal.querySelector('input').checked = !!metalOf(); metal.querySelector('input').disabled = !p;
     autoAll.classList.toggle('hidden', !(p && !p.tri && ['shade', 'wash', 'hi'].some(k => p[k + 'Hex'] && !(p.snapK || []).includes(k))));
     grid.querySelectorAll('.swatch:not(.mix)').forEach(s => s.classList.toggle('on', !!c && !c.auto && s.dataset.hex === c.hex && s.dataset.name === c.name));
@@ -2782,7 +2788,7 @@ function colourPane(api) {
 // the picture stays in view and repaints as paints are tapped. Tabs (v4.0): 🎨 Colour (with its finish), 🎨 Colour 2
 // (the pattern's second colour, once there's a pattern), ◆ Pattern, ⋯ More.
 function openPaintEditor(role) {
-  const m = S.mini;
+  const m = S.mini, sameRole = S.edRole === role && S.edMini === m;
   S.edRole = role; S.edMini = m; S.grpSnap = { m, role, json: JSON.stringify(m.paint[role] || null) };
   const body = $('pe'); body.innerHTML = '';
   const cur = () => m.paint[role];
@@ -2790,29 +2796,42 @@ function openPaintEditor(role) {
   // that look uses: the colour, what it fades to; or the pattern, Colour 1, Colour 2 (and what each fades to, if it does).
   // The button chosen shows its pane below. (Before: tabs 🎨 Colour / 🎨 Colour 2 / ◆ Pattern / ⋯ More, and in 🎨 Colour
   // another switch, 🎨 Colour / ◐ Fades to.)
-  const PANES = ['colour', 'fade', 'pattern', 'colour2', 'fade2', 'more'];
+  // v10.6 (the owner: still too much at once): two levels. A fade or a pattern opens on its overview ('home': the look,
+  // a card for each paint, the fade's settings folded); tapping a card opens just that paint, with ‹ Back.
+  const PANES = ['home', 'colour', 'fade', 'pattern', 'colour2', 'fade2', 'more'];
   const tabs = h(`<div class="petabs"><div class="row pelook"><div class="seg look"><button data-look="solid" title="One colour">Solid</button><button data-look="fade" title="This colour fades into another">◐ Fade</button><button data-look="pattern" title="Diamonds, checks, stripes or scales in a second colour">◆ Pattern</button></div><button data-t="more" class="pe-more" title="More: save to my paints, rename, delete, outlines, primer, schemes">⋯</button></div>
-    <div class="peslots"><button data-t="pattern" class="ps-pat"><span class="ps-ic">◆</span><span class="ps-l"></span></button><button data-t="colour"><span class="sw"></span><span class="ps-l"></span></button><span class="ps-to" data-a="fade">→</span><button data-t="fade"><span class="sw"></span><span class="ps-l">Fades to</span></button><button data-t="colour2"><span class="sw"></span><span class="ps-l">Colour 2</span></button><span class="ps-to" data-a="fade2">→</span><button data-t="fade2"><span class="sw"></span><span class="ps-l">Fades to</span></button></div></div>`);
+    <div class="peslots"><button data-t="pattern" class="ps-pat"><span class="ps-ic">◆</span><span class="ps-tx"><b class="ps-l"></b><small class="ps-n">Pattern settings</small></span><span class="ps-go">›</span></button><span class="ps-br"></span><button data-t="colour"><span class="sw"></span><span class="ps-tx"><b class="ps-l"></b><small class="ps-n"></small></span><span class="ps-go">›</span></button><span class="ps-to" data-a="fade">→</span><button data-t="fade"><span class="sw"></span><span class="ps-tx"><b class="ps-l">Fades to</b><small class="ps-n"></small></span><span class="ps-go">›</span></button><span class="ps-br ps-br2"></span><button data-t="colour2"><span class="sw"></span><span class="ps-tx"><b class="ps-l">Colour 2</b><small class="ps-n"></small></span><span class="ps-go">›</span></button><span class="ps-to" data-a="fade2">→</span><button data-t="fade2"><span class="sw"></span><span class="ps-tx"><b class="ps-l">Fades to</b><small class="ps-n"></small></span><span class="ps-go">›</span></button></div></div>`);
+  const back = h(`<div class="row pe-back hidden"><button class="pe-backb" title="Back to the colour's look and paints">‹ Back</button><span class="sw"></span><b class="grow pe-backl"></b></div>`);
   const pane = {}; for (const k of PANES) pane[k] = h(`<div class="pepane" data-t="${k}"></div>`);
   const stash = (S.lookStash ||= {}); // (a pattern taken off by Solid or ◐ Fade comes back with ◆ Pattern, while the app is open)
   const fadeOn = (o) => !!(o && o.fade && !o.fade.off);
   const lookOf = () => { const p = cur(); return !p ? 'solid' : p.pattern || S.pendPat === role ? 'pattern' : fadeOn(p) ? 'fade' : 'solid'; };
   const canTab = (t) => { const p = cur(), L = lookOf();
-    return t === 'colour' || t === 'more' || (t === 'fade' && fadeOn(p)) || (t === 'pattern' && L === 'pattern') || (t === 'colour2' && !!p?.pattern) || (t === 'fade2' && fadeOn(p?.pattern)); };
-  const showTab = (t) => { if (!canTab(t)) t = 'colour'; S.peTab = t; requestAnimationFrame(draw); // (the fade's points)
+    return t === 'colour' || t === 'more' || (t === 'home' && L !== 'solid') || (t === 'fade' && fadeOn(p)) || (t === 'pattern' && L === 'pattern') || (t === 'colour2' && !!p?.pattern) || (t === 'fade2' && fadeOn(p?.pattern)); };
+  const homeOf = () => lookOf() === 'solid' ? 'colour' : 'home';
+  const showTab = (t) => { if (!canTab(t)) t = homeOf(); S.peTab = t; requestAnimationFrame(draw); // (the fade's points)
     tabs.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === t));
-    for (const k in pane) pane[k].classList.toggle('hidden', k !== t); };
+    for (const k in pane) pane[k].classList.toggle('hidden', k !== t);
+    // level 2 (one paint, the pattern's settings, ⋯): ‹ Back instead of the look and the cards
+    const deep = t !== homeOf(); tabs.classList.toggle('hidden', deep); back.classList.toggle('hidden', !deep); if (deep) backView(); };
+  const backView = () => { const p = cur(), P = p?.pattern, t = S.peTab, L = lookOf();
+    const o = { colour: p, fade: p?.fade, colour2: P, fade2: P?.fade }[t];
+    const lab = { colour: L === 'pattern' ? 'Colour 1' : L === 'fade' ? 'From' : 'Colour', fade: L === 'pattern' ? 'Colour 1 fades to' : 'To', colour2: 'Colour 2', fade2: 'Colour 2 fades to', pattern: P ? (PATTERNS[P.kind]?.label || 'Pattern') : 'Choose a pattern', more: 'More' }[t] || '';
+    back.querySelector('.sw').classList.toggle('hidden', !o); if (o) back.querySelector('.sw').style.background = o.hex;
+    back.querySelector('.pe-backl').textContent = o ? `${lab}: ${o.name || o.hex}` : lab;
+    back.querySelector('.pe-backb').classList.toggle('hidden', L === 'solid' && t === 'colour'); };
+  back.querySelector('.pe-backb').onclick = () => showTab(homeOf());
   tabs.querySelectorAll('[data-t]').forEach(b => b.onclick = () => showTab(b.dataset.t));
   const newFade = (o) => { const [hh, ss, ll] = hexToHsl(o.hex); return { hex: hslToHex(hh, ss, ll > 45 ? ll - 25 : ll + 25), name: '', ...FADE_START }; };
-  const setLook = (L) => { const p = cur(); if (!p || L === lookOf()) { if (p) showTab(L === 'solid' ? 'colour' : L); return; } // (the look it has: back to its first pane, e.g. from ⋯)
+  const setLook = (L) => { const p = cur(); if (!p || L === lookOf()) { if (p) showTab(homeOf()); return; } // (the look it has: back to its overview, e.g. from ⋯)
     finishLast(); pushUndo(); S.pendPat = null;
     if (L !== 'pattern' && p.pattern) { stash[role] = p.pattern; delete p.pattern; }
     if (L === 'fade') { if (!p.fade) { p.fade = newFade(p); status('Fade added: drag its From and To points on the picture', 3000); } delete p.fade.off; }
     else if (p.fade) p.fade.off = true; // (Solid, ◆ Pattern: the fade is kept, switched off)
     if (L === 'pattern') { if (stash[role]) { p.pattern = stash[role]; delete stash[role]; } else S.pendPat = role; }
-    changed(); view(); showTab(L === 'fade' ? 'fade' : L === 'pattern' ? 'pattern' : 'colour'); draw(); };
+    changed(); view(); showTab(L === 'pattern' && !p.pattern ? 'pattern' : homeOf()); draw(); };
   tabs.querySelectorAll('[data-look]').forEach(b => b.onclick = () => setLook(b.dataset.look));
-  body.appendChild(peHead(role)); body.appendChild(tabs); for (const k in pane) body.appendChild(pane[k]);
+  body.appendChild(peHead(role)); body.appendChild(tabs); body.appendChild(back); for (const k in pane) body.appendChild(pane[k]);
   const sync = () => { view(); renderPalette(); };
   const changed = () => { renderPalette(); requestPaint(); saveSoon(); };
   // 🎨 Colour: the paint itself
@@ -2846,19 +2865,19 @@ function openPaintEditor(role) {
       kind.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b.dataset.type ? (F.type || 'linear') === b.dataset.type : (F.across || 'part') === b.dataset.across)); };
     const tip = infoTip(`${label} fades into the colour below, from From to To: along the Angle (90° = top to bottom) or out from the Centre for Radial. Drag its points on the picture (the small square between them slides the whole fade), or use the sliders. Follow surface bends it round each part; Follow folds ripples it over the folds in the photo.`, 'fade');
     const rm = h('<div class="row"><span class="grow"></span><button class="fade-rm">✕ Remove the fade</button></div>');
-    const fold = foldSec('fadeset', () => { const F = owner()?.fade; return !F ? '◐ Fade settings' : `◐ Fade settings <span class="dim">· ${F.type === 'radial' ? 'radial' : 'linear'}, ${F.across === 'colour' ? 'whole colour' : 'each part'}, ${pc(F.from ?? 0)}–${pc(F.to ?? 1)}</span>`; }, [kind, sl, tip, rm], true);
-    rm.querySelector('button').onclick = () => { const o = owner(); if (!o) return; finishLast(); pushUndo(); delete o.fade; changed(); view(); showTab(S.peTab === 'fade2' ? 'colour2' : 'colour'); draw(); };
-    return { box: fold, fp, syncSl, sync: () => { if (owner()?.fade) { fp.view(); syncSl(); } } };
+    const fold = foldSec('fadeset', () => { const F = owner()?.fade; return !F ? `◐ ${label === 'Colour 2' ? 'Colour 2 fade' : 'Fade'} settings` : `◐ ${label === 'Colour 2' ? 'Colour 2 fade' : 'Fade'} settings <span class="dim">· ${F.type === 'radial' ? 'radial' : 'linear'}, ${F.across === 'colour' ? 'whole colour' : 'each part'}, ${pc(F.from ?? 0)}–${pc(F.to ?? 1)}</span>`; }, [kind, sl, tip, rm]);
+    rm.querySelector('button').onclick = () => { const o = owner(); if (!o) return; finishLast(); pushUndo(); delete o.fade; changed(); view(); showTab(homeOf()); draw(); };
+    return { box: fold, fp, syncSl, sync: () => { fold.classList.toggle('hidden', !fadeOn(owner())); if (owner()?.fade) { fp.view(); syncSl(); } } };
   };
   const fade1 = fadeSec(cur, 'The colour');
-  pane.colour.append(main); pane.fade.append(fade1.box, fade1.fp);
+  pane.colour.append(main); pane.fade.append(fade1.fp); pane.home.append(fade1.box);
   // 🎨 Colour 2: the pattern's second colour, with its own shade / wash / highlight and finish (where it has none of
   // its own, the finish is the main colour's)
   const col2 = colourPane({ get: () => cur()?.pattern || null, changed: () => { patView(); changed(); },
     defs: () => cur() || specFromPaint({}),
     base: (pp) => { const P = cur()?.pattern; if (P) { P.hex = pp.hex; P.name = pp.name || ''; P.metal = !!pp.metal; } } });
   const fade2 = fadeSec(() => cur()?.pattern || null, 'Colour 2');
-  pane.colour2.append(col2); pane.fade2.append(fade2.box, fade2.fp);
+  pane.colour2.append(col2); pane.fade2.append(fade2.fp); pane.home.append(fade2.box);
   // ◆ Pattern (v3.3/3.4): the kind, with its size, angle, stretch or width, opacity, shift, and how it bends round the part
   const pat = h(`<div class="patsec">
     <div class="chips scrollx">${Object.entries(PATTERNS).map(([k, v]) => `<button class="chip" data-k="${k}">${v.label}</button>`).join('')}</div>
@@ -2866,7 +2885,7 @@ function openPaintEditor(role) {
   const patOpts = pat.querySelector('.patopts'), patRows = [], kinds = pat.firstElementChild;
   pat.querySelectorAll('.pat2 input').forEach(inp => inp.onchange = () => { const p = cur(), o = inp.dataset.pf === '1' ? p : p?.pattern; if (!o) return;
     if (inp.checked) { if (!o.fade) o.fade = newFade(o); delete o.fade.off; } else if (o.fade) o.fade.off = true;
-    changed(); view(); if (inp.checked) showTab(inp.dataset.pf === '1' ? 'fade' : 'fade2'); draw(); });
+    changed(); view(); draw(); });
   pat.querySelector('.pat2').after(shapeRow());
   const PAT_ONLY = ['diamond', 'checks', 'stripes', 'scales'];
   const mkP = (key, label, min, max, step, fmt, only) => {
@@ -2896,14 +2915,14 @@ function openPaintEditor(role) {
     patOpts.classList.toggle('hidden', !P);
     if (P) { patRows.forEach(r => r.sync()); const [a, b] = pat.querySelectorAll('.pat2 input'); a.checked = fadeOn(p); b.checked = fadeOn(P); } };
   kinds.querySelectorAll('.chip').forEach(b => b.onclick = () => { const p = cur(); if (!p) return;
-    const k = b.dataset.k, D = PATTERNS[k];
+    const k = b.dataset.k, D = PATTERNS[k], wasNone = !p.pattern;
     S.pendPat = null; delete stash[role];
     if (!k) delete p.pattern;
     else if (!p.pattern) { const [hh, ss, ll] = hexToHsl(p.hex); // Colour 2 starts as the opposite colour
       p.pattern = { kind: k, hex: hslToHex((hh + 180) % 360, Math.max(ss, 40), ll < 50 ? Math.max(ll, 45) : Math.min(ll, 40)), name: '', size: D.size, angle: 0, stretch: D.stretch, ratio: D.ratio, curve: 1, folds: 0.5, sx: 0, sy: 0 };
       status('Pattern added: tap Colour 2 to choose its colour', 2500); }
     else if (p.pattern.kind !== k) Object.assign(p.pattern, { kind: k, size: D.size, stretch: D.stretch, ratio: D.ratio }); // (keeps its colour and the rest)
-    sync(); showTab('pattern'); requestPaint(); saveSoon(); });
+    sync(); showTab(wasNone ? homeOf() : 'pattern'); requestPaint(); saveSoon(); }); // (a new pattern: the overview, with its two colours)
   pane.pattern.appendChild(pat);
   // ⋯ More
   const acts = h(`<div class="peacts">
@@ -2942,20 +2961,23 @@ function openPaintEditor(role) {
     const p = cur(), P = p?.pattern, L = lookOf(), Q = (sel) => tabs.querySelector(sel);
     if (S.pendPat === role && P) S.pendPat = null;
     tabs.querySelectorAll('[data-look]').forEach(b => { b.classList.toggle('on', b.dataset.look === L); b.disabled = !p; });
-    const sw = (t, o) => { const b = Q(`.peslots [data-t="${t}"]`); b.querySelector('.sw').style.background = o?.hex || 'repeating-conic-gradient(#555 0 25%,#333 0 50%) 0/8px 8px'; b.title = o ? (o.name || o.hex) : ''; };
+    const sw = (t, o) => { const b = Q(`.peslots [data-t="${t}"]`); b.querySelector('.sw').style.background = o?.hex || 'repeating-conic-gradient(#555 0 25%,#333 0 50%) 0/8px 8px'; b.querySelector('.ps-n').textContent = o ? (o.name || o.hex) : ''; };
     const vis = { pattern: L === 'pattern', colour: true, fade: fadeOn(p), colour2: !!P, fade2: fadeOn(P) };
     for (const t in vis) Q(`.peslots [data-t="${t}"]`).classList.toggle('hidden', !vis[t]);
     Q('.ps-to[data-a="fade"]').classList.toggle('hidden', !vis.fade); Q('.ps-to[data-a="fade2"]').classList.toggle('hidden', !vis.fade2);
     Q('.peslots').classList.toggle('hidden', L === 'solid'); // (Solid: the colour's paint is all there is)
     Q('.peslots [data-t="colour"] .ps-l').textContent = L === 'pattern' ? 'Colour 1' : L === 'fade' ? 'From' : 'Colour';
     Q('.peslots [data-t="fade"] .ps-l').textContent = L === 'pattern' ? 'Fades to' : 'To';
-    Q('.ps-pat .ps-l').textContent = P ? (PATTERNS[P.kind]?.label || '').replace(/^\S+\s/, '') : 'Choose…';
+    Q('.peslots').classList.toggle('pat', L === 'pattern'); Q('.peslots').classList.toggle('fades', vis.fade || vis.fade2); // (a pattern: its settings on a row of their own, then Colour 1 (→), Colour 2 (→))
+    Q('.ps-pat .ps-l').textContent = P ? (PATTERNS[P.kind]?.label || '').replace(/^\S+\s/, '') : 'Choose a pattern';
     sw('colour', p); sw('fade', p?.fade); sw('colour2', P); sw('fade2', P?.fade);
-    if (!canTab(S.peTab)) showTab('colour');
+    if (!canTab(S.peTab) || (S.peTab === 'colour' && L !== 'solid' && !tabs.classList.contains('hidden')) || (S.peTab === 'home' && L === 'solid')) showTab(S.peTab === 'home' || S.peTab === 'colour' ? homeOf() : S.peTab);
+    else if (!back.classList.contains('hidden')) backView();
     main.view(); col2.view(); patView(); fade1.sync(); fade2.sync();
   };
   S.edView = view; S.patView = patView; S.fadeSync = () => { fade1.syncSl(); fade2.syncSl(); };
-  sync(); showTab(S.peTab === 'finish' ? 'colour' : S.peTab || 'colour');
+  S.peTab = sameRole && S.peTab && S.peTab !== 'finish' ? S.peTab : homeOf(); // (another colour: its overview)
+  sync(); showTab(S.peTab);
 }
 
 // v5.0: the top of the paint editor: the part tapped (and which colour it's in, which it can move to: another colour or
@@ -2969,11 +2991,18 @@ function peHead(role) {
     : `<b>${esc(role)}</b>${parts.length ? ` <span class="dim">· ${parts.length} part${parts.length > 1 ? 's' : ''}</span>` : ''}`;
   const grp = groupOf(projById(m.projectId), role), mates = grp ? grp.filter(n => n !== lc(role)).map(n => (m.roles.find(r => lc(r) === n) || n)) : [];
   const gline = mates.length ? `<div class="small pe-grp" title="Changes to this colour are made to the others in its group too (group or ungroup on the project screen)">🔗 Grouped with ${mates.map(n => `<b>${esc(n)}</b>`).join(', ')}</div>` : '';
-  const el = h(`<div class="pehead"><div class="row"><span class="grow small pe-what">${line}</span>
-    <button class="pe-copy" title="Copy this colour's set-up">⧉ Copy</button><button class="pe-paste" title="Paste a copied colour set-up here">📋 Paste</button></div>${gline}
+  // v10.6 (the owner: too much at once): one line, with 🔗 and the number grouped; the group's names, This part and
+  // Remove markings fold away behind ⋯ (open or shut as last left)
+  const el = h(`<div class="pehead"><div class="row"><span class="grow small pe-what">${line}${mates.length ? ` <span class="pe-gn" title="Grouped with ${esc(mates.join(', '))}">🔗 ${mates.length}</span>` : ''}</span>
+    <button class="pe-copy" title="Copy this colour's set-up">⧉</button><button class="pe-paste" title="Paste a copied colour set-up here">📋</button><button class="pe-x" title="More for this part: its colour, markings, the group">⋯</button></div>
+    <div class="pe-extra hidden">${gline}
     <div class="row small pe-part hidden"><span>This part:</span><select class="grow"></select></div>
-    <label class="chk small pe-clean hidden" title="Smooths out decals, freehand symbols or old paint lines on this part, so they don't show through the new paint"><input type="checkbox"> Remove markings on this part <span class="dim">(decals, symbols)</span></label>
+    <label class="chk small pe-clean hidden" title="Smooths out decals, freehand symbols or old paint lines on this part, so they don't show through the new paint"><input type="checkbox"> Remove markings on this part <span class="dim">(decals, symbols)</span></label></div>
     <div class="row small pe-pastewhere hidden"><span class="grow">Paste <b class="pe-clipname"></b> onto:</span><button data-w="all"></button><button data-w="one"></button><button data-w="x" title="Cancel">✕</button></div></div>`);
+  { const F = (S.folds ||= JSON.parse(localStorage.getItem('mp-folds') || '{}')), x = el.querySelector('.pe-x'), ex = el.querySelector('.pe-extra');
+    const set = (o) => { ex.classList.toggle('hidden', !o); x.classList.toggle('on', o); };
+    set(!!F.part); x.onclick = () => { F.part = ex.classList.contains('hidden'); localStorage.setItem('mp-folds', JSON.stringify(F)); set(F.part); };
+    requestAnimationFrame(() => x.classList.toggle('hidden', !gline && !tp)); } // (nothing behind it: no ⋯)
   const clip = getClip(), pb = el.querySelector('.pe-paste');
   pb.disabled = !clip; if (clip) pb.title = `Paste “${clip.from}” here`;
   el.querySelector('.pe-copy').onclick = () => { const p = m.paint[role];
@@ -3492,7 +3521,7 @@ async function setGroups(p, groups) { p.groups = groups.filter(g => g.length > 1
 // re-renders); tip(n): an item's title; after(): once grouped or broken up. Returns the bar, view() and toggle(name).
 // v9.5: remove(names): given (project screen only), a 🗑 button takes the selected colours out of the project.
 function groupUI(p, sel, box, tip, after, remove) {
-  const bar = h('<div class="row grp-bar hidden"><span class="grow small grp-n"></span><button class="grp-make">🔗 Group</button><button class="grp-out" title="Take the selected colours out of their group (the rest stay grouped)">Take out of group</button><button class="grp-break">Break up group</button><button class="grp-rm danger hidden" title="Take the selected colours out of the project (models keep theirs)">🗑 Remove from project</button><button class="grp-x" title="Clear the selection">✕</button></div>');
+  const bar = h('<div class="row grp-bar hidden"><span class="grow small grp-n"></span><button class="grp-make">🔗 Group</button><button class="grp-out" title="Take the selected colours out of their group (the rest stay grouped)">Take out</button><button class="grp-break" title="Break up the group (the colours stay as they are)">Break up</button><button class="grp-rm danger hidden" title="Take the selected colours out of the project (models keep theirs)">🗑 Remove</button><button class="grp-x" title="Clear the selection">✕</button></div>');
   const shown = (n) => (box.querySelector(`[data-n="${CSS.escape(n)}"]`)?.dataset.n || [...box.querySelectorAll('[data-n]')].find(e => lc(e.dataset.n) === n)?.dataset.n || n).replace(/#(2f|2|f)$/, (x) => SUB_WORDS[x]);
   const view = () => {
     box.querySelectorAll('[data-n]').forEach(b => { const n = lc(b.dataset.n), g = groupOf(p, n);
@@ -3502,7 +3531,7 @@ function groupUI(p, sel, box, tip, after, remove) {
     const S2 = [...sel], gs = [...new Set(S2.map(n => groupOf(p, n)).filter(Boolean))];
     const same = gs.length === 1 && S2.every(n => gs[0].includes(n));
     bar.classList.toggle('hidden', !sel.size);
-    bar.querySelector('.grp-n').textContent = `${sel.size} selected${sel.size < 2 && !gs.length ? ': hold (or shift-click) another to group them' : ''}`;
+    bar.querySelector('.grp-n').textContent = `${sel.size} selected${sel.size < 2 && !gs.length ? ': hold another' : ''}`;
     bar.querySelector('.grp-make').classList.toggle('hidden', sel.size < 2 || same);
     bar.querySelector('.grp-break').classList.toggle('hidden', !gs.length);
     bar.querySelector('.grp-out').classList.toggle('hidden', !gs.length); // (v10.2: one colour out, the rest stay grouped)

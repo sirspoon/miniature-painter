@@ -926,3 +926,19 @@ The owner asked for an assessment of the whole UI, then for all nine suggestions
 9. Paint names in swatches wrap onto two lines; a timed message goes when the mode changes; ⋯ More no longer has a
    Schemes… button (Schemes at the top is the way in).
 Tests updated for the new controls (blend, fade, paint-tap, smoke; tests touching Shading open the Finish fold via mp-folds).
+
+## v10.6: the paint editor in two levels (2026-12-16)
+The owner, on v10.5 with a fade chosen: still information overload (selection bar, grouped with, This part, markings,
+look, From/To, fade settings with a long tip, Base/Shade/Wash/Highlight, paints, Finish all at once). Mocked up, then built:
+- A fade or a pattern opens on its overview (S.peTab 'home'): the look, a card per paint (◆ pattern settings on its own
+  row, then Colour 1 / Colour 2, each → its fade when on; From → To for a fade) showing the paint's name and ›, and the
+  fade's settings (◐ Fade settings, ◐ Colour 2 fade settings) as folds, shut to start. The fade's points show on the
+  overview. A card opens just that paint (or the pattern's settings, or ⋯) with ‹ Back and its name; Solid is one level.
+  Another colour opens on its overview; the same colour keeps its place.
+- Part header: one line (name, 🔗 and the number grouped, ⧉, 📋, ⋯); the group's names, This part and Remove markings
+  are behind ⋯ (fold key 'part').
+- In a paint: the range, 🎨 / ⚡ and 🎯 on one row; Base / Shade / Wash / Highlight fold away (key 'sw', summary says
+  which aren't auto; shut, the paints go on the base) under the chosen paint; Finish as before.
+- Group bar: one row (Take out, Break up, 🗑 Remove, smaller buttons).
+- Help paragraphs (infoTip) start folded, just ⓘ (mp-tips-open); tool hints still show until their ⓘ hides them.
+Tests: their init opens the folds (mp-folds finish/sw/part/fadeset); blend, fade and smoke tests go ‹ Back between levels.

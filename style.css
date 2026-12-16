@@ -331,3 +331,36 @@ select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(
 @media (min-width:1000px) and (min-height:640px){
   #chips,#chips.two{flex-direction:row;flex-wrap:wrap;height:auto;max-height:190px;overflow-x:hidden;overflow-y:auto}
 }
+/* v10.6 (two levels in the paint editor): the overview's paint cards, ‹ Back, a one-line part header */
+.peslots{flex-wrap:wrap;overflow:visible}
+.peslots .ps-br{display:none}
+.peslots.pat .ps-br{display:block;flex-basis:100%;height:0}
+.peslots button{flex:1 1 0;min-width:0;padding:7px 9px;border-radius:10px;justify-content:flex-start;text-align:left}
+.peslots button .sw{width:24px;height:24px;border-radius:6px}
+.peslots .ps-tx{display:flex;flex-direction:column;min-width:0;line-height:1.15}
+.peslots .ps-tx b{font-size:13px}
+.peslots .ps-tx small{font-size:11px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.peslots .ps-go{margin-left:auto;color:var(--dim);font-size:17px;padding-left:4px}
+.peslots button.on{box-shadow:none;border-color:var(--line);font-weight:normal}
+.peslots .ps-pat .ps-ic{font-size:18px;width:24px;text-align:center}
+.petabs.hidden,.pe-back.hidden,.pe-extra.hidden{display:none}
+.pe-back{flex-wrap:nowrap;gap:8px;border-bottom:1px solid var(--line);padding-bottom:6px}
+.pe-back .sw{width:22px;height:22px;border-radius:6px}
+.pe-back b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pe-backb{padding:5px 10px}
+.pehead>.row{flex-wrap:nowrap}
+.pehead .pe-what{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pe-gn{color:#7fb2ff;white-space:nowrap}
+.pehead .pe-copy,.pehead .pe-paste,.pehead .pe-x{padding:5px 10px}
+.pe-x.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.pe-extra{display:flex;flex-direction:column;gap:6px;margin-top:6px;padding:8px;border:1px solid var(--line);border-radius:8px}
+.prow1{flex-wrap:nowrap;gap:6px}
+.prow1 select{min-width:0}
+.prow1 .seg{display:flex;flex:none}
+.prow .prow1 .seg button{flex:none;padding:6px 9px}
+.prow1 .p-snap{flex:none;white-space:nowrap}
+.p-rangesp{color:var(--dim)}
+.grp-bar{flex-wrap:nowrap;overflow-x:auto;gap:5px}
+.grp-bar button{flex:none;padding:4px 9px;font-size:12px}
+.grp-bar .grp-n{white-space:nowrap;flex:1 0 auto}
+.peslots.pat:not(.fades) .ps-br2{display:none}

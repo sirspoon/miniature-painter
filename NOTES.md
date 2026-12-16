@@ -7,8 +7,8 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - (nothing)
 
 ## Recently done (details in HISTORY.md)
+- v10.6: Paint editor in two levels: a fade/pattern opens on an overview (look, a card per paint, fade settings folded); a card opens that paint with ‹ Back. Part header one line + ⋯; Shade/wash/highlight fold; one-row range 🎨⚡🎯; tips start folded.
 - v10.5: UI clean-up (owner's review): colour look Solid / ◐ Fade / ◆ Pattern + a button per paint; fade/◆2 chips joined to their colour; tips behind ⓘ; Finish and fade settings fold; ⋮ in groups, ⚙ Settings; part names don't overlap; Clear in Parts ⋯; ⧉ Copy a project; wider desktop panel.
-- Tests (no app change, still v9.4): smoke test runs on tools/out/elf.jpg by default with taps set for it; Shading-slider fix (99/99).
 - v9.4: 👀 Compare: models side by side, live, while a scheme's colours change; ▢ make the project's photos one size (#14).
 - v9.5: Project screen: 🗑 Remove from project for the selected colours (several at once).
 - v9.6: ◐ Fades to is how every colour fades (◐ Blend pattern gone, old blends converted), with an On tick box and points to drag on the picture.
@@ -51,7 +51,8 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 ## Decisions
 - Paint editor (v10.5, the owner's UI review): a colour's look is Solid / ◐ Fade / ◆ Pattern, then one button per paint it uses
   (From/To; pattern, Colour 1, Colour 2, and their fades via ◐ Colour 1/2 fades). Solid/Fade keep a removed pattern for the visit.
-  Help text shows until its ⓘ is tapped (localStorage mp-tips; ⚙ Settings shows them again); folds remember open/shut (mp-folds).
+  v10.6: two levels (overview 'home' for a fade/pattern; one paint per screen with ‹ Back). Tool hints show until ⓘ hides them
+  (mp-tips); other help starts folded (mp-tips-open); folds remember open/shut (mp-folds; tests open them in their init).
 - Schemes (v10.3, the owner): the scheme is everything. A model on a scheme shows the scheme's colours (the project's colours only
   for names it doesn't set); its changes go into the scheme as saved; leaving: Keep in the scheme or Save as new (old one restored).
 - Brand paints (v7.8): The Army Painter ranges are in by the owner's choice while the app isn't for sale. They live only in

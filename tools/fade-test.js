@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 (async () => {
   const b = await chromium.launch(); const page = await b.newPage({ viewport: { width: 400, height: 840 }, hasTouch: true });
-  await page.addInitScript(() => { window.MP_NOLEAVE = true; window.MP_NOTITLE = true; });
+  await page.addInitScript(() => { window.MP_NOLEAVE = true; if (!localStorage.getItem("mp-folds")) localStorage.setItem("mp-folds", "{\"finish\":true,\"sw\":true,\"part\":true,\"fadeset\":true}"); /* v10.5/10.6: folds open for the tests */ window.MP_NOTITLE = true; });
   page.on('pageerror', e => { console.log('ERR', e.message); fails++; });
   await page.goto('http://localhost:8765/'); await page.evaluate(() => indexedDB.deleteDatabase('mini-painter')); await page.reload(); await page.waitForTimeout(800);
   const png = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 400; c.height = 400; const g = c.getContext('2d'); g.fillStyle = '#b0b0b0'; g.fillRect(0, 0, 400, 400); return c.toDataURL('image/png'); });
@@ -33,14 +33,14 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   ok(f1.bot[0][1] > before.bot[0][1] + 60, `...and turn yellow towards the bottom (green ${before.bot[0][1]} → ${f1.bot[0][1]})`);
   ok(Math.abs(f1.bot[1][2] - before.bot[1][2]) < 10, `Colour 2's stripes don't change (${before.bot[1]} → ${f1.bot[1]})`);
   // Colour 2 fades too
-  await page.click('.peslots [data-t="pattern"]'); await page.click('.pat2 input[data-pf="2"]'); await page.waitForTimeout(200);
+  await page.evaluate(() => { const b = document.querySelector('#pe .pe-backb'); if (b && b.offsetParent) b.click(); }); await page.click('.peslots [data-t="pattern"]'); await page.click('.pat2 input[data-pf="2"]'); await page.waitForTimeout(200);
   await page.evaluate(() => { MP.S.mini.paint.Cloth.pattern.fade.hex = '#20c040'; MP.S.mini.paint.Cloth.pattern.fade.angle = 90; });
   const f2 = await look();
   ok(f2.bot[1][1] > f1.bot[1][1] + 60, `Colour 2 has its own fade (green at the bottom ${f1.bot[1][1]} → ${f2.bot[1][1]})`);
-  await page.click('.pepane[data-t="fade2"] .fade-rm'); await page.waitForTimeout(200);
+  await page.evaluate(() => { const b = document.querySelector('#pe .pe-backb'); if (b && b.offsetParent) b.click(); }); await page.click('.pepane[data-t="home"] .fade-rm >> nth=1'); await page.waitForTimeout(200);
   ok(await page.evaluate(() => !MP.S.mini.paint.Cloth.pattern.fade), '✕ No fade takes it off');
   // v9.6: the switch is there without a pattern too (it replaced ◐ Blend), and the fade's points show on the picture
-  await page.click('.seg.look [data-look="fade"]'); await page.waitForTimeout(200);
+  await page.evaluate(() => { const b = document.querySelector('#pe .pe-backb'); if (b && b.offsetParent) b.click(); }); await page.click('.seg.look [data-look="fade"]'); await page.waitForTimeout(200);
   ok(await page.isVisible('.peslots [data-t="fade"]') && await page.evaluate(() => !!MP.S.mini.paint.Cloth.fade && !MP.S.mini.paint.Cloth.pattern), 'v10.5: ◐ Fade takes the pattern off and keeps the colour\'s fade');
   const f3 = await look();
   ok(f3.bot[0][1] > before.bot[0][1] + 60, `...which still shows (green at the bottom ${f3.bot[0][1]})`);

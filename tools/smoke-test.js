@@ -25,7 +25,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
   const browser = await chromium.launch({ proxy });
   const ctx = await browser.newContext({ ...devices['Pixel 7'] });
   const page = await ctx.newPage();
-  await page.addInitScript(() => { window.MP_NOLEAVE = true; if (!localStorage.getItem("mp-folds")) localStorage.setItem("mp-folds", "{\"finish\":true}"); /* v10.5: the finish folds away */ window.MP_NOTITLE = true; }); // (v6.9: no leave-the-model question here; tools/leave-test.js tests it)
+  await page.addInitScript(() => { window.MP_NOLEAVE = true; if (!localStorage.getItem("mp-folds")) localStorage.setItem("mp-folds", "{\"finish\":true,\"sw\":true,\"part\":true,\"fadeset\":true}"); /* v10.5/10.6: folds open for the tests */ window.MP_NOTITLE = true; }); // (v6.9: no leave-the-model question here; tools/leave-test.js tests it)
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
@@ -253,8 +253,8 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     ok(await page.isVisible('#pe .patsec') && !(await page.isVisible('#pe .pepane:not(.hidden) .swatches.strip')) && !(await page.isVisible('#pe .pepane:not(.hidden) .slider >> text=Shading')), 'v3.5: the editor\'s ◆ Pattern tab shows the patterns only');
     await page.click('#pe .patsec .chip[data-k="diamond"]'); await page.waitForTimeout(500);
     const pt = await page.evaluate((r) => MP.S.mini.paint[r].pattern, role), s1 = await sum();
-    ok(pt && pt.kind === 'diamond' && await page.isVisible('#pe .peslots [data-t="colour2"]') && await page.isVisible('#pe .pat2') && s1 !== s0, `◆ Diamonds adds a pattern in a second colour (${pt && pt.hex}) and the picture changes`);
-    await page.click('#pe .peslots [data-t="colour2"]');
+    ok(pt && pt.kind === 'diamond' && await page.isVisible('#pe .peslots [data-t="colour2"]') && s1 !== s0, `◆ Diamonds adds a pattern in a second colour (${pt && pt.hex}) and the picture changes`);
+    await page.evaluate(() => { const b = document.querySelector('#pe .pe-backb'); if (b && b.offsetParent) b.click(); }); await page.click('#pe .peslots [data-t="colour2"]');
     const C2 = '#pe .pepane[data-t="colour2"]';
     ok(await page.isVisible(C2 + ' .swatch[title="Black"]') && await page.isVisible(C2 + ' .finish .slider >> text=Shading'), 'v10.5: the Colour 2 button shows its paint, with the same options as the main colour');
     await page.click(C2 + ' .swatch[title="Black"]');
@@ -268,7 +268,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     await page.waitForTimeout(400);
     ok(await page.evaluate((r) => MP.S.mini.paint[r].pattern.shade === 0.2 && MP.S.mini.paint[r].shade !== 0.2, role) && await sum() !== c2b, '...and its own Shading');
     await page.click(C2 + ' .autoall button');
-    await page.click('#pe .petabs [data-t="pattern"]');
+    await page.evaluate(() => { const b = document.querySelector('#pe .pe-backb'); if (b && b.offsetParent) b.click(); }); await page.click('#pe .peslots [data-t="pattern"]');
     // v3.4: checks, stripes and scales draw differently (each changes the picture)
     const sums = [s1];
     for (const k of ['checks', 'stripes', 'scales']) { await page.click(`#pe .patsec .chip[data-k="${k}"]`); await page.waitForTimeout(400); sums.push(await sum()); }
@@ -285,7 +285,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     await page.locator('#pe .patsec .slider', { hasText: 'Opacity' }).locator('input').evaluate(e => { e.value = 0.4; e.dispatchEvent(new Event('input')); });
     await page.waitForTimeout(400);
     ok(await page.evaluate((r) => MP.S.mini.paint[r].pattern.opacity === 0.4, role) && await sum() !== sc, 'v3.8: the pattern\'s Opacity lets the paint show through');
-    await page.click('#pe .seg.look [data-look="solid"]'); await page.waitForTimeout(500);
+    await page.evaluate(() => { const b = document.querySelector('#pe .pe-backb'); if (b && b.offsetParent) b.click(); }); await page.click('#pe .seg.look [data-look="solid"]'); await page.waitForTimeout(500);
     ok(!(await page.evaluate((r) => MP.S.mini.paint[r].pattern, role)) && await sum() === s0 && !(await page.isVisible('#pe .peslots [data-t="colour2"]')), '...and Solid takes it off again (and the Colour 2 button goes)');
   }
   // v4.0: the finish sliders are in the Colour tab, under the colours; ⋯ More has the colour's actions
@@ -293,7 +293,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
     return !p.classList.contains('hidden') && f && /Shading/.test(f.textContent) && /Metallic/.test(f.textContent) && (g.compareDocumentPosition(f) & 4); }) && !(await page.isVisible('#pe .petabs [data-t="finish"]')), 'v4.0: the finish (Shading … Metallic) is in 🎨 Colour, under the colours');
   await page.click('#pe .petabs [data-t="more"]');
   ok(await page.isVisible('#pe-del') && await page.isVisible('#pe-ren') && !(await page.isVisible('#pe .slider')), 'v3.5: ⋯ More shows rename / delete');
-  await page.click('#pe .seg.look .on'); // (v10.5: the look chosen goes back to its paint)
+  await page.evaluate(() => { const b = document.querySelector('#pe .pe-backb'); if (b && b.offsetParent) b.click(); }); await page.click('#pe .seg.look .on'); // (v10.5: the look chosen goes back to its paint)
   await page.click('.swatch[title="Emerald"]');
   // v1.2: its shade colour can be chosen separately (changes the render) and set back to auto
   {

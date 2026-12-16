@@ -6,7 +6,7 @@ const { chromium, devices } = require('playwright');
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext({ ...devices['Pixel 7'] }); const page = await ctx.newPage();
-  await page.addInitScript(() => { window.MP_NOLEAVE = true; window.MP_NOTITLE = true; if (!sessionStorage.cleared) { localStorage.clear(); sessionStorage.cleared = 1; } });
+  await page.addInitScript(() => { window.MP_NOLEAVE = true; if (!localStorage.getItem("mp-folds")) localStorage.setItem("mp-folds", "{\"finish\":true}"); /* v10.5: the finish folds away */ window.MP_NOTITLE = true; if (!sessionStorage.cleared) { localStorage.clear(); sessionStorage.cleared = 1; } });
   page.on('pageerror', e => { console.log('ERR', e.message); fails++; });
   await page.goto('http://localhost:8765/'); await page.evaluate(() => indexedDB.deleteDatabase('mini-painter')); await page.reload(); await page.waitForTimeout(800);
   const png = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 600; c.height = 800; const g = c.getContext('2d');

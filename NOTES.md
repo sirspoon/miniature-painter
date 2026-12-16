@@ -7,7 +7,7 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - (nothing)
 
 ## Recently done (details in HISTORY.md)
-- v9.3: A pattern's Colour 2 (◆2) can be grouped on its own (issue #9).
+- v10.5: UI clean-up (owner's review): colour look Solid / ◐ Fade / ◆ Pattern + a button per paint; fade/◆2 chips joined to their colour; tips behind ⓘ; Finish and fade settings fold; ⋮ in groups, ⚙ Settings; part names don't overlap; Clear in Parts ⋯; ⧉ Copy a project; wider desktop panel.
 - Tests (no app change, still v9.4): smoke test runs on tools/out/elf.jpg by default with taps set for it; Shading-slider fix (99/99).
 - v9.4: 👀 Compare: models side by side, live, while a scheme's colours change; ▢ make the project's photos one size (#14).
 - v9.5: Project screen: 🗑 Remove from project for the selected colours (several at once).
@@ -49,6 +49,9 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
   heavier models (inpainting) and do real-phone testing over USB.
 
 ## Decisions
+- Paint editor (v10.5, the owner's UI review): a colour's look is Solid / ◐ Fade / ◆ Pattern, then one button per paint it uses
+  (From/To; pattern, Colour 1, Colour 2, and their fades via ◐ Colour 1/2 fades). Solid/Fade keep a removed pattern for the visit.
+  Help text shows until its ⓘ is tapped (localStorage mp-tips; ⚙ Settings shows them again); folds remember open/shut (mp-folds).
 - Schemes (v10.3, the owner): the scheme is everything. A model on a scheme shows the scheme's colours (the project's colours only
   for names it doesn't set); its changes go into the scheme as saved; leaving: Keep in the scheme or Save as new (old one restored).
 - Brand paints (v7.8): The Army Painter ranges are in by the owner's choice while the app isn't for sale. They live only in

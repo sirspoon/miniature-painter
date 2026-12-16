@@ -7,7 +7,7 @@ const photo = process.argv[2] || 'tools/out/elf.jpg';
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 (async () => {
   const b = await chromium.launch(); const page = await b.newPage({ viewport: { width: 400, height: 840 } });
-  await page.addInitScript(() => { window.MP_NOLEAVE = true; window.MP_NOTITLE = true; });
+  await page.addInitScript(() => { window.MP_NOLEAVE = true; if (!localStorage.getItem("mp-folds")) localStorage.setItem("mp-folds", "{\"finish\":true}"); /* v10.5: the finish folds away */ window.MP_NOTITLE = true; });
   page.on('pageerror', e => { console.log('ERR', e.message); fails++; }); page.on('dialog', d => d.type() === 'prompt' ? d.accept('Team') : d.accept());
   await page.goto('http://localhost:8765/'); await page.evaluate(() => indexedDB.deleteDatabase('mini-painter')); await page.reload();
   const add = async () => { const n0 = await page.evaluate(() => MP.S.mini?.id || '');

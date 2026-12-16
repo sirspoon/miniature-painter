@@ -38,7 +38,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   ok(s2.roles.length === s1.roles.length + 1 && s2.of[4] === s2.active && s2.ed === s2.active && s2.paint[s2.active], `an unpainted part gets a colour of its own (“${s2.active}”), opened`);
   // copy Armour (with a fade) and paste onto just part 2
   await tap(0.3, 0.3);
-  await page.click('#pe .petabs [data-t="colour"]'); await page.click('#pe .pepane[data-t="colour"] .fade-seg [data-f="1"]'); await page.waitForTimeout(150);
+  await page.click('#pe .seg.look [data-look="fade"]'); await page.waitForTimeout(150);
   await page.click('#pe .pe-copy'); await page.waitForTimeout(100);
   const clip = await page.evaluate(() => JSON.parse(localStorage.getItem('mp-clip')));
   ok(clip && clip.from === 'Armour' && clip.spec.fade?.hex, '⧉ Copy copies the whole set-up, fade included (kept for other models too)');

@@ -900,3 +900,29 @@ New entries go at the bottom.
 - S.scBefore (each scheme as it was before this visit's first write) is now reset only on openMini and after the leave
   question, not by markLeaveSnap (Compare / Snap all mid-visit used to drop it); forkScheme restores every scheme in it.
 - leave-test: ↶ once / back to opened state / edits + ↶s then Save as new (old scheme byte-identical). MP.pushUndo exported.
+
+## v10.5: UI clean-up from the owner's review (2026-12-16)
+The owner asked for an assessment of the whole UI, then for all nine suggestions:
+1. Paint editor: the tabs 🎨 Colour / 🎨 Colour 2 / ◆ Pattern / ⋯ More (and inside 🎨 Colour the 🎨 Colour / ◐ Fades to switch
+   with its On box) became a look, **Solid / ◐ Fade / ◆ Pattern**, plus **⋯**, and under it a button per paint the look uses:
+   From → To for a fade; the pattern (◆ Checks…), Colour 1, Colour 2 (→ fades to, when on) for a pattern. ◆ Pattern has
+   tick boxes ◐ Colour 1 fades / ◐ Colour 2 fades. Solid switches the fade off (kept) and takes the pattern off (kept in
+   S.lookStash for the visit, so ◆ Pattern brings it back); ◐ Fade takes the pattern off too; each look change is undoable.
+   The pattern pane lost None (Solid) and its Colour 2 / Change… row (it has its own button). Panes: colour, fade,
+   pattern, colour2, fade2, more (S.peTab); the fade's points show on colour/fade (Colour 1) or colour2/fade2.
+2. A colour's ◆2 / fade chips are joined on to its chip (span.chipgrp; no repeated name; the fade's swatch is a
+   gradient from the colour), dragged as one; a fade switched off has no chip.
+3. Long help text (the tool hints, fade, pattern, transfers, flames, project names, side by side, compare) shows with ⓘ
+   beside it; tapping ⓘ folds it away for good (mp-tips); for the tool hints, ⓘ at the top left of the picture shows it
+   again; ⚙ Settings → Show all the tips again. How to use's paragraph 2 rewritten (it still described ◐ Blend).
+4. Finish (Shading, Wash, Edge highlight, Metallic) folds away with its values in the summary (shut by default); ◐ Fade
+   settings fold too (open by default). Fold state remembered (mp-folds).
+5. ⋮ menu in groups: This model / Save a picture / Paints, back-up, settings / Help; the AI engine moved to ⚙ Settings
+   (which was empty; also on the title screen).
+6. Parts: part names that would overlap one already drawn are skipped (the chosen part's first). Clear → Parts ⋯ →
+   Remove all the parts (same confirm).
+7. ⇄ Transfer… (projects screen) → ⧉ Copy a project… (it clashed with ⭐ Transfers, the decals).
+8. Desktop/wide: panel clamp(340px, 30vw, 460px); at ≥1000×640 the colours wrap (scrolling down, max 190 px).
+9. Paint names in swatches wrap onto two lines; a timed message goes when the mode changes; ⋯ More no longer has a
+   Schemes… button (Schemes at the top is the way in).
+Tests updated for the new controls (blend, fade, paint-tap, smoke; tests touching Shading open the Finish fold via mp-folds).

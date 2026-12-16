@@ -956,3 +956,8 @@ Tests: their init opens the folds (mp-folds finish/sw/part/fadeset); blend, fade
 - Schemes sheet's Apply / Apply to the whole project, with the open model's colours changed (and another scheme chosen): the
   leave question first (leaveCheck(to): "Then X goes on the model", Cancel instead of Stay here). Afterwards markLeaveSnap
   + S.scBefore reset, so putting the scheme on isn't asked about on leaving. leave-test covers Cancel / Keep / Save as new.
+
+## v10.9: no text selection when holding a colour (2026-12-16)
+The owner (Android): holding a colour chip to group it often selected its text (blue handles) instead. Buttons, chips,
+swatches and the group bar get user-select: none and -webkit-touch-callout: none; dragSort's boxes also stop
+contextmenu and selectstart on their items.

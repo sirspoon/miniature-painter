@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '10.8';
+export const VERSION = '10.9';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -4109,7 +4109,8 @@ function dragSort(box, sel, onDrop, onHold = null) {
     if (after) { if (o.nextElementSibling !== u) { o.after(u); moved = true; } } else if (o.previousElementSibling !== u) { o.before(u); moved = true; } });
   box.addEventListener('pointerup', () => end(true)); box.addEventListener('pointercancel', () => end(false));
   box.addEventListener('touchmove', (e) => { if (lifted) e.preventDefault(); }, { passive: false }); // (no scrolling while one is lifted)
-  box.addEventListener('contextmenu', (e) => { if (it || lifted) e.preventDefault(); });
+  box.addEventListener('contextmenu', (e) => { if (it || lifted || e.target.closest(sel)) e.preventDefault(); }); // (v10.9: no phone menu on a held colour)
+  box.addEventListener('selectstart', (e) => { if (e.target.closest?.(sel) || e.target.parentElement?.closest(sel)) e.preventDefault(); });
 }
 dragSort.justDropped = () => false; // (v7.1: the click after a lift is stopped in dragSort itself)
 // v7.0: change a scheme's colours from the project screen, stepping through them with ‹ ›. The models on the scheme

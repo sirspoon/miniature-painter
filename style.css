@@ -364,3 +364,6 @@ select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(
 .grp-bar button{flex:none;padding:4px 9px;font-size:12px}
 .grp-bar .grp-n{white-space:nowrap;flex:1 0 auto}
 .peslots.pat:not(.fades) .ps-br2{display:none}
+/* v10.9: holding a colour (to group or drag it) on a phone selected its text (blue handles) or opened the callout:
+   no text selection or callout on buttons and chips */
+button,.chip,.chips,.chipgrp,.swatch,.slot,.peslots,.grp-bar{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}

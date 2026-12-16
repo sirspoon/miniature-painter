@@ -961,3 +961,8 @@ Tests: their init opens the folds (mp-folds finish/sw/part/fadeset); blend, fade
 The owner (Android): holding a colour chip to group it often selected its text (blue handles) instead. Buttons, chips,
 swatches and the group bar get user-select: none and -webkit-touch-callout: none; dragSort's boxes also stop
 contextmenu and selectstart on their items.
+
+## v11.0: no blue tap highlight (2026-12-16)
+The owner, after v10.9: a blue rectangle still flashed where a held chip's text had been (Chrome's tap highlight).
+-webkit-tap-highlight-color: transparent on the page, buttons, chips, swatches and slots; no focus outline after a tap
+(:focus:not(:focus-visible)), so keyboard focus still shows.

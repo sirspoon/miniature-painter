@@ -7,6 +7,7 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - (nothing)
 
 ## Recently done (details in HISTORY.md)
+- v11.0: No blue tap highlight (or focus box after a tap) on buttons and chips.
 - v10.9: Holding a colour on a phone no longer selects its text or opens the callout (user-select / touch-callout off on buttons and chips).
 - v10.8: Apply another scheme (Schemes sheet) after changing colours asks first: Keep in the current scheme / Save as new / Cancel.
 - v10.7: ↷ Redo beside ↶ (and Ctrl+Y / Ctrl+Shift+Z); any new change, paint edits too, empties it.

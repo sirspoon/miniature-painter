@@ -966,3 +966,17 @@ contextmenu and selectstart on their items.
 The owner, after v10.9: a blue rectangle still flashed where a held chip's text had been (Chrome's tap highlight).
 -webkit-tap-highlight-color: transparent on the page, buttons, chips, swatches and slots; no focus outline after a tap
 (:focus:not(:focus-visible)), so keyboard focus still shows.
+
+## v11.1: colours in a roll-out list, lighter fade, fade / ◆2 tags open their paint (2026-12-16)
+The owner, still overwhelmed: not everything at once; the colours to one side of the photo, rolled up until wanted;
+fade position options not needed (the points do it); a tap on a fade colour shouldn't group (hold should), it should
+show that colour's paint. Mocked up (rework2-*.png in project files), approved, built:
+- #chips moved into #cdrawer over the left of the picture (a vertical list, class vlist; dragSort sorts by y there),
+  opened from #btn-cols at the top left (shows the colour chosen, or its ◆2 / fade, and how many colours). A tap paints
+  with a colour and rolls the list up; a hold (or shift-click) selects, and the list stays out while colours are
+  selected (rolling it up clears the selection). Tap beside the list, ◂ or Esc rolls it up; leaving Paint does too.
+  Status messages and the tip ⓘ move down while the tab shows.
+- Fade: no From / To / Angle / Centre sliders; Linear/Radial and Each part/Whole colour as two small switches on the
+  overview; opacity, follow surface / folds, the tip and Remove the fade folded under ⋯ More for the fade.
+- A fade / ◆2 tag: a tap opens that paint (S.peWant → its pane), ‹ <colour name> goes back; a hold selects it to group
+  (holdSel). On the project screen a tap opens the colour, a hold (or shift-click) selects.

@@ -35,6 +35,8 @@
     <div id="status" class="status hidden"></div>
     <div id="ver-tag" class="vertag"></div>
     <button id="btn-hold" class="floating" title="Hold to see the original">◐ Original</button>
+    <button id="btn-cols" class="coltab hidden" title="The colours"></button>
+    <div id="cdrawer" class="cdrawer hidden"><div class="cd-in"><div class="cd-head"><b>🎨 Colours</b><span class="small dim grow">tap: paint with it · hold: select to group</span><button id="cd-close" title="Roll the list up">◂</button></div><div id="chips" class="chips vlist"></div></div></div>
     <button id="btn-tip" class="floating tipbtn hidden" title="Show the tip for this tool" aria-label="Tip">ⓘ</button>
   </div>
 
@@ -97,7 +99,6 @@
 
     <div id="palette">
       <button id="btn-byname" class="hidden" title="Paint each named part with the colour of the same name (adds the colours that are missing)">🏷 Paint parts by their names</button>
-      <div id="chips" class="chips"></div>
       <div id="pe"></div>
       <div class="row hidden" id="pal-foot"><label class="chk" title="Draw a line where colours meet"><input id="outlines" type="checkbox"> Outlines</label>
         <span class="grow"></span><span id="scheme-name" class="small"></span></div>

@@ -7,6 +7,7 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - (nothing)
 
 ## Recently done (details in HISTORY.md)
+- v11.1: The colours roll out from a tab on the picture (tap paints and rolls up, hold selects to group); fade has no position sliders (drag its points); a fade / ◆2 tag tap opens that paint, hold groups it.
 - v11.0: No blue tap highlight (or focus box after a tap) on buttons and chips.
 - v10.9: Holding a colour on a phone no longer selects its text or opens the callout (user-select / touch-callout off on buttons and chips).
 - v10.8: Apply another scheme (Schemes sheet) after changing colours asks first: Keep in the current scheme / Save as new / Cancel.
@@ -53,6 +54,8 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
   heavier models (inpainting) and do real-phone testing over USB.
 
 ## Decisions
+- Colours list (v11.1, the owner): not under the picture but a drawer over its left side (#cdrawer, tab #btn-cols). Tests open it
+  with MP.openColours() before touching #chips (it covers the picture, so close it again before taps on the picture).
 - Paint editor (v10.5, the owner's UI review): a colour's look is Solid / ◐ Fade / ◆ Pattern, then one button per paint it uses
   (From/To; pattern, Colour 1, Colour 2, and their fades via ◐ Colour 1/2 fades). Solid/Fade keep a removed pattern for the visit.
   v10.6: two levels (overview 'home' for a fade/pattern; one paint per screen with ‹ Back). Tool hints show until ⓘ hides them

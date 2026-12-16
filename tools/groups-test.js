@@ -53,7 +53,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await page.locator('#pe .swatch:not(.mix)').nth(5).click(); await page.waitForTimeout(400);
   c = await colsB();
   ok(c.Armour[0] !== before.Armour[0] && c.Cloak[0] === c.Armour[0] && c.Cloak[1] === 1.2, `choosing a paint for Armour (${c.Armour[0]}) paints Cloak with it too (${c.Cloak[0]})`);
-  const pal = await page.evaluate(() => [...document.querySelectorAll('#chips .chip.pal')].find(e => /Cloak/.test(e.textContent)).querySelector('.sw').style.background);
+  await page.evaluate(() => MP.openColours()); const pal = await page.evaluate(() => [...document.querySelectorAll('#chips .chip.pal')].find(e => /Cloak/.test(e.textContent)).querySelector('.sw').style.background); await page.evaluate(() => MP.openColours(false));
   ok(/rgb/.test(pal) && pal.replace(/\s/g, '') === await page.evaluate((hx) => { const d = document.createElement('div'); d.style.background = hx; return d.style.background.replace(/\s/g, ''); }, c.Cloak[0]), `the colours under the picture show it (${pal})`);
   // Gems isn't on B: the project's Gems changes, and A takes it when opened
   await page.evaluate(() => MP.saveNow()); await page.waitForTimeout(300);

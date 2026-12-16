@@ -14,7 +14,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await page.setInputFiles('#file-photo', { name: 'grey.png', mimeType: 'image/png', buffer: Buffer.from(png.split(',')[1], 'base64') });
   await page.waitForFunction(() => MP.S.mini && MP.S.orig, null, { timeout: 60000 }); await page.waitForTimeout(300);
   await page.click('[data-mode="paint"]'); await page.waitForTimeout(300);
-  if (!(await page.$('#pe .prow'))) { await page.click('#chips .chip.pal >> nth=0'); await page.waitForTimeout(300); }
+  if (!(await page.$('#pe .prow'))) { await page.evaluate(() => MP.openColours()); await page.click('#chips .chip.pal >> nth=0'); await page.waitForTimeout(300); }
   const role = await page.evaluate(() => MP.S.edRole), spec = () => page.evaluate((r) => JSON.parse(JSON.stringify(MP.S.mini.paint[r])), role);
   const P = '#pe .pepane[data-t=colour] ', click = async (sel) => { await page.click(P + sel); await page.waitForTimeout(250); };
   const kind = () => page.$eval(P + '.p-kind button.on', b => b.dataset.k);

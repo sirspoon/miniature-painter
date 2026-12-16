@@ -51,7 +51,7 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
   const count = (v) => page.evaluate((v) => MP.S.mini.labels.reduce((a, x) => a + (x === v ? 1 : 0), 0), v);
   const roleIdx = (r) => page.evaluate((r) => MP.S.mini.roles.indexOf(r), r);
   // choose a colour (clicking the chosen one again would open its paint sheet)
-  const pick = async (r) => { if (await page.evaluate((r) => MP.S.mini.roles[MP.S.active] !== r, r)) await page.click(`#chips .chip:has-text("${r}")`); };
+  const pick = async (r) => { if (await page.evaluate((r) => MP.S.mini.roles[MP.S.active] !== r, r)) { await page.evaluate(() => MP.openColours()); await page.click(`#chips .chip:has-text("${r}")`); } };
   const idle = () => page.waitForFunction(() => !MP.S.decoding && !MP.S.tapQueue.length, null, { timeout: 30000 });
   const tapAt = async (fx, fy) => { const [x, y] = await scr(fx, fy); await page.touchscreen.tap(x, y); await page.waitForTimeout(50); await idle(); };
   // choose a tool (tapping the chosen one again would choose nothing)
@@ -378,9 +378,9 @@ const out = path.join(__dirname, 'out'); fs.mkdirSync(out, { recursive: true });
   }
   // choosing another colour shows its paint in the editor
   {
-    const other = await page.evaluate((r) => MP.S.mini.roles.find(x => x !== r && [...document.querySelectorAll('#chips .chip')].some(b => b.textContent.trim() === x)), role);
+    await page.evaluate(() => MP.openColours()); const other = await page.evaluate((r) => MP.S.mini.roles.find(x => x !== r && [...document.querySelectorAll('#chips .chip')].some(b => b.textContent.trim() === x)), role); await page.evaluate(() => MP.openColours(false));
     if (other) {
-      await page.locator('#chips .chip', { hasText: other }).first().click();
+      await page.evaluate(() => MP.openColours()); await page.locator('#chips .chip', { hasText: other }).first().click();
       ok(await page.evaluate((o) => MP.S.edRole === o && MP.S.mini.roles[MP.S.active] === o, other), `choosing ${other} shows its paint in the editor`);
       await pick(role);
     }

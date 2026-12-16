@@ -32,7 +32,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await page.evaluate(async () => { const p = MP.S.project; p.names.push('Shield', 'Trim'); p.paint.Shield = { hex: '#aa0000', name: '', pattern: { kind: 'stripes', hex: '#0000aa', name: '' } }; p.paint.Trim = { hex: '#0000aa', name: '' }; MP.openHome(p.id); });
   await page.waitForTimeout(500);
   ok(await page.isVisible('#home .proj-names .chip.c2[data-n="Shield#2"]'), 'the project screen shows Shield ◆2 to group');
-  await page.click('#home .proj-names .chip.c2'); await page.click('#home .proj-names .chip[data-n="Trim"]', { modifiers: ['Shift'] }); await page.waitForTimeout(100);
+  await page.click('#home .proj-names .chip.c2', { modifiers: ['Shift'] }); /* v11.1: a plain tap opens its colour */ await page.click('#home .proj-names .chip[data-n="Trim"]', { modifiers: ['Shift'] }); await page.waitForTimeout(100);
   await page.click('#home .grp-make'); await page.waitForTimeout(400);
   ok(await page.evaluate(() => JSON.stringify(MP.S.project.groups)) === JSON.stringify([['shield#2', 'trim']]), `tapping ◆2 and Trim, then 🔗 Group, groups them (${await page.evaluate(() => JSON.stringify(MP.S.project.groups))})`);
   // v10.2: what a colour fades to (#f) and what Colour 2 fades to (#2f) group on their own too
@@ -64,7 +64,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   ok(await page.isVisible('#home .grp-out'), 'a grouped colour selected: Take out of group is offered');
   await page.click('#home .grp-out'); await page.waitForTimeout(400);
   ok(await page.evaluate(() => JSON.stringify(MP.S.project.groups)) === JSON.stringify([['shield#2', 'trim']]), `Take out of group takes only Gems out (${await page.evaluate(() => JSON.stringify(MP.S.project.groups))})`);
-  await page.click('#home .proj-names .chip[data-n="Cloak#f"]'); await page.click('#home .proj-names .chip[data-n="Gems"]', { modifiers: ['Shift'] }); await page.waitForTimeout(100);
+  await page.click('#home .proj-names .chip[data-n="Cloak#f"]', { modifiers: ['Shift'] }); await page.click('#home .proj-names .chip[data-n="Gems"]', { modifiers: ['Shift'] }); await page.waitForTimeout(100);
   await page.click('#home .grp-make'); await page.waitForTimeout(400);
   ok((await page.evaluate(() => JSON.stringify(MP.S.project.groups))).includes('["cloak#f","gems"]'), `fade and Gems grouped (${await page.evaluate(() => JSON.stringify(MP.S.project.groups))})`);
   await page.screenshot({ path: 'tools/out/group-c2.png' });

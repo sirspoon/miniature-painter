@@ -69,7 +69,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   const names = await page.evaluate(() => [...document.querySelectorAll('#home .proj-names .chip[data-n]')].map(e => e.dataset.n));
   ok(names[0] === 'Skin', `the names list follows the order (${names.join(', ')})`);
   await page.evaluate(() => MP.closeHome()); await page.click('[data-mode="paint"]'); await page.waitForTimeout(300);
-  const pal = await page.evaluate(() => [...document.querySelectorAll('#chips .chip.pal')].map(e => e.textContent.trim()));
+  await page.evaluate(() => MP.openColours()); const pal = await page.evaluate(() => [...document.querySelectorAll('#chips .chip.pal')].map(e => e.textContent.trim())); await page.evaluate(() => MP.openColours(false));
   ok(pal[0] === 'Skin' && pal.indexOf('Armour') === 1, `and so do the colours under the model (${pal.join(', ')})`);
   // v8.6 (issue #6): take a colour out of the scheme
   await page.evaluate(() => MP.openHome(MP.S.project.id)); await page.waitForTimeout(600);

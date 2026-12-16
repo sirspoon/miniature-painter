@@ -21,7 +21,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
     MP.partsChanged(); await MP.saveNow(); }, [names, cols]);
   // under the picture: selecting a colour shows no 🗑 Remove
   await page.click('[data-mode="paint"]'); await page.waitForTimeout(200);
-  await page.locator('#chips .chip.pal').first().click({ modifiers: ['Shift'] }); await page.waitForTimeout(200);
+  await page.evaluate(() => MP.openColours()); await page.locator('#chips .chip.pal').first().click({ modifiers: ['Shift'] }); await page.waitForTimeout(200);
   ok(!(await page.locator('.grp-rm:visible').count()), 'under the picture, a selection offers no Remove from project');
   await page.evaluate(() => MP.openHome(MP.S.project.id)); await page.waitForTimeout(700);
   const chip = (n) => page.locator(`#home .proj-names .chip[data-n="${n}"]`);

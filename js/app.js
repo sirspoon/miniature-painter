@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '11.0';
+export const VERSION = '11.1';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -1513,6 +1513,7 @@ function setMode(mode) {
   if (mode === S.mode) return;
   finishLast();
   if (status.timed) status(''); // (v10.5: a passing message about the last mode, e.g. Fade added…, goes with it)
+  if (mode !== 'paint') openColours(false);
   if (S.mode === 'transfers') { S.trPlace = null; S.trMove = false; S.trAdd = false; }
   if (mode === 'parts' || mode === 'transfers') { if (S.mode === 'paint') S.paintTool = S.tool === 'none' ? S.paintTool : S.tool; S.mode = mode; setTool('none'); }
   else { S.mode = 'paint'; S.joinSel = 0; setTool(S.paintTool || 'fill'); }
@@ -1520,7 +1521,7 @@ function setMode(mode) {
   $('palette').classList.toggle('hidden', S.mode !== 'paint'); updateByParts();
   for (const id of ['ptools', 'parts-opts']) $(id).classList.toggle('hidden', S.mode !== 'parts');
   $('tr').classList.toggle('hidden', S.mode !== 'transfers');
-  updateSelRow(); if (S.mode === 'paint') renderPalette(); if (S.mode === 'transfers') renderTransfers();
+  updateSelRow(); if (S.mode === 'paint') renderPalette(); if (S.mode === 'transfers') renderTransfers(); updateColTab();
   setPtool(S.mode === 'parts' ? S.ptool : S.ptool, true);
   updateOverlay(); draw();
   // the two panels differ in height: a picture that hasn't been moved or zoomed is fitted to the new space
@@ -2057,7 +2058,7 @@ function infoTip(text, key) {
   return el;
 }
 const HINTS = {
-  part: () => 'Tap a part to see and change its colour (below).',
+  part: () => 'Tap a part on the picture, or 🎨 Colours (top left), to change its colour.',
   fill: () => `Tap a part to paint it <b>${esc(activeName())}</b>. Tapping a colour replaces it. Drag to move, pinch to zoom.`,
   brush: () => `Drag to paint <b>${esc(activeName())}</b>. Two fingers move and zoom.`,
   erase: () => 'Tap a painted bit to remove it, or drag to rub out. Two fingers move and zoom.',
@@ -2237,10 +2238,14 @@ function renderPalette() {
     const b = document.createElement('button');
     b.className = 'chip pal' + (i === S.active && !none ? ' on' : '') + (used[i + 1] ? ' used' : ''); b.dataset.n = r;
     b.innerHTML = `<span class="sw" style="background:${p ? p.hex : UNPAINTED_BG}"></span>${esc(r)}`;
-    b.onclick = (e) => { if (proj && (e.shiftKey || e.ctrlKey || e.metaKey || S.palSel.set.size)) { S.palUI.toggle(r); return; } if (i !== S.active || none) setActive(i); };
+    b.onclick = (e) => { if (proj && (e.shiftKey || e.ctrlKey || e.metaKey || S.palSel.set.size)) { S.palUI.toggle(r); return; } openColours(false); if (i !== S.active || none) setActive(i); };
     // v10.2: its pattern's Colour 2 and what it fades to, to group on their own (tap to select); v10.5: joined on to it
     const subs = proj && p ? subChips(r, p, 'pal-sub') : [];
-    for (const c2 of subs) c2.onclick = () => S.palUI?.toggle(c2.dataset.n);
+    // v11.1 (the owner): a tap on a fade / ◆2 tag opens that paint; holding it selects it to group, as for a colour
+    for (const c2 of subs) { const want = SUB_TAB[subOf(c2.dataset.n)];
+      c2.onclick = (e) => { if (e.shiftKey || e.ctrlKey || e.metaKey || S.palSel.set.size) { S.palUI?.toggle(c2.dataset.n); return; }
+        openColours(false); S.peWant = want; if (i === S.active && !none && S.edRole === r && S.edMini === m) { S.peWant = null; S.edShow?.(want); } else setActive(i); };
+      holdSel(c2, () => S.palUI?.toggle(c2.dataset.n)); }
     box.appendChild(chipUnit(b, subs));
   });
   // v7.3: hold a colour and drag to change the order, or hold and let go (or shift-click) to select it for 🔗 Group,
@@ -2263,6 +2268,38 @@ function renderPalette() {
   if (S.trMini !== m || !$('tr').children.length || S.trScheme !== m.schemeId) renderTransfers(); // (v7.1: and when the scheme changes: transfers belong to schemes)
   updateByParts();
   $('scheme-name').textContent = m.schemeName ? `Scheme: ${m.schemeName}` : '';
+  updateColTab();
+}
+// v11.1 (the owner: not everything at once; the colours to one side, rolled up): the colours are a list that rolls out
+// over the left of the picture from a tab there (which shows the colour chosen); a tap on one paints with it and rolls
+// the list up, a hold selects it to 🔗 group (the list stays out while colours are selected)
+const SUB_TAB = { '#2': 'colour2', '#f': 'fade', '#2f': 'fade2' };
+function openColours(o = true) {
+  const d = $('cdrawer'); if (!d) return;
+  if (!o && S.palSel?.set.size) { S.palSel.set.clear(); S.palUI?.view(); }
+  d.classList.toggle('hidden', !o); updateColTab();
+}
+function updateColTab() {
+  const t = $('btn-cols'); if (!t) return;
+  const show = S.mode === 'paint' && !!S.mini && $('cdrawer').classList.contains('hidden');
+  t.classList.toggle('hidden', !show); $('stage').classList.toggle('hastab', show); if (!show) return;
+  const n = $('chips').querySelectorAll('.chip.pal').length, r = S.edRole && S.edMini === S.mini ? S.edRole : null, p = r && S.mini.paint[r];
+  const sub = { colour2: ' ◆2', fade: ' fade', fade2: ' ◆2 fade' }[S.peTab] || '', o = !p ? null : sub === ' ◆2' ? p.pattern : sub === ' fade' ? p.fade : sub ? p.pattern?.fade : p;
+  t.innerHTML = r ? `<span class="sw" style="background:${(o || p)?.hex || UNPAINTED_BG}"></span><b>${esc(r)}${sub}</b> <span class="dim">· ${n} ▸</span>` : `🎨 <b>Colours</b> <span class="dim">· ${n} ▸</span>`;
+}
+$('btn-cols').onclick = () => openColours(true);
+$('cd-close').onclick = () => openColours(false);
+$('cdrawer').addEventListener('click', (e) => { if (e.target === $('cdrawer')) openColours(false); }); // (a tap beside the list)
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('cdrawer').classList.contains('hidden')) { e.stopPropagation(); e.preventDefault(); openColours(false); } }, true);
+// a hold (0.4 s, without moving) on el calls fn, and the tap that ends it is dropped
+function holdSel(el, fn) {
+  let t = null, x0 = 0, y0 = 0; const stop = () => { clearTimeout(t); t = null; };
+  el.addEventListener('pointerdown', (e) => { if (e.button > 0) return; x0 = e.clientX; y0 = e.clientY; stop();
+    t = setTimeout(() => { t = null; el.dataset.held = '1'; try { navigator.vibrate?.(15); } catch {} fn(); }, 400); });
+  el.addEventListener('pointermove', (e) => { if (t && Math.hypot(e.clientX - x0, e.clientY - y0) > 8) stop(); });
+  el.addEventListener('pointerup', stop); el.addEventListener('pointercancel', stop);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  el.addEventListener('click', (e) => { if (el.dataset.held) { delete el.dataset.held; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
 }
 // 🏷 Paint parts by their names is offered only while a named part isn't all painted with its name's colour
 function namesToPaint(m) {
@@ -2826,7 +2863,7 @@ function openPaintEditor(role) {
   const PANES = ['home', 'colour', 'fade', 'pattern', 'colour2', 'fade2', 'more'];
   const tabs = h(`<div class="petabs"><div class="row pelook"><div class="seg look"><button data-look="solid" title="One colour">Solid</button><button data-look="fade" title="This colour fades into another">◐ Fade</button><button data-look="pattern" title="Diamonds, checks, stripes or scales in a second colour">◆ Pattern</button></div><button data-t="more" class="pe-more" title="More: save to my paints, rename, delete, outlines, primer, schemes">⋯</button></div>
     <div class="peslots"><button data-t="pattern" class="ps-pat"><span class="ps-ic">◆</span><span class="ps-tx"><b class="ps-l"></b><small class="ps-n">Pattern settings</small></span><span class="ps-go">›</span></button><span class="ps-br"></span><button data-t="colour"><span class="sw"></span><span class="ps-tx"><b class="ps-l"></b><small class="ps-n"></small></span><span class="ps-go">›</span></button><span class="ps-to" data-a="fade">→</span><button data-t="fade"><span class="sw"></span><span class="ps-tx"><b class="ps-l">Fades to</b><small class="ps-n"></small></span><span class="ps-go">›</span></button><span class="ps-br ps-br2"></span><button data-t="colour2"><span class="sw"></span><span class="ps-tx"><b class="ps-l">Colour 2</b><small class="ps-n"></small></span><span class="ps-go">›</span></button><span class="ps-to" data-a="fade2">→</span><button data-t="fade2"><span class="sw"></span><span class="ps-tx"><b class="ps-l">Fades to</b><small class="ps-n"></small></span><span class="ps-go">›</span></button></div></div>`);
-  const back = h(`<div class="row pe-back hidden"><button class="pe-backb" title="Back to the colour's look and paints">‹ Back</button><span class="sw"></span><b class="grow pe-backl"></b></div>`);
+  const back = h(`<div class="row pe-back hidden"><button class="pe-backb" title="Back to the colour's look and paints">‹ ${esc(role.length > 14 ? role.slice(0, 13) + '…' : role)}</button><span class="sw"></span><b class="grow pe-backl"></b></div>`);
   const pane = {}; for (const k of PANES) pane[k] = h(`<div class="pepane" data-t="${k}"></div>`);
   const stash = (S.lookStash ||= {}); // (a pattern taken off by Solid or ◐ Fade comes back with ◆ Pattern, while the app is open)
   const fadeOn = (o) => !!(o && o.fade && !o.fade.off);
@@ -2838,7 +2875,7 @@ function openPaintEditor(role) {
     tabs.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === t));
     for (const k in pane) pane[k].classList.toggle('hidden', k !== t);
     // level 2 (one paint, the pattern's settings, ⋯): ‹ Back instead of the look and the cards
-    const deep = t !== homeOf(); tabs.classList.toggle('hidden', deep); back.classList.toggle('hidden', !deep); if (deep) backView(); };
+    const deep = t !== homeOf(); tabs.classList.toggle('hidden', deep); back.classList.toggle('hidden', !deep); if (deep) backView(); updateColTab(); };
   const backView = () => { const p = cur(), P = p?.pattern, t = S.peTab, L = lookOf();
     const o = { colour: p, fade: p?.fade, colour2: P, fade2: P?.fade }[t];
     const lab = { colour: L === 'pattern' ? 'Colour 1' : L === 'fade' ? 'From' : 'Colour', fade: L === 'pattern' ? 'Colour 1 fades to' : 'To', colour2: 'Colour 2', fade2: 'Colour 2 fades to', pattern: P ? (PATTERNS[P.kind]?.label || 'Pattern') : 'Choose a pattern', more: 'More' }[t] || '';
@@ -2873,14 +2910,13 @@ function openPaintEditor(role) {
     const fp = colourPane({ get: () => owner()?.fade || null, changed: () => { changed(); patView(); },
       defs: () => owner() || specFromPaint({}),
       base: (pp) => { const F = owner()?.fade; if (F) { F.hex = pp.hex; F.name = pp.name || ''; F.metal = !!pp.metal; } } });
-    const kind = h(`<div class="blendrow"><div class="row small"><span class="bl-l">Fade</span><div class="chips"><button class="chip" data-type="linear">⇢ Linear</button><button class="chip" data-type="radial">◎ Radial</button></div></div>
-      <div class="row small"><span class="bl-l">Across</span><div class="chips"><button class="chip" data-across="part" title="Each part fades from end to end">Each part</button><button class="chip" data-across="colour" title="One fade across everything in this colour">Whole colour</button></div></div></div>`);
+    // v11.1 (the owner): where the fade sits is set by dragging its points on the picture, so no From / To / Angle /
+    // Centre sliders; the kind and the reach in two small switches, the rest folded
+    const kind = h(`<div class="blendrow fade-kind">${label === 'Colour 2' ? '<span class="small dim">◐ Colour 2 fade</span>' : ''}<div class="seg look"><button class="chip" data-type="linear">⇢ Linear</button><button class="chip" data-type="radial">◎ Radial</button></div><div class="seg look"><button class="chip" data-across="part" title="Each part fades from end to end">Each part</button><button class="chip" data-across="colour" title="One fade across everything in this colour">Whole colour</button></div></div>`);
     kind.querySelectorAll('.chip').forEach(b => b.onclick = () => { const F = owner()?.fade; if (!F) return;
       if (b.dataset.type) F.type = b.dataset.type; else F.across = b.dataset.across; syncSl(); requestPaint(); saveSoon(); draw(); });
     const sl = h('<div class="sl2"></div>'), rows = [], pc = v => Math.round(v * 100) + '%', radial = (F) => F.type === 'radial';
-    for (const [key, lab2, min, max, st, fmt, only, def] of [['from', 'From', 0, 1, 0.01, pc, null, 0], ['to', 'To', 0, 1, 0.01, pc, null, 1],
-      ['angle', 'Angle', 0, 359, 1, v => Math.round(v) + '°', (F) => !radial(F), 90], ['cx', 'Centre ↔', 0, 1, 0.01, pc, radial, 0.5], ['cy', 'Centre ↕', 0, 1, 0.01, pc, radial, 0.5],
-      ['opacity', 'Opacity', 0.05, 1, 0.05, pc, null, 1], ['curve', 'Follow surface', 0, 1.5, 0.05, pc, null, 0], ['folds', 'Follow folds', 0, 1.5, 0.05, pc, null, 0]]) {
+    for (const [key, lab2, min, max, st, fmt, only, def] of [['opacity', 'Opacity', 0.05, 1, 0.05, pc, null, 1], ['curve', 'Follow surface', 0, 1.5, 0.05, pc, null, 0], ['folds', 'Follow folds', 0, 1.5, 0.05, pc, null, 0]]) {
       const row = h(`<div class="slider"><span>${lab2}</span><input type="range" min="${min}" max="${max}" step="${st}"><output></output></div>`), inp = row.querySelector('input'), out = row.querySelector('output');
       row.sync = () => { const F = owner()?.fade; if (!F) return; row.classList.toggle('hidden', !!only && !only(F));
         let v = F[key] ?? def; if (key === 'angle') v = ((Math.round(v) % 360) + 360) % 360; inp.value = v; out.textContent = fmt(v); };
@@ -2888,11 +2924,12 @@ function openPaintEditor(role) {
       sl.appendChild(row); rows.push(row); }
     const syncSl = () => { const F = owner()?.fade; if (!F) return; rows.forEach(r => r.sync()); fold.sync();
       kind.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b.dataset.type ? (F.type || 'linear') === b.dataset.type : (F.across || 'part') === b.dataset.across)); };
-    const tip = infoTip(`${label} fades into the colour below, from From to To: along the Angle (90° = top to bottom) or out from the Centre for Radial. Drag its points on the picture (the small square between them slides the whole fade), or use the sliders. Follow surface bends it round each part; Follow folds ripples it over the folds in the photo.`, 'fade');
+    const tip = infoTip(`Drag the fade's From and To points on the picture to place it (the small square between them slides the whole fade; Radial: the centre and its rings). Follow surface bends it round each part; Follow folds ripples it over the folds in the photo.`, 'fade');
     const rm = h('<div class="row"><span class="grow"></span><button class="fade-rm">✕ Remove the fade</button></div>');
-    const fold = foldSec('fadeset', () => { const F = owner()?.fade; return !F ? `◐ ${label === 'Colour 2' ? 'Colour 2 fade' : 'Fade'} settings` : `◐ ${label === 'Colour 2' ? 'Colour 2 fade' : 'Fade'} settings <span class="dim">· ${F.type === 'radial' ? 'radial' : 'linear'}, ${F.across === 'colour' ? 'whole colour' : 'each part'}, ${pc(F.from ?? 0)}–${pc(F.to ?? 1)}</span>`; }, [kind, sl, tip, rm]);
+    const fold = foldSec('fadeset', () => { const F = owner()?.fade; return `⋯ More for the ${label === 'Colour 2' ? 'Colour 2 ' : ''}fade${F ? ` <span class="dim">· opacity ${pc(F.opacity ?? 1)} · surface ${pc(F.curve ?? 0)} · folds ${pc(F.folds ?? 0)}</span>` : ''}`; }, [sl, tip, rm]);
+    const wrap = h('<div class="fade-box"></div>'); wrap.append(kind, fold);
     rm.querySelector('button').onclick = () => { const o = owner(); if (!o) return; finishLast(); pushUndo(); delete o.fade; changed(); view(); showTab(homeOf()); draw(); };
-    return { box: fold, fp, syncSl, sync: () => { fold.classList.toggle('hidden', !fadeOn(owner())); if (owner()?.fade) { fp.view(); syncSl(); } } };
+    return { box: wrap, fp, syncSl, sync: () => { wrap.classList.toggle('hidden', !fadeOn(owner())); if (owner()?.fade) { fp.view(); syncSl(); } } };
   };
   const fade1 = fadeSec(cur, 'The colour');
   pane.colour.append(main); pane.fade.append(fade1.fp); pane.home.append(fade1.box);
@@ -3001,8 +3038,8 @@ function openPaintEditor(role) {
     main.view(); col2.view(); patView(); fade1.sync(); fade2.sync();
   };
   S.edView = view; S.patView = patView; S.fadeSync = () => { fade1.syncSl(); fade2.syncSl(); };
-  S.peTab = sameRole && S.peTab && S.peTab !== 'finish' ? S.peTab : homeOf(); // (another colour: its overview)
-  sync(); showTab(S.peTab);
+  S.peTab = S.peWant || (sameRole && S.peTab && S.peTab !== 'finish' ? S.peTab : homeOf()); S.peWant = null; // (another colour: its overview)
+  S.edShow = showTab; sync(); showTab(S.peTab);
 }
 
 // v5.0: the top of the paint editor: the part tapped (and which colour it's in, which it can move to: another colour or
@@ -4037,7 +4074,8 @@ async function openHome(view = 'projects') {
       if (e.shiftKey || e.ctrlKey || e.metaKey || sel.size) toggle(n); else if (projKey(p, n)) schemeColourSheet(null, p, projKey(p, n)); else renameSheet(p, n, 'project'); }; // (v7.2: its colour, to change)
     // v9.3 (issue #9): a pattern's second colour, to group on its own (tap to select it); v10.2: and what each fades to
     const subs = k ? subChips(n, p.paint[k], '') : [];
-    for (const c2 of subs) c2.onclick = () => toggle(c2.dataset.n);
+    for (const c2 of subs) { c2.onclick = (e) => { if (e.shiftKey || e.ctrlKey || e.metaKey || sel.size) toggle(c2.dataset.n); else schemeColourSheet(null, p, k); }; // (v11.1: a hold selects it)
+      holdSel(c2, () => toggle(c2.dataset.n)); }
     chips.appendChild(chipUnit(b, subs)); });
   inner.appendChild(chips); inner.appendChild(gbar); dragSort(chips, '.chip[data-n]:not(.c2)', (names) => setOrder(p, names), toggle); selView();
   if (all.length) inner.appendChild(infoTip('Tap a name to change its colour on all the models (or rename it). Hold one and drag to change the colours’ order; hold it and let go to select it, then hold (or shift-click) others to 🔗 group them: a change to one colour in a group is made to the rest. A pattern’s second colour (◆2) and what a colour fades to (fade) can be grouped on their own: tap one to select it. To take one colour out of its group, select it and tap Take out of group. With colours selected, 🗑 Remove from project takes them all out at once. A red outline: not painted on any model.', 'projnames'));
@@ -4105,7 +4143,7 @@ function dragSort(box, sel, onDrop, onHold = null) {
     const unit = (x) => x.closest('.chipgrp') || x; // (v10.5: a colour with its ◆2 / fade chips moves as one)
     const o0 = document.elementFromPoint(e.clientX, e.clientY)?.closest(sel); if (!o0 || o0 === it || !box.contains(o0)) return;
     const o = unit(o0), u = unit(it); if (o === u) return;
-    const r = o.getBoundingClientRect(), after = e.clientY > r.bottom || (e.clientY >= r.top && e.clientX > r.left + r.width / 2);
+    const r = o.getBoundingClientRect(), after = box.classList.contains('vlist') ? e.clientY > r.top + r.height / 2 : e.clientY > r.bottom || (e.clientY >= r.top && e.clientX > r.left + r.width / 2);
     if (after) { if (o.nextElementSibling !== u) { o.after(u); moved = true; } } else if (o.previousElementSibling !== u) { o.before(u); moved = true; } });
   box.addEventListener('pointerup', () => end(true)); box.addEventListener('pointercancel', () => end(false));
   box.addEventListener('touchmove', (e) => { if (lifted) e.preventDefault(); }, { passive: false }); // (no scrolling while one is lifted)
@@ -4626,6 +4664,6 @@ async function start() {
   }
 }
 start();
-window.MP = { S, leaveCheck, pushUndo, doRedo, dropUndo, saveSoon, saveScheme: (sc) => DB.put("schemes", sc), updateScheme, placeTransfer, renderTransfers, newProject, schemesOf, loadLibraries, schemeMenu, sideBySideSheet, compareSheet, sameSizeModels, sameSizeTarget, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
+window.MP = { S, openColours, requestPaint, leaveCheck, pushUndo, doRedo, dropUndo, saveSoon, saveScheme: (sc) => DB.put("schemes", sc), updateScheme, placeTransfer, renderTransfers, newProject, schemesOf, loadLibraries, schemeMenu, sideBySideSheet, compareSheet, sameSizeModels, sameSizeTarget, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
   nameFromProject, cutPartsAlong, sideBySide, groupSync, applyNames, closeHome, closeSheet, setPartName,
   blendHandles: () => { const bc = blendCtx(); if (!bc) return null; const q = blendPts(bc.P, bc.box), v = S.view, r = cv.getBoundingClientRect(), o = {}; for (const k of ["from", "to", "centre"]) if (q[k]) o[k] = [r.left + v.x + q[k][0] * v.s, r.top + v.y + q[k][1] * v.s]; return o; } };

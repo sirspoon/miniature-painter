@@ -34,9 +34,9 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
     const r = w * 0.17 / h; return [at(0.3, 0.4 - r * 0.85), at(0.3, 0.4 + r * 0.85)]; });
   const [top, bot] = await ends();
   ok(top[0] > top[1] * 1.6 && bot[1] > bot[0] * 0.6, `linear, 90°: red at the top of the part, yellow at the bottom (${top} / ${bot})`);
-  const sl = (t, v) => page.locator('#pe .pepane[data-t="home"] details.fold:not(.hidden) .slider', { hasText: t }).locator('input').evaluate((e, v) => { e.value = v; e.dispatchEvent(new Event('input')); }, v);
+  const sl = (t, v) => page.evaluate(([t, v]) => { const F = MP.S.mini.paint.Armour.fade; F[{ From: 'from', To: 'to', Angle: 'angle' }[t]] = v; MP.requestPaint?.() ?? MP.partsChanged(); }, [t, v]); // (v11.1: no From / To / Angle sliders: set as the points would)
   await page.click('#pe .blendrow .chip[data-type="radial"]'); await settle(); const s2 = await sum();
-  ok(s2 !== s1 && await page.isVisible('#pe .pepane[data-t="home"] details.fold:not(.hidden) .slider >> text=Centre ↔') && !(await page.isVisible('#pe .pepane[data-t="home"] details.fold:not(.hidden) .slider >> text=Angle')), '◎ Radial draws differently (with Centre sliders instead of Angle)');
+  ok(s2 !== s1 && !(await page.isVisible('#pe .slider >> text=Angle')), 'v11.1: ◎ Radial draws differently (no Centre / Angle sliders: the points on the picture place it)');
   await sl('From', 1); await sl('To', 0); await settle(); const s3 = await sum();
   ok(s3 !== s2, 'From / To reverse it');
   await page.click('#pe .blendrow .chip[data-type="linear"]'); await sl('From', 0); await sl('To', 1); await settle(); const s4 = await sum();
@@ -53,7 +53,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await drag(hd.to, [hd.to[0] + 60, hd.to[1] - 30]);
   const a1 = await page.evaluate(() => ({ ...MP.S.mini.paint.Armour.fade })), hd1 = await page.evaluate(() => MP.blendHandles());
   ok(a1.angle !== a0.angle && await sum() !== q0 && Math.hypot(hd1.from[0] - hd.from[0], hd1.from[1] - hd.from[1]) < 25, `dragging To turns and moves the blend (angle ${a0.angle}° → ${a1.angle}°, to ${(+a0.to).toFixed(2)} → ${a1.to.toFixed(2)}), From stays`);
-  ok(await page.evaluate((v) => +document.querySelector('#pe .pepane[data-t="home"] details.fold:not(.hidden) .slider input[min="0"][max="359"]').value === v, a1.angle), '...and the Angle slider follows');
+  ok(!(await page.isVisible('#pe .slider >> text=Angle')), 'v11.1: no Angle slider (the points place the fade)');
   // v5.1: linear From / To go where they're dragged, the other point stays; the middle handle slides both
   const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
   hd = await page.evaluate(() => MP.blendHandles());

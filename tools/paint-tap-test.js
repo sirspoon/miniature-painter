@@ -26,7 +26,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   const st = () => page.evaluate(() => { const S = MP.S, m = S.mini, P = m.parts, L = m.labels, k = {};
     for (let i = 0; i < P.length; i++) if (P[i]) (k[P[i]] ||= new Set()).add(m.roles[L[i] - 1] || '');
     return { active: m.roles[S.active], ed: S.edRole, roles: m.roles.slice(), of: Object.fromEntries(Object.entries(k).map(([id, s]) => [id, [...s].join('|')])), names: { ...m.partNames }, paint: JSON.parse(JSON.stringify(m.paint)), head: document.querySelector('#pe .pehead .pe-what')?.textContent || '' }; });
-  await page.click('#chips .chip:has-text("Base")'); await page.waitForTimeout(200);
+  await page.evaluate(() => MP.openColours()); await page.click('#chips .chip:has-text("Base")'); await page.waitForTimeout(200);
   const s0 = await st();
   // tap a part: its colour opens; nothing is painted
   await tap(0.7, 0.3); const s1 = await st();
@@ -61,7 +61,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await page.selectOption('#pe .pe-part select', { label: 'Base' }); await page.waitForTimeout(250); const s7 = await st();
   ok(s7.of[2] === 'Base' && s7.of[1] === 'Armour' && s7.names[2] === 'Base' && s7.active === 'Base', 'This part: [Base] moves just that part to Base (its name follows)');
   // a chip still opens a colour without painting
-  await page.click('#chips .chip:has-text("Armour")'); await page.waitForTimeout(150); const s8 = await st();
+  await page.evaluate(() => MP.openColours()); await page.click('#chips .chip:has-text("Armour")'); await page.waitForTimeout(150); const s8 = await st();
   ok(s8.ed === 'Armour' && JSON.stringify(s8.of) === JSON.stringify(s7.of), 'choosing a colour chip shows its paint and paints nothing');
   await page.screenshot({ path: path.join(__dirname, 'out', 'paint-tap2.png') });
   await b.close(); process.exit(fails ? 1 : 0);

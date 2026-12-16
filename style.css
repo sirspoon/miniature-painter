@@ -371,3 +371,32 @@ button,.chip,.chips,.chipgrp,.swatch,.slot,.peslots,.grp-bar{-webkit-user-select
 html{-webkit-tap-highlight-color:transparent}
 button,.chip,.swatch,.slot{-webkit-tap-highlight-color:transparent}
 button:focus:not(:focus-visible),.chip:focus:not(:focus-visible){outline:none}
+/* v11.1: the colours roll out over the left of the picture from a tab (top left) */
+.coltab{position:absolute;left:0;top:10px;z-index:5;display:flex;align-items:center;gap:7px;max-width:70%;padding:7px 11px;border-left:0;border-radius:0 12px 12px 0;background:rgba(31,34,41,.94);font-size:14px;white-space:nowrap;overflow:hidden}
+.coltab b{overflow:hidden;text-overflow:ellipsis}
+.coltab .sw{width:18px;height:18px;border-radius:5px}
+.coltab .dim{color:var(--dim)}
+.hastab .status{top:56px}
+.hastab .floating.tipbtn{top:56px}
+.cdrawer{position:absolute;inset:0;z-index:6;background:rgba(0,0,0,.25)}
+.cdrawer.hidden{display:none}
+.cd-in{position:absolute;left:0;top:0;bottom:0;width:min(320px,72%);display:flex;flex-direction:column;background:rgba(31,34,41,.97);border-right:1px solid var(--line);box-shadow:4px 0 16px rgba(0,0,0,.5)}
+.cd-head{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line)}
+.cd-head .small{font-size:11px;line-height:1.2}
+.cd-head button{padding:4px 11px}
+#cdrawer #chips,#cdrawer #chips.two{display:flex;flex-direction:column;flex-wrap:nowrap;height:auto;max-height:none;overflow-y:auto;overflow-x:hidden;align-content:stretch;gap:3px;padding:6px;flex:1 1 auto;min-height:0}
+#cdrawer #chips>.chip,#cdrawer #chips .chipgrp{width:100%}
+#cdrawer #chips .chip{justify-content:flex-start;border-radius:9px;padding:8px 10px;font-size:15px}
+#cdrawer #chips .chip.pal .sw{width:20px;height:20px;border-radius:6px}
+#cdrawer #chips .chipgrp{display:flex}
+#cdrawer #chips .chipgrp>.chip.pal{flex:1;min-width:0}
+#cdrawer #chips .chipgrp>.chip.c2{flex:none;font-size:12px;padding:6px 9px}
+#cdrawer .grp-bar{padding:6px;border-top:1px solid var(--line);flex-wrap:wrap}
+.fade-box{display:flex;flex-direction:column;gap:6px}
+.fade-box.hidden{display:none}
+.fade-kind{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.fade-kind .seg{display:flex;flex:none}
+.fade-kind .seg .chip{border-radius:0;padding:5px 10px;font-size:13px}
+.fade-kind .seg .chip:first-child{border-radius:8px 0 0 8px}
+.fade-kind .seg .chip:last-child{border-radius:0 8px 8px 0}
+.fade-kind .seg .chip.on{background:var(--acc);color:#111;font-weight:600;box-shadow:none}

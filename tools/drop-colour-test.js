@@ -21,7 +21,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   const colAt = (y) => page.evaluate((y) => { const S = MP.S, i = Math.floor(y * S.orig.height) * S.orig.width + 5; return S.mini.roles[S.mini.labels[i] - 1]; }, y);
   const byParts = await page.evaluate(() => MP.S.byParts);
   ok(byParts, 'Paint taps choose parts');
-  const tap = async (y) => { await page.evaluate((y) => MP.onTap(5, Math.floor(y * MP.S.orig.height)), y); await page.click('#chips .chip.on'); };
+  const tap = async (y) => { await page.evaluate((y) => MP.onTap(5, Math.floor(y * MP.S.orig.height)), y); await page.evaluate(() => MP.openColours()); await page.click('#chips .chip.on'); };
   // part 2 (Colour B) → Colour A: B goes
   await tap(0.3); await page.waitForTimeout(200);
   await page.selectOption('#pe .pe-part select', { label: 'Colour A' }); await page.waitForTimeout(200);

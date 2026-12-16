@@ -893,3 +893,10 @@ New entries go at the bottom.
   the old scheme back. The Schemes sheet's Update button is gone; the leave question's "put on the other models" too.
 - Tests: leave-test rewritten (incl. the overwrite case), scheme-test and snap-scheme-test updated (↶ now reverts the scheme too).
   compare-test's "B: Armour still the left half" and sidebyside-test's "unticking" fail before this change too.
+
+## v10.4: scheme restore is exact, ↶ included
+- v10.3's syncScheme only wrote colours that differed from when the model was opened, so a colour changed then ↶'d back stayed
+  changed in the scheme. Now S.scTouched (names written this visit; reset by markLeaveSnap) are written back too.
+- S.scBefore (each scheme as it was before this visit's first write) is now reset only on openMini and after the leave
+  question, not by markLeaveSnap (Compare / Snap all mid-visit used to drop it); forkScheme restores every scheme in it.
+- leave-test: ↶ once / back to opened state / edits + ↶s then Save as new (old scheme byte-identical). MP.pushUndo exported.

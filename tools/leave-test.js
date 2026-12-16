@@ -75,6 +75,23 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
     `Save as new: Navy has the change, Blue team goes back as it was, Red team untouched (${s2('Navy')?.armour}, ${s2('Blue team').armour}, ${s2('Red team').armour})`);
   ok((await dbAll('minis')).find(m => m.id === A).schemeId === s2('Navy').id, '...and A is on Navy');
 
+  // v10.4: ↶ while editing: the scheme follows the model back; Save as new puts the old scheme back exactly
+  const navy = () => page.evaluate(() => new Promise(r => { const q = indexedDB.open('mini-painter'); q.onsuccess = () => { const t = q.result.transaction('schemes').objectStore('schemes').getAll(); t.onsuccess = () => r(JSON.stringify(t.result.find(s => s.name === 'Navy').roles)); }; }));
+  await page.evaluate(() => MP.closeHome()); await openFromHome('Model A'); const navy0 = await navy();
+  const step = (hex) => page.evaluate(async (hex) => { MP.pushUndo(); MP.S.mini.paint.Armour = { ...MP.S.mini.paint.Armour, hex }; MP.partsChanged(); await MP.saveNow(); }, hex);
+  const undo = () => page.evaluate(async () => { MP.doUndo(); await MP.saveNow(); });
+  await step('#111111'); await step('#222222'); await undo();
+  ok(JSON.parse(await navy()).Armour.hex === '#111111', '↶ once: the scheme follows the model back');
+  await undo();
+  ok(await navy() === navy0, '↶ back to how it was opened: the scheme is exactly as it was');
+  await page.click('#btn-library'); await page.waitForTimeout(500);
+  ok(!(await asked()), '...and leaving doesn’t ask'); await page.evaluate(() => MP.closeHome());
+  await step('#333333'); await undo(); await step('#444444'); await step('#555555'); await undo();
+  await page.click('#btn-library'); await page.waitForTimeout(500);
+  await page.check('#sheet .lv-new'); await page.fill('#sheet .lv-name', 'Grey'); await page.click('#sheet .lv-save'); await page.waitForTimeout(900);
+  const grey = (await dbAll('schemes')).find(s => s.name === 'Grey');
+  ok(await navy() === navy0 && grey && grey.armour === '#444444', `edits and ↶s, then Save as new: Navy exactly as before, Grey has the change (${grey && grey.armour})`);
+
   // B (on Red team) changed: a new photo asks before it's added; Save keeps them in Red team
   await page.evaluate(() => MP.closeHome()); await openFromHome('Model B');
   ok(await page.evaluate(() => MP.S.mini.paint.Armour.hex) === '#ff0000', 'B still opens in Red team');

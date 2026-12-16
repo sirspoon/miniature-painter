@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '10.3';
+export const VERSION = '10.4';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -3143,7 +3143,7 @@ function updateScheme(sc, m) {
 // was opened or last asked (the project's, then the model's own), so a part named after a project colour isn't a change.
 const specKey = (v) => { const c = clone(v), fp = (F) => { if (F) for (const key of FADE_PLACE) delete F[key]; };
   if (c.pattern) { for (const key of PLACE_KEYS) delete c.pattern[key]; fp(c.pattern.fade); } fp(c.fade); return JSON.stringify(c); };
-function markLeaveSnap() { S.scBefore = {}; const m = S.mini; if (!m) { S.leaveSnap = null; return; }
+function markLeaveSnap() { S.scTouched = new Set(); const m = S.mini; if (!m) { S.leaveSnap = null; return; }
   const P = projById(m.projectId), b = {};
   for (const [k, v] of Object.entries(P ? P.paint : {})) b[lc(k)] = specKey(v);
   for (const [k, v] of Object.entries(m.paint)) if (v) b[lc(k)] = specKey(v);
@@ -3176,12 +3176,12 @@ async function leaveCheck() {
       const row = h(`<div class="row" style="margin-top:12px"><button class="primary lv-save">Save</button>${sc ? '' : '<button class="lv-skip">Don’t save</button>'}<button class="lv-stay">Stay here</button></div>`);
       body.appendChild(row);
       row.querySelector('.lv-stay').onclick = () => fin(false);
-      row.querySelector('.lv-skip')?.addEventListener('click', () => { markLeaveSnap(); fin(true); });
+      row.querySelector('.lv-skip')?.addEventListener('click', () => { markLeaveSnap(); S.scBefore = {}; fin(true); });
       row.querySelector('.lv-save').onclick = async () => {
         let msg = '';
         if (isNew()) { const name = (nameIn.value || '').trim().slice(0, 60) || 'My scheme'; await forkScheme(m, name, P); msg = `Colours saved as the scheme “${name}”`; }
         else if (sc) msg = `Colours kept in “${sc.name}”`;
-        await saveNow(); markLeaveSnap(); renderPalette();
+        await saveNow(); markLeaveSnap(); S.scBefore = {}; renderPalette();
         if (msg) status(msg, 2500);
         fin(true);
       };
@@ -4327,7 +4327,7 @@ async function openMini(id) {
   const m = await DB.get('minis', id); if (!m) return;
   migrate(m);
   S.project = projById(m.projectId); applyLook(m, S.project); closeHome();
-  S.mini = m; S.undo = []; $('btn-undo').disabled = true;
+  S.mini = m; S.undo = []; $('btn-undo').disabled = true; S.scBefore = {}; S.scTouched = new Set();
   S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; S.prefShift = 0; S.active = 0;
   S.joinSel = 0; S.selPart = 0; S.tapPart = 0; S.noSel = false; S.edRole = null; S.trSel = -1; S.trPlace = null; S.trMove = false; S.trAdd = false; S.warp = null;
   localStorage.setItem('mp-last', id); S.openedAt = performance.now(); $('btn-models').classList.remove('hidden');
@@ -4395,11 +4395,13 @@ async function saveNow() {
   await syncScheme(S.mini, p);
 }
 // v10.3: a colour changed on a model on a scheme is changed in the scheme as you go (the project's other models on it show
-// it when opened). Only the colours changed since the model was opened (S.leaveSnap); the scheme as it was before is kept
-// (S.scBefore) so "Save as a new scheme" on leaving can put it back.
+// it when opened). Only the colours changed since the model was opened (S.leaveSnap), and ones changed then put back (↶:
+// S.scTouched, so the scheme goes back too); each scheme as it was when the model was opened is kept (S.scBefore) so
+// "Save as a new scheme" can put it back exactly.
 async function syncScheme(m, p) {
-  const sc = schemeOfMini(m, p); if (!sc || !S.leaveSnap) return;
-  const ch = Object.entries(usedPaint(m)).filter(([r, sp]) => S.leaveSnap[lc(r)] !== specKey(sp)); if (!ch.length) return;
+  const sc = schemeOfMini(m, p); if (!sc || !S.leaveSnap) return; const T = S.scTouched || (S.scTouched = new Set());
+  const ch = Object.entries(usedPaint(m)).filter(([r, sp]) => T.has(lc(r)) || S.leaveSnap[lc(r)] !== specKey(sp)); if (!ch.length) return;
+  for (const [r] of ch) T.add(lc(r));
   const before = JSON.stringify(sc.roles);
   for (const [r, sp] of ch) { const k = Object.keys(sc.roles).find(x => lc(x) === lc(r)); if (k && k !== r) delete sc.roles[k]; sc.roles[r] = sp; }
   if (JSON.stringify(sc.roles) === before) return;
@@ -4409,8 +4411,10 @@ async function syncScheme(m, p) {
 // the model's colours as a new scheme, and the model on it; the scheme it was on goes back to how it was before this
 // visit's changes (they were going into it as they were made)
 async function forkScheme(m, name, P = projById(m.projectId)) {
-  const old = schemeOfMini(m, P), up = usedPaint(m);
-  if (old && S.scBefore && S.scBefore[old.id]) { old.roles = S.scBefore[old.id]; delete S.scBefore[old.id]; old.updated = Date.now(); await DB.put('schemes', old); }
+  const up = usedPaint(m);
+  for (const [id, roles] of Object.entries(S.scBefore || {})) { const old = S.schemes.find(x => x.id === id); if (!old) continue; // (every scheme this visit changed)
+    old.roles = roles; old.updated = Date.now(); await DB.put('schemes', old); }
+  S.scBefore = {};
   const sc = { id: DB.uid(), name, roles: Object.keys(up).length ? up : clone(m.paint), updated: Date.now(), projectId: P?.id };
   await DB.put('schemes', sc); S.schemes.push(sc);
   trCarry(m, sc.id); m.schemeId = sc.id; m.schemeName = name; return sc;
@@ -4482,6 +4486,6 @@ async function start() {
   }
 }
 start();
-window.MP = { S, leaveCheck, saveScheme: (sc) => DB.put("schemes", sc), updateScheme, placeTransfer, renderTransfers, newProject, schemesOf, loadLibraries, schemeMenu, sideBySideSheet, compareSheet, sameSizeModels, sameSizeTarget, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
+window.MP = { S, leaveCheck, pushUndo, saveScheme: (sc) => DB.put("schemes", sc), updateScheme, placeTransfer, renderTransfers, newProject, schemesOf, loadLibraries, schemeMenu, sideBySideSheet, compareSheet, sameSizeModels, sameSizeTarget, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
   nameFromProject, cutPartsAlong, sideBySide, groupSync, applyNames, closeHome, closeSheet, setPartName,
   blendHandles: () => { const bc = blendCtx(); if (!bc) return null; const q = blendPts(bc.P, bc.box), v = S.view, r = cv.getBoundingClientRect(), o = {}; for (const k of ["from", "to", "centre"]) if (q[k]) o[k] = [r.left + v.x + q[k][0] * v.s, r.top + v.y + q[k][1] * v.s]; return o; } };

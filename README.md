@@ -84,7 +84,7 @@ shading. Every area with the same colour takes the same paint.
    and small holes are tidied after each stroke. **Clear** removes them all (↶ undoes any of these). In
    **Paint**, a tap on a part paints exactly that part, and unpainted parts stay lightly tinted.
 4. **🖌 Brush** paints with the chosen colour; **⌫ Eraser**: tap a painted bit to remove that piece (− Less / + More),
-   or drag to rub out. Pinch to zoom for detail; **↶** undoes. Tap the chosen tool again to choose nothing: then
+   or drag to rub out. Pinch to zoom for detail; **↶** undoes, **↷** redoes. Tap the chosen tool again to choose nothing: then
    one finger moves the picture.
 5. **Snap to edges** (on by default) keeps taps and strokes inside the sculpt's lines: tap outlines are pulled onto
    nearby light/dark edges, and a Brush stroke stays on the patch it started on, stopping at strong crevices.
@@ -93,7 +93,7 @@ shading. Every area with the same colour takes the same paint.
    **Outlines** draws a line where colours meet.
 6. **Schemes** save the colours (on the project screen, tap a scheme's colour to change it, or 🗑 take it out of the scheme): apply one to another miniature or to *all* of them, duplicate it to try
    variations, share it as a link or file.
-7. **Keyboard** (v9.2): O original on/off, Tab / Shift+Tab modes, Ctrl+Z undo, [ ] colours, − + smaller/larger, Enter done,
+7. **Keyboard** (v9.2): O original on/off, Tab / Shift+Tab modes, Ctrl+Z undo, Ctrl+Y (or Ctrl+Shift+Z) redo, [ ] colours, − + smaller/larger, Enter done,
    Esc close/cancel, 0 fit, T B E (Paint) and P S J N B E (Parts) tools; **?** (or ⋮ → ⌨ Keyboard shortcuts) lists them.
 8. **⋮ More**: save the painted image as a PNG (or before / after side by side), manage your paints, back up / restore everything as one file (⤒ Restore is also on the title screen and the projects screen).
 

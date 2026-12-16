@@ -942,3 +942,12 @@ look, From/To, fade settings with a long tip, Base/Shade/Wash/Highlight, paints,
 - Group bar: one row (Take out, Break up, 🗑 Remove, smaller buttons).
 - Help paragraphs (infoTip) start folded, just ⓘ (mp-tips-open); tool hints still show until their ⓘ hides them.
 Tests: their init opens the folds (mp-folds finish/sw/part/fadeset); blend, fade and smoke tests go ‹ Back between levels.
+
+## v10.7: ↷ Redo
+- ↷ in the top bar beside ↶ (disabled when there's nothing to redo); Ctrl+Y or Ctrl+Shift+Z (in the ⌨ list).
+- ↶ pushes a snapshot of the state it leaves on S.redo (max 15); ↷ pops it and pushes the current state on S.undo. Both go
+  through restoreStep (what doUndo did before); snapshot() is what pushUndo stored.
+- A new change empties S.redo: pushUndo, and saveSoon (so edits without an undo step, e.g. a paint colour picked in the
+  editor, also clear it; restoreStep sets S.restoring so its own save doesn't). pushUndo keeps the old redo steps in
+  S.redoKept and dropUndo (was `S.undo.pop(); updateUndo()`, for a step taken back unused) gives them back.
+- resetUndo() on opening a model / crop. Test: tools/redo-test.js.

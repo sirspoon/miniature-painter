@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '10.6';
+export const VERSION = '10.7';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -33,7 +33,7 @@ const S = {
   // there, so one finger moves the picture). mini.parts holds a part id per pixel (0 = none).
   mode: 'paint', ptool: 'pick', paintTool: 'fill', partsSeq: 0, joinSel: 0,
   selPart: 0, // Parts mode: the chosen part, which the Brush adds to and the Eraser rubs out of
-  crop: null, undo: [], paints: [], schemes: [],
+  crop: null, undo: [], redo: [], paints: [], schemes: [],
   sam: { worker: null, ready: false, failed: false, embedded: false, token: 0, reqId: 0 },
 };
 
@@ -754,7 +754,7 @@ function startStroke(ix, iy, erase) {
     // part and takes over the part the stroke starts on (so a new part can be carved out of an old one), but no other
     // part; the Eraser only rubs out the chosen part
     if (!S.selPart || (erase && !partSize(S.selPart))) S.selPart = start || (erase ? 0 : newPartId());
-    if (!S.selPart) { S.undo.pop(); updateUndo(); status(erase ? 'Tap a part to choose it first.' : 'Too many parts: join or remove some first.', 2500); return; }
+    if (!S.selPart) { dropUndo(); status(erase ? 'Tap a part to choose it first.' : 'Too many parts: join or remove some first.', 2500); return; }
     if (erase) only = S.selPart; else { value = S.selPart; protect = true; }
     updateSelRow();
   }
@@ -924,27 +924,48 @@ function endStroke() {
   const st = S.stroke; if (!st) return;
   S.stroke = null;
   if (st.layer === 'parts' && st.n) { if (st.erase && $('give').checked) giveToNeighbours(st); tidyParts(st.erase ? st.only : st.value, st.erase ? st.T : null); }
-  if (!st.n) { S.undo.pop(); updateUndo(); }
+  if (!st.n) { dropUndo(); }
   if (st.blocked > 4 && !S.toldSnap) { S.toldSnap = true; status('Snap to edges kept the stroke on its part. Start a new stroke on the next part, or untick Snap to edges.', 4500); }
   partsChanged();
 }
 
-// ---------- undo ----------
-function pushUndo() {
-  const m = S.mini, labels = m.labels.slice();
-  S.undo.push({ labels, roles: clone(m.roles), paint: clone(m.paint), parts: m.parts ? m.parts.slice() : null, names: clone(m.partNames || {}), clean: { ...(m.clean || {}) }, tr: clone(m.transfers || []), scheme: [m.schemeId || null, m.schemeName || null], keep: m.keep || null });
-  if (S.undo.length > 15) S.undo.shift();
-  updateUndo();
-  return labels;
+// ---------- undo / redo ----------
+// v10.7: ↷ redo. ↶ puts the state it leaves on S.redo; ↷ takes it back (and puts the state it leaves on S.undo). Any new
+// change (a new undo step, or any edit that saves, such as a paint colour, which has no undo step of its own) empties
+// S.redo, so ↷ never undoes a later change. A step that's taken back unused (dropUndo) gives the redo steps back.
+function snapshot() {
+  const m = S.mini;
+  return { labels: m.labels.slice(), roles: clone(m.roles), paint: clone(m.paint), parts: m.parts ? m.parts.slice() : null, names: clone(m.partNames || {}), clean: { ...(m.clean || {}) }, tr: clone(m.transfers || []), scheme: [m.schemeId || null, m.schemeName || null], keep: m.keep || null };
 }
+function pushUndo() {
+  const u = snapshot(); S.undo.push(u);
+  if (S.undo.length > 15) S.undo.shift();
+  if (S.redo.length) { S.redoKept = S.redo; S.redo = []; } else S.redoKept = null;
+  updateUndo();
+  return u.labels;
+}
+function dropUndo() { // a step pushed for a change that didn't happen after all
+  S.undo.pop(); if (S.redoKept) { S.redo = S.redoKept; S.redoKept = null; } updateUndo();
+}
+function dropRedo() { if (S.redo.length || S.redoKept) { S.redo = []; S.redoKept = null; updateUndo(); } }
 function doUndo() {
   if (S.tapQueue.length) {
     const g = S.tapQueue.find(q => q.kind === 'parts'); if (g) samWorker().postMessage({ type: 'cancelParts', id: g.id });
     S.tapQueue = []; status('Cancelled', 1200); return;
   }
   const u = S.undo.pop(); if (!u) return;
-  S.last = null;
+  S.redo.push(snapshot()); if (S.redo.length > 15) S.redo.shift(); S.redoKept = null;
   S.taps = S.taps.filter(q => q.undoLen <= S.undo.length);
+  restoreStep(u);
+}
+function doRedo() {
+  if (S.tapQueue.length) return;
+  const u = S.redo.pop(); if (!u) return;
+  S.undo.push(snapshot()); if (S.undo.length > 15) S.undo.shift(); S.redoKept = null;
+  restoreStep(u);
+}
+function restoreStep(u) {
+  S.last = null;
   S.mini.labels = u.labels; S.mini.roles = u.roles; S.mini.paint = u.paint;
   if ('parts' in u) { S.mini.parts = u.parts; S.joinSel = 0; }
   if (u.names) S.mini.partNames = u.names;
@@ -954,9 +975,11 @@ function doUndo() {
   if (u.tr) { S.mini.transfers = u.tr; S.trSel = Math.min(S.trSel ?? -1, u.tr.length - 1); renderTransfers(); }
   S.edRole = null; S.grpSnap = null; // the paint editor shows the restored paint
   S.active = Math.min(S.active, S.mini.roles.length - 1);
-  partsChanged(); updateUndo();
+  S.restoring = true; try { partsChanged(); } finally { S.restoring = false; }
+  updateUndo();
 }
-function updateUndo() { $('btn-undo').disabled = !S.undo.length; }
+function updateUndo() { $('btn-undo').disabled = !S.undo.length; $('btn-redo').disabled = !S.redo.length; }
+function resetUndo() { S.undo = []; S.redo = []; S.redoKept = null; updateUndo(); }
 function partsChanged() {
   clipToOutline();
   S.refsDirty = true; S.partsVer = (S.partsVer || 0) + 1;
@@ -1467,7 +1490,7 @@ function cutParts(path) {
   const before = P.slice(); pushUndo();
   const only = S.selPart && partSize(S.selPart) ? S.selPart : 0; // v9.8: with a part chosen, the line cuts only that part
   const n = cutPartsAlong(P, w, h, path, only);
-  if (!n) { P.set(before); S.undo.pop(); updateUndo(); status(only ? 'That line doesn\'t cut the chosen part in two. Draw right across it.' : 'That line doesn\'t cut a part in two. Draw right across a part.', 3000); return; }
+  if (!n) { P.set(before); dropUndo(); status(only ? 'That line doesn\'t cut the chosen part in two. Draw right across it.' : 'That line doesn\'t cut a part in two. Draw right across a part.', 3000); return; }
   partsChanged(); status(n === 1 ? 'Cut into 2 parts.' : `Cut off ${n} new parts.`, 2500);
 }
 // Split: the guess again, inside one part only, with finer points and less strict pieces. The part's area is then
@@ -1814,8 +1837,8 @@ cv.addEventListener('pointerdown', (e) => {
     const [a, b] = [...ptrs.values()];
     gest = { mode: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, v: { ...S.view } };
     // a second finger means zoom, not paint: undo the stroke the first finger just started
-    if (S.stroke) { const st = S.stroke; S.stroke = null; strokeLayer(st.layer).set(st.before); S.undo.pop(); updateUndo(); partsChanged(); }
-    if (gest && gest.tr && gest.moved) { gest.tr.x = gest.t0[0]; gest.tr.y = gest.t0[1]; S.undo.pop(); updateUndo(); requestPaint(); } // (and the transfer's slide)
+    if (S.stroke) { const st = S.stroke; S.stroke = null; strokeLayer(st.layer).set(st.before); dropUndo(); partsChanged(); }
+    if (gest && gest.tr && gest.moved) { gest.tr.x = gest.t0[0]; gest.tr.y = gest.t0[1]; dropUndo(); requestPaint(); } // (and the transfer's slide)
     S.scribble = null;
     S.cursor = null;
     return;
@@ -2102,6 +2125,7 @@ $('btn-unnamed').onclick = () => { S.unnamedOnly = !S.unnamedOnly; updateOverlay
   if (S.unnamedOnly) status('Striped: parts without a name. 🏷 Name, then tap one to name it.', 2500); };
 $('outlines').onchange = (e) => { S.outlines = e.target.checked; updateOverlay(); draw(); };
 $('btn-undo').onclick = doUndo;
+$('btn-redo').onclick = doRedo;
 // ⛶ Full screen (v3.8): hides the browser's bars. Browsers only allow it from a tap, so once it's been switched on it
 // comes back with the first tap after the app opens (until it's switched off with the button).
 { const el = document.documentElement, ok = !!(document.fullscreenEnabled && el.requestFullscreen);
@@ -2136,7 +2160,7 @@ document.addEventListener('pointerdown', (e) => { if (S.holdLock && !hold.contai
 document.addEventListener('keydown', (e) => { if (S.holdLock && e.key.toLowerCase() !== 'o') holdOff(); }, true); // (O toggles it: see the shortcuts)
 // v9.2 (issue #13): keyboard shortcuts (not while typing in a box). ? lists them.
 const SHORTCUTS = [['O', 'Original photo on / off'], ['Tab / Shift+Tab', 'Next / previous mode (🧩 Parts, 🎨 Paint, ⭐ Transfers)'],
-  ['Ctrl+Z', 'Undo'], ['[ / ]', 'Previous / next colour (🎨 Paint)'], ['− / +', 'Smaller / larger (after a tap)'], ['Enter', 'Done (✓) with the last tap'],
+  ['Ctrl+Z', 'Undo'], ['Ctrl+Y / Ctrl+Shift+Z', 'Redo'], ['[ / ]', 'Previous / next colour (🎨 Paint)'], ['− / +', 'Smaller / larger (after a tap)'], ['Enter', 'Done (✓) with the last tap'],
   ['Esc', 'Close a sheet; cancel crop or outline; choose no tool'], ['0', 'Fit the picture to the screen'],
   ['T  B  E', '🎨 Paint: Tap fill, Brush, Eraser'], ['P  S  J  N  B  E', '🧩 Parts: Pick, Split, Join, Name, Brush, Eraser'], ['?', 'This list']];
 function shortcutsSheet() { openSheet('⌨ Keyboard shortcuts', (b) => b.appendChild(h(`<table class="keys small">${SHORTCUTS.map(([k, d]) => `<tr><td><kbd>${esc(k)}</kbd></td><td>${esc(d)}</td></tr>`).join('')}</table>`))); }
@@ -2145,6 +2169,7 @@ document.addEventListener('keydown', (e) => {
   if (e.altKey) return;
   const k = e.key, sheetOpen = !$('sheet').classList.contains('hidden');
   if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z' && !e.shiftKey) { if (!sheetOpen && S.mini) { e.preventDefault(); doUndo(); } return; }
+  if ((e.ctrlKey || e.metaKey) && (k.toLowerCase() === 'y' || (k.toLowerCase() === 'z' && e.shiftKey))) { if (!sheetOpen && S.mini) { e.preventDefault(); doRedo(); } return; }
   if (e.ctrlKey || e.metaKey) return;
   if (k === 'Escape') { if (sheetOpen) { closeSheet(); return; } if (S.tool === 'crop' || S.tool === 'lasso') { setTool(S.mode === 'parts' ? 'none' : 'fill'); return; }
     if (S.mode === 'parts' && S.ptool !== 'none') setPtool('none'); else if (S.mode === 'paint' && S.tool !== 'none') setTool('none'); return; }
@@ -3770,7 +3795,7 @@ async function resizeModel(m, p, W, H, k) {
   m.w = W; m.h = H; delete m.depth; delete m.feat; // (the AI depth map and the parts' features are worked out again)
   m.photo = await new Promise(r => out.toBlob(r, 'image/jpeg', 0.92)); m.thumb = thumbOf(out); m.updated = Date.now();
   if (live) { S.sam.embedded = false; S.sam.token++;
-    S.undo = []; S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; $('btn-undo').disabled = true;
+    resetUndo(); S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false;
     setImage(out); fitView(); partsChanged(); embedCurrent();
     if (S.depthWant && S.depthWant.mini === m) S.depthWant = null; if (m.shape === 'ai') wantDepth(); markLeaveSnap(); }
   await DB.put('minis', m);
@@ -4425,7 +4450,7 @@ async function openMini(id) {
   const m = await DB.get('minis', id); if (!m) return;
   migrate(m);
   S.project = projById(m.projectId); applyLook(m, S.project); closeHome();
-  S.mini = m; S.undo = []; $('btn-undo').disabled = true; S.scBefore = {}; S.scTouched = new Set();
+  S.mini = m; resetUndo(); S.scBefore = {}; S.scTouched = new Set();
   S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; S.prefShift = 0; S.active = 0;
   S.joinSel = 0; S.selPart = 0; S.tapPart = 0; S.noSel = false; S.edRole = null; S.trSel = -1; S.trPlace = null; S.trMove = false; S.trAdd = false; S.warp = null;
   localStorage.setItem('mp-last', id); S.openedAt = performance.now(); $('btn-models').classList.remove('hidden');
@@ -4471,7 +4496,7 @@ $('crop-apply').onclick = async () => {
   if (m.parts) { const P = new Uint8Array(w * hh); for (let yy = 0; yy < hh; yy++) P.set(m.parts.subarray((y + yy) * S.orig.width + x, (y + yy) * S.orig.width + x + w), yy * w); m.parts = P; }
   m.photo = await new Promise(r => cc.toBlob(r, 'image/jpeg', 0.92));
   m.thumb = thumbOf(cc);
-  S.crop = null; S.undo = []; S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; $('btn-undo').disabled = true;
+  S.crop = null; resetUndo(); S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false;
   setImage(cc); endCrop(); fitView(); partsChanged(); embedCurrent();
   if (S.depthWant && S.depthWant.mini === m) S.depthWant = null; // (a depth map of the uncropped photo is dropped)
   if (m.shape === 'ai') wantDepth();
@@ -4481,7 +4506,7 @@ $('crop-apply').onclick = async () => {
 // ---------- saving ----------
 let saveT = null;
 // (v8.10: edited = last changed, not just opened: not the set-up saves while a model opens)
-function saveSoon() { if (S.mini && performance.now() - (S.openedAt || 0) > 2000) S.mini.edited = Date.now(); clearTimeout(saveT); saveT = setTimeout(saveNow, 700); }
+function saveSoon() { if (!S.restoring) dropRedo(); if (S.mini && performance.now() - (S.openedAt || 0) > 2000) S.mini.edited = Date.now(); clearTimeout(saveT); saveT = setTimeout(saveNow, 700); }
 async function saveNow() {
   clearTimeout(saveT);
   if (!S.mini) return;
@@ -4596,6 +4621,6 @@ async function start() {
   }
 }
 start();
-window.MP = { S, leaveCheck, pushUndo, saveScheme: (sc) => DB.put("schemes", sc), updateScheme, placeTransfer, renderTransfers, newProject, schemesOf, loadLibraries, schemeMenu, sideBySideSheet, compareSheet, sameSizeModels, sameSizeTarget, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
+window.MP = { S, leaveCheck, pushUndo, doRedo, dropUndo, saveSoon, saveScheme: (sc) => DB.put("schemes", sc), updateScheme, placeTransfer, renderTransfers, newProject, schemesOf, loadLibraries, schemeMenu, sideBySideSheet, compareSheet, sameSizeModels, sameSizeTarget, renameName, renameSheet, partsChanged, guessParts, cleanParts, localise, setEdges: (f, m) => { S.edges = computeEdges(S.prep, f, m); }, updateOverlay, draw, startStroke, dab, endStroke, importPhoto, setTool, setActive, onTap, stepLast, finishLast, doUndo, openPaintEditor, requestPaint, applyScheme, importScheme, saveNow, openHome, openMini,
   nameFromProject, cutPartsAlong, sideBySide, groupSync, applyNames, closeHome, closeSheet, setPartName,
   blendHandles: () => { const bc = blendCtx(); if (!bc) return null; const q = blendPts(bc.P, bc.box), v = S.view, r = cv.getBoundingClientRect(), o = {}; for (const k of ["from", "to", "centre"]) if (q[k]) o[k] = [r.left + v.x + q[k][0] * v.s, r.top + v.y + q[k][1] * v.s]; return o; } };

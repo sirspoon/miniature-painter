@@ -92,6 +92,28 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   const grey = (await dbAll('schemes')).find(s => s.name === 'Grey');
   ok(await navy() === navy0 && grey && grey.armour === '#444444', `edits and ↶s, then Save as new: Navy exactly as before, Grey has the change (${grey && grey.armour})`);
 
+  // v10.8: Apply another scheme after changing colours asks the same question first
+  const applyFromSheet = async (name) => { await page.click('#btn-schemes'); await page.waitForSelector('#sheet:not(.hidden) .list');
+    await page.click(`#sheet .list .item:has-text("${name}") button.primary`); await page.waitForTimeout(600); };
+  const hexNow = () => page.evaluate(() => MP.S.mini.paint.Armour.hex), onScheme = () => page.evaluate(() => MP.S.mini.schemeName);
+  await page.evaluate(() => MP.closeHome()); await recolour('#666666');
+  await applyFromSheet('Red team');
+  ok(await asked() && await page.isChecked('#sheet .lv-update') && await page.isVisible('#sheet .lv-new') && /Cancel/.test(await page.textContent('#sheet .lv-stay')), 'Apply after a change asks first: Keep / Save as new, with Cancel');
+  await page.click('#sheet .lv-stay'); await page.waitForTimeout(400);
+  ok(await hexNow() === '#666666' && await onScheme() === 'Grey', 'Cancel: the model stays as it was, on its scheme');
+  await applyFromSheet('Red team'); await page.click('#sheet .lv-save'); await page.waitForTimeout(900);
+  let sx = await dbAll('schemes'); const by = (n) => sx.find(s => s.name === n);
+  ok(by('Grey').armour === '#666666' && await onScheme() === 'Red team' && await hexNow() === '#ff0000', `Keep: Grey has the change (${by('Grey').armour}), then Red team goes on (${await hexNow()})`);
+  await page.click('#btn-library'); await page.waitForTimeout(500);
+  ok(!(await asked()), '...and putting the scheme on isn’t a change to ask about on leaving'); await page.evaluate(() => MP.closeHome());
+  await recolour('#777777'); await applyFromSheet('Navy');
+  await page.check('#sheet .lv-new'); await page.fill('#sheet .lv-name', 'Plum'); await page.click('#sheet .lv-save'); await page.waitForTimeout(900);
+  sx = await dbAll('schemes');
+  ok(by('Plum')?.armour === '#777777' && by('Red team').armour === '#ff0000' && await onScheme() === 'Navy', `Save as new: Plum has the change, Red team back as it was (${by('Red team').armour}), then Navy goes on`);
+  await page.click('#btn-schemes'); await page.waitForSelector('#sheet:not(.hidden) .list');
+  await page.click('#sheet .list .item:has-text("Grey") button.primary'); await page.waitForTimeout(600);
+  ok(!(await asked()) && await onScheme() === 'Grey', 'no change: Apply just puts the scheme on');
+
   // B (on Red team) changed: a new photo asks before it's added; Save keeps them in Red team
   await page.evaluate(() => MP.closeHome()); await openFromHome('Model B');
   ok(await page.evaluate(() => MP.S.mini.paint.Armour.hex) === '#ff0000', 'B still opens in Red team');

@@ -7,6 +7,7 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - (nothing)
 
 ## Recently done (details in HISTORY.md)
+- v10.8: Apply another scheme (Schemes sheet) after changing colours asks first: Keep in the current scheme / Save as new / Cancel.
 - v10.7: ↷ Redo beside ↶ (and Ctrl+Y / Ctrl+Shift+Z); any new change, paint edits too, empties it.
 - v10.6: Paint editor in two levels: a fade/pattern opens on an overview (look, a card per paint, fade settings folded); a card opens that paint with ‹ Back. Part header one line + ⋯; Shade/wash/highlight fold; one-row range 🎨⚡🎯; tips start folded.
 - v10.5: UI clean-up (owner's review): colour look Solid / ◐ Fade / ◆ Pattern + a button per paint; fade/◆2 chips joined to their colour; tips behind ⓘ; Finish and fade settings fold; ⋮ in groups, ⚙ Settings; part names don't overlap; Clear in Parts ⋯; ⧉ Copy a project; wider desktop panel.

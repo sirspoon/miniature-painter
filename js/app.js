@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '10.7';
+export const VERSION = '10.8';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -3264,7 +3264,8 @@ const leaveChanged = (used) => Object.entries(used).some(([r, sp]) => S.leaveSna
 // true = go on (leave the model), false = stay
 // v10.3: two choices (the owner): keep the changes in the model's scheme (they're already in it: saved as you go) or save
 // them as a new scheme (the old one goes back as it was). A model on no scheme: save as a new scheme, or don't.
-async function leaveCheck() {
+// v10.8: also before Apply puts another scheme on the model (to: that scheme; "Cancel" then keeps the model as it is)
+async function leaveCheck(to = null) {
   const m = S.mini; if (!m || !S.orig || !S.leaveSnap || window.MP_NOLEAVE) return true; // (MP_NOLEAVE: older tests)
   const used = usedPaint(m); if (!leaveChanged(used)) return true;
   const P = projById(m.projectId), mine = schemesOf(P), sc = schemeOfMini(m, P);
@@ -3272,7 +3273,7 @@ async function leaveCheck() {
   return new Promise(res => {
     let done = false; const fin = (v) => { if (done) return; done = true; S.sheetOnClose = null; closeSheet(); res(v); };
     openSheet('Keep your colour changes?', (body) => {
-      body.appendChild(h(`<p class="small">You changed colours on “${esc(m.name)}”.${sc ? ` They’re in its scheme “${esc(sc.name)}”, so the project’s other models on it show them too.` : ''}</p>`));
+      body.appendChild(h(`<p class="small">You changed colours on “${esc(m.name)}”.${sc ? ` They’re in its scheme “${esc(sc.name)}”, so the project’s other models on it show them too.` : ''}${to ? ` Then “${esc(to.name)}” goes on the model.` : ''}</p>`));
       const box = h('<div class="leave-opts"></div>'); body.appendChild(box);
       let nm = sc ? sc.name + ' 2' : P ? P.name : m.name;
       if (mine.some(x => lc(x.name) === lc(nm))) { const b0 = sc ? sc.name : nm; let k = 2; while (mine.some(x => lc(x.name) === lc(b0 + ' ' + k))) k++; nm = b0 + ' ' + k; }
@@ -3284,7 +3285,7 @@ async function leaveCheck() {
       box.appendChild(mk); box.appendChild(nameIn);
       const isNew = () => mk.querySelector('input').checked, upd = () => { nameIn.disabled = !isNew(); }; upd();
       box.querySelectorAll('input[type=radio], input[type=checkbox]').forEach(i => i.onchange = upd);
-      const row = h(`<div class="row" style="margin-top:12px"><button class="primary lv-save">Save</button>${sc ? '' : '<button class="lv-skip">Don’t save</button>'}<button class="lv-stay">Stay here</button></div>`);
+      const row = h(`<div class="row" style="margin-top:12px"><button class="primary lv-save">Save</button>${sc ? '' : '<button class="lv-skip">Don’t save</button>'}<button class="lv-stay">${to ? 'Cancel' : 'Stay here'}</button></div>`);
       body.appendChild(row);
       row.querySelector('.lv-stay').onclick = () => fin(false);
       row.querySelector('.lv-skip')?.addEventListener('click', () => { markLeaveSnap(); S.scBefore = {}; fin(true); });
@@ -3320,10 +3321,13 @@ function openSchemes() {
       const it = h(`<div class="item sc-item${m && m.schemeId === sc.id ? ' cur' : ''}"><div class="grow"><b>${esc(sc.name)}</b>${schemeDots(sc.roles, true)}</div></div>`);
       const btns = h(`<div class="row sc-btns"></div>`);
       const add = (label, fn, cls) => { const b = h(`<button${cls ? ` class="${cls}"` : ''}>${label}</button>`); b.onclick = fn; btns.appendChild(b); };
-      if (m) add('Apply', () => { pushUndo(); applyScheme(m, sc); partsChanged(); closeSheet(); status(`Applied "${sc.name}"`, 1500); }, 'primary');
+      // v10.8: changed colours first get the leave question (keep them in the current scheme or save as new), as on leaving
+      const ask = async () => { if (!m || m !== S.mini || m.schemeId === sc.id) return true; closeSheet(); return leaveCheck(sc); };
+      const done = () => { if (m && m === S.mini) { markLeaveSnap(); S.scBefore = {}; } }; // (putting the scheme on isn't a change to ask about)
+      if (m) add('Apply', async () => { if (!await ask()) return; pushUndo(); applyScheme(m, sc); partsChanged(); done(); closeSheet(); status(`Applied "${sc.name}"`, 1500); }, 'primary');
       if (P) add('Apply to the whole project', async () => {
-        if (!confirm(`Apply "${sc.name}" to every model in “${P.name}”?`)) return;
-        await applySchemeToProject(sc, P); status(`Applied to every model in “${P.name}”`, 2000); closeSheet();
+        if (!confirm(`Apply "${sc.name}" to every model in “${P.name}”?`)) return; if (!await ask()) return;
+        await applySchemeToProject(sc, P); done(); status(`Applied to every model in “${P.name}”`, 2000); closeSheet();
       });
       add('⋯', () => schemeMenu(sc));
       it.querySelector('.grow').appendChild(btns); list.appendChild(it);

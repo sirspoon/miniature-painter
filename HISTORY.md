@@ -951,3 +951,8 @@ Tests: their init opens the folds (mp-folds finish/sw/part/fadeset); blend, fade
   editor, also clear it; restoreStep sets S.restoring so its own save doesn't). pushUndo keeps the old redo steps in
   S.redoKept and dropUndo (was `S.undo.pop(); updateUndo()`, for a step taken back unused) gives them back.
 - resetUndo() on opening a model / crop. Test: tools/redo-test.js.
+
+## v10.8: Apply asks about changed colours first
+- Schemes sheet's Apply / Apply to the whole project, with the open model's colours changed (and another scheme chosen): the
+  leave question first (leaveCheck(to): "Then X goes on the model", Cancel instead of Stay here). Afterwards markLeaveSnap
+  + S.scBefore reset, so putting the scheme on isn't asked about on leaving. leave-test covers Cancel / Keep / Save as new.

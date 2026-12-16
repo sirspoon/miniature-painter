@@ -7,7 +7,6 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - (nothing)
 
 ## Recently done (details in HISTORY.md)
-- v9.1: ▾ beside the model's name: switch to another model in the project (issue #12).
 - v9.2: Keyboard shortcuts (O, Tab, Ctrl+Z, [ ], tools, Esc; ? lists them) (issue #13).
 - v9.3: A pattern's Colour 2 (◆2) can be grouped on its own (issue #9).
 - Tests (no app change, still v9.4): smoke test runs on tools/out/elf.jpg by default with taps set for it; Shading-slider fix (99/99).
@@ -19,6 +18,7 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - v9.9: A part's old colour goes when the part moves to another and nothing else uses it. ✂ Split's line between a part's separate bits splits them.
 - v10.0: Find parts offers to crop to the model when it's small in the photo, then finds again. Crop: corners/sides move with the finger, elsewhere pan/zoom.
 - v10.1: ✨ Find parts reads ✨ Find subparts while a part is chosen (any tool but Join); ✕ beside the chosen part unchooses it.
+- v10.3: The scheme is everything: a model opens in its own scheme's colours, changes go into the scheme as you go, leaving asks Keep in it / Save as new (fixes a scheme being overwritten by another).
 - v10.2: Colour 2 (◆2) and what a colour fades to (fade, ◆2 fade) show as their own chips to group, under the picture too; Take out of group.
 
 ## Ideas / to do (owner's wishes)
@@ -49,6 +49,8 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
   heavier models (inpainting) and do real-phone testing over USB.
 
 ## Decisions
+- Schemes (v10.3, the owner): the scheme is everything. A model on a scheme shows the scheme's colours (the project's colours only
+  for names it doesn't set); its changes go into the scheme as saved; leaving: Keep in the scheme or Save as new (old one restored).
 - Brand paints (v7.8): The Army Painter ranges are in by the owner's choice while the app isn't for sale. They live only in
   `js/paints-tap.js` (+ its import in app.js and sw.js): take them out, or get permission, before any commercial release.
 - v0.8: paint directly, no selection step; what you see is what's saved. Keep it that way (the owner found the

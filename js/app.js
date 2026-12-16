@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '10.2';
+export const VERSION = '10.3';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -84,7 +84,7 @@ async function paintedOf(m, p, sc = null) {
   const copy = (src) => { const c = newCv(src.width, src.height); c.getContext('2d').drawImage(src, 0, 0); return c; };
   const live = !!(S.mini && S.orig && m.id === S.mini.id);
   if (live && !sc) { paintNow(true); return [copy(S.origCv), copy(S.outCv)]; }
-  if (!live) { migrate(m); applyProjectTo(m, p); } else m = S.mini;
+  if (!live) { migrate(m); applyLook(m, p); } else m = S.mini;
   if (sc) { m = { ...m, roles: [...m.roles], paint: clone(m.paint) }; applyScheme(m, sc); }
   let a, orig, prep;
   if (live) { a = copy(S.origCv); orig = S.orig; prep = S.prep; }
@@ -3085,7 +3085,7 @@ const schemeDots = (roles, all = false) => all // (all: every colour, wrapping, 
 // v7.6: a model as it looks when opened (the project's colours on it; the open model as it is), for the project screen's
 // colour dots and painted picture. lookDots: the colours it really uses, in the project's order.
 function modelLook(mm, p) { if (S.mini && S.mini.id === mm.id) return S.mini;
-  const t = { ...mm, roles: [...mm.roles], paint: clone(mm.paint) }; applyProjectTo(t, p); return t; }
+  const t = { ...mm, roles: [...mm.roles], paint: clone(mm.paint) }; applyLook(t, p); return t; }
 function lookDots(t, p) { const up = usedPaint(t), o = {}; Object.keys(up).sort((a, b) => byOrder(p, a, b)).forEach(k => { o[k] = up[k]; }); return schemeDots(o); }
 // what its picture depends on: the colours it uses, the transfers shown, its scheme (a short hash, kept with the picture)
 function lookKey(t) { const str = JSON.stringify([usedPaint(t), (t.transfers || []).filter(tr => trShown(t, tr)), t.schemeId || null, t.labels ? t.labels.length : 0, t.primer || null]);
@@ -3143,7 +3143,7 @@ function updateScheme(sc, m) {
 // was opened or last asked (the project's, then the model's own), so a part named after a project colour isn't a change.
 const specKey = (v) => { const c = clone(v), fp = (F) => { if (F) for (const key of FADE_PLACE) delete F[key]; };
   if (c.pattern) { for (const key of PLACE_KEYS) delete c.pattern[key]; fp(c.pattern.fade); } fp(c.fade); return JSON.stringify(c); };
-function markLeaveSnap() { const m = S.mini; if (!m) { S.leaveSnap = null; return; }
+function markLeaveSnap() { S.scBefore = {}; const m = S.mini; if (!m) { S.leaveSnap = null; return; }
   const P = projById(m.projectId), b = {};
   for (const [k, v] of Object.entries(P ? P.paint : {})) b[lc(k)] = specKey(v);
   for (const [k, v] of Object.entries(m.paint)) if (v) b[lc(k)] = specKey(v);
@@ -3151,52 +3151,38 @@ function markLeaveSnap() { const m = S.mini; if (!m) { S.leaveSnap = null; retur
 function leaveBase(r) { if (S.leaveSnap && S.mini && S.mini.paint[r]) S.leaveSnap[lc(r)] = specKey(S.mini.paint[r]); }
 const leaveChanged = (used) => Object.entries(used).some(([r, sp]) => S.leaveSnap[lc(r)] !== specKey(sp));
 // true = go on (leave the model), false = stay
+// v10.3: two choices (the owner): keep the changes in the model's scheme (they're already in it: saved as you go) or save
+// them as a new scheme (the old one goes back as it was). A model on no scheme: save as a new scheme, or don't.
 async function leaveCheck() {
   const m = S.mini; if (!m || !S.orig || !S.leaveSnap || window.MP_NOLEAVE) return true; // (MP_NOLEAVE: older tests)
   const used = usedPaint(m); if (!leaveChanged(used)) return true;
-  const P = projById(m.projectId), mine = schemesOf(P), sc = m.schemeId ? mine.find(x => x.id === m.schemeId) : null;
-  const scDiff = sc && Object.entries(used).some(([r, sp]) => { const k = Object.keys(sc.roles).find(x => lc(x) === lc(r));
-    return !k || specKey(sp) !== specKey(sc.roles[k]); });
-  const others = P ? (await DB.all('minis')).filter(x => x.projectId === P.id && x.id !== m.id) : [];
-  if (sc && !scDiff && !others.length) { markLeaveSnap(); return true; }
+  const P = projById(m.projectId), mine = schemesOf(P), sc = schemeOfMini(m, P);
   await saveNow();
   return new Promise(res => {
     let done = false; const fin = (v) => { if (done) return; done = true; S.sheetOnClose = null; closeSheet(); res(v); };
     openSheet('Keep your colour changes?', (body) => {
-      body.appendChild(h(`<p class="small">You changed colours on “${esc(m.name)}”. The model keeps them either way; this is about its scheme${others.length ? ' and the project’s other models' : ''}.</p>`));
+      body.appendChild(h(`<p class="small">You changed colours on “${esc(m.name)}”.${sc ? ` They’re in its scheme “${esc(sc.name)}”, so the project’s other models on it show them too.` : ''}</p>`));
       const box = h('<div class="leave-opts"></div>'); body.appendChild(box);
-      let nameIn = null, upd = null, mk = null, app = null;
-      if (sc && scDiff) { upd = h(`<label class="chk"><input type="checkbox" class="lv-update" checked> Update the scheme “${esc(sc.name)}”</label>`); box.appendChild(upd); }
-      else if (!sc) {
-        mk = h(`<label class="chk"><input type="checkbox" class="lv-new" checked> Save them as a new scheme</label>`); box.appendChild(mk);
-        let nm = P ? P.name : m.name; if (mine.some(x => lc(x.name) === lc(nm))) { let k = 2; while (mine.some(x => lc(x.name) === lc(nm + ' ' + k))) k++; nm += ' ' + k; }
-        nameIn = h(`<input type="text" class="lv-name" maxlength="60">`); nameIn.value = nm; box.appendChild(nameIn);
-        mk.querySelector('input').onchange = (e) => { nameIn.disabled = !e.target.checked; };
-      }
-      if (others.length) { app = h(`<label class="chk"><input type="checkbox" class="lv-apply"> Put them on the other ${others.length} model${others.length === 1 ? '' : 's'} in “${esc(P.name)}” now</label>`); box.appendChild(app); }
-      const row = h(`<div class="row" style="margin-top:12px"><button class="primary lv-save">Save</button><button class="lv-skip">Don’t save</button><button class="lv-stay">Stay here</button></div>`);
+      let nm = sc ? sc.name + ' 2' : P ? P.name : m.name;
+      if (mine.some(x => lc(x.name) === lc(nm))) { const b0 = sc ? sc.name : nm; let k = 2; while (mine.some(x => lc(x.name) === lc(b0 + ' ' + k))) k++; nm = b0 + ' ' + k; }
+      const nameIn = h(`<input type="text" class="lv-name" maxlength="60">`); nameIn.value = nm;
+      let keep = null, mk;
+      if (sc) { keep = h(`<label class="chk"><input type="radio" name="lv" class="lv-update" checked> Keep them in “${esc(sc.name)}”</label>`); box.appendChild(keep);
+        mk = h(`<label class="chk"><input type="radio" name="lv" class="lv-new"> Save them as a new scheme instead (“${esc(sc.name)}” goes back as it was)</label>`); }
+      else mk = h(`<label class="chk"><input type="checkbox" class="lv-new" checked> Save them as a new scheme</label>`);
+      box.appendChild(mk); box.appendChild(nameIn);
+      const isNew = () => mk.querySelector('input').checked, upd = () => { nameIn.disabled = !isNew(); }; upd();
+      box.querySelectorAll('input[type=radio], input[type=checkbox]').forEach(i => i.onchange = upd);
+      const row = h(`<div class="row" style="margin-top:12px"><button class="primary lv-save">Save</button>${sc ? '' : '<button class="lv-skip">Don’t save</button>'}<button class="lv-stay">Stay here</button></div>`);
       body.appendChild(row);
       row.querySelector('.lv-stay').onclick = () => fin(false);
-      row.querySelector('.lv-skip').onclick = () => { markLeaveSnap(); fin(true); };
+      row.querySelector('.lv-skip')?.addEventListener('click', () => { markLeaveSnap(); fin(true); });
       row.querySelector('.lv-save').onclick = async () => {
-        let target = sc, msg = [];
-        if (upd && upd.querySelector('input').checked) { updateScheme(sc, m); await DB.put('schemes', sc); msg.push(`updated “${sc.name}”`); }
-        if (mk && mk.querySelector('input').checked) { const name = (nameIn.value || '').trim().slice(0, 60) || 'My scheme';
-          target = { id: DB.uid(), name, roles: used, updated: Date.now(), projectId: P?.id }; await DB.put('schemes', target); S.schemes.push(target);
-          trCarry(m, target.id); m.schemeId = target.id; m.schemeName = name; msg.push(`saved “${name}”`); }
-        if (app && app.querySelector('input').checked) {
-          // the colours this model uses go onto the others (same names, case aside; a pattern's placement stays theirs)
-          const keep = target && (target !== sc || (upd && upd.querySelector('input').checked)) ? target : null;
-          for (const mm of others) { migrate(mm);
-            for (const [r, sp] of Object.entries(used)) { let k = mm.roles.find(x => lc(x) === lc(r));
-              if (!k) { if (mm.roles.length >= 250) continue; mm.roles.push(k = r); }
-              mm.paint[k] = withPlace(sp, mm.paint[k]); }
-            if (keep) { mm.schemeId = keep.id; mm.schemeName = keep.name; }
-            mm.updated = Date.now(); await DB.put('minis', mm); }
-          msg.push(`put on ${others.length} other model${others.length === 1 ? '' : 's'}`);
-        }
+        let msg = '';
+        if (isNew()) { const name = (nameIn.value || '').trim().slice(0, 60) || 'My scheme'; await forkScheme(m, name, P); msg = `Colours saved as the scheme “${name}”`; }
+        else if (sc) msg = `Colours kept in “${sc.name}”`;
         await saveNow(); markLeaveSnap(); renderPalette();
-        if (msg.length) status('Colours ' + msg.join(', '), 2500);
+        if (msg) status(msg, 2500);
         fin(true);
       };
     });
@@ -3209,17 +3195,11 @@ function openSchemes() {
     const m = S.mini;
     if (m) {
       const row = h(`<div class="row"><button id="sc-new" class="primary">Save current as new scheme</button></div>`);
-      if (m.schemeId && mine.find(s => s.id === m.schemeId)) {
-        const up = h(`<button>Update "${esc(m.schemeName)}"</button>`);
-        up.onclick = async () => { const sc = mine.find(s => s.id === m.schemeId); updateScheme(sc, m); await DB.put('schemes', sc); status('Scheme updated (its other colours kept)', 2000); openSchemes(); };
-        row.appendChild(up);
-      }
+      if (schemeOfMini(m, P)) row.appendChild(h(`<span class="small dim grow">Changes go into “${esc(m.schemeName)}” as you make them</span>`)); // (v10.3: no Update button)
       body.appendChild(row);
       row.querySelector('#sc-new').onclick = async () => {
         const name = (prompt('Scheme name:', m.schemeName ? m.schemeName + ' 2' : 'My scheme') || '').trim(); if (!name) return;
-        const up = usedPaint(m), sc = { id: DB.uid(), name, roles: Object.keys(up).length ? up : clone(m.paint), updated: Date.now(), projectId: P?.id }; // (v5.9: the colours it uses)
-        await DB.put('schemes', sc); S.schemes.push(sc);
-        trCarry(m, sc.id); m.schemeId = sc.id; m.schemeName = name; saveSoon(); renderPalette(); openSchemes();
+        await forkScheme(m, name, P); markLeaveSnap(); saveSoon(); renderPalette(); openSchemes(); // (v5.9: the colours it uses)
       };
     }
     body.appendChild(h(`<div class="sec">Saved schemes</div>`));
@@ -3512,6 +3492,14 @@ function applyProjectTo(m, p) {
   for (const r of m.roles) { const k = projKey(p, r); if (!k) continue;
     m.paint[r] = keepPlace(clone(p.paint[k]), m.paint[r]); }
 }
+// v10.3: the scheme is everything: a model on one of the project's schemes looks as its scheme says. The project's colours
+// (whatever was last changed on any model, maybe in another scheme) go only on the names its scheme doesn't set. (Before,
+// a model opened in another scheme's colours still said it was on its own, and saving its changes overwrote that scheme.)
+const schemeOfMini = (m, p = projById(m && m.projectId)) => m && m.schemeId ? schemesOf(p).find(sc => sc.id === m.schemeId) || null : null;
+function applyLook(m, p) {
+  if (!m) return; applyProjectTo(m, p); const sc = schemeOfMini(m, p); if (!sc) return;
+  for (const r of m.roles) { const k = Object.keys(sc.roles).find(x => lc(x) === lc(r)); if (k && sc.roles[k]) m.paint[r] = withPlace(sc.roles[k], m.paint[r]); }
+}
 // ---------- 🖼 Side by side (v5.7): the project's models, photos along the top and painted beneath, as one image ----------
 // v7.4: which pictures: the original photo, each model's colours as they are, and any of the project's saved schemes;
 // the models across with one row each (one model: them side by side), ⇄ swaps rows and columns.
@@ -3681,7 +3669,7 @@ async function resizeModel(m, p, W, H, k) {
   const fx = (x) => (x * w + ox) / W, fy = (y) => (y * hh + oy) / H, ks = (w / w0 + hh / h0) / 2, L0 = Math.max(w0, h0), L1 = Math.max(W, H);
   if (m.keep) m.keep = m.keep.map(([px, py]) => [fx(px), fy(py)]);
   for (const t of m.transfers || []) { t.x = fx(t.x); t.y = fy(t.y); if (typeof t.size === 'number') t.size = t.size * L0 * ks / L1; }
-  if (p) applyProjectTo(m, p); // (what the model shows: its patterns' placement is then written on the model itself)
+  if (p) applyLook(m, p); // (what the model shows: its patterns' placement is then written on the model itself)
   for (const sp of Object.values(m.paint || {})) { const P = sp && sp.pattern; if (!P || !PATTERNS[P.kind] || P.kind === 'blend' || typeof P.size !== 'number') continue;
     const sz = Math.max(2, P.size * L0) * ks, an = (P.angle || 0) * Math.PI / 180, c = Math.cos(an), s = Math.sin(an), asp = P.stretch || 1;
     P.sx = (P.sx || 0) - (ox * c + oy * s) / sz; P.sy = (P.sy || 0) - (-ox * s + oy * c) / (sz * asp); P.size = sz / L1; } // (the lattice is worked out at pixel positions)
@@ -4338,7 +4326,7 @@ function migrate(m) {
 async function openMini(id) {
   const m = await DB.get('minis', id); if (!m) return;
   migrate(m);
-  S.project = projById(m.projectId); applyProjectTo(m, S.project); closeHome();
+  S.project = projById(m.projectId); applyLook(m, S.project); closeHome();
   S.mini = m; S.undo = []; $('btn-undo').disabled = true;
   S.last = null; S.taps = []; S.tapQueue = []; S.decoding = false; S.prefShift = 0; S.active = 0;
   S.joinSel = 0; S.selPart = 0; S.tapPart = 0; S.noSel = false; S.edRole = null; S.trSel = -1; S.trPlace = null; S.trMove = false; S.trAdd = false; S.warp = null;
@@ -4404,6 +4392,28 @@ async function saveNow() {
   await DB.put('minis', S.mini);
   storeFeat(); // (v5.4: the parts' fingerprints, for naming other models in the project)
   const p = projById(S.mini.projectId); if (p && syncProjectFrom(S.mini, p)) await saveProject(p);
+  await syncScheme(S.mini, p);
+}
+// v10.3: a colour changed on a model on a scheme is changed in the scheme as you go (the project's other models on it show
+// it when opened). Only the colours changed since the model was opened (S.leaveSnap); the scheme as it was before is kept
+// (S.scBefore) so "Save as a new scheme" on leaving can put it back.
+async function syncScheme(m, p) {
+  const sc = schemeOfMini(m, p); if (!sc || !S.leaveSnap) return;
+  const ch = Object.entries(usedPaint(m)).filter(([r, sp]) => S.leaveSnap[lc(r)] !== specKey(sp)); if (!ch.length) return;
+  const before = JSON.stringify(sc.roles);
+  for (const [r, sp] of ch) { const k = Object.keys(sc.roles).find(x => lc(x) === lc(r)); if (k && k !== r) delete sc.roles[k]; sc.roles[r] = sp; }
+  if (JSON.stringify(sc.roles) === before) return;
+  S.scBefore = S.scBefore || {}; if (!S.scBefore[sc.id]) S.scBefore[sc.id] = JSON.parse(before);
+  sc.updated = Date.now(); await DB.put('schemes', sc);
+}
+// the model's colours as a new scheme, and the model on it; the scheme it was on goes back to how it was before this
+// visit's changes (they were going into it as they were made)
+async function forkScheme(m, name, P = projById(m.projectId)) {
+  const old = schemeOfMini(m, P), up = usedPaint(m);
+  if (old && S.scBefore && S.scBefore[old.id]) { old.roles = S.scBefore[old.id]; delete S.scBefore[old.id]; old.updated = Date.now(); await DB.put('schemes', old); }
+  const sc = { id: DB.uid(), name, roles: Object.keys(up).length ? up : clone(m.paint), updated: Date.now(), projectId: P?.id };
+  await DB.put('schemes', sc); S.schemes.push(sc);
+  trCarry(m, sc.id); m.schemeId = sc.id; m.schemeName = name; return sc;
 }
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });

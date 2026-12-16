@@ -32,9 +32,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await page.evaluate(() => MP.closeSheet());
   await openSchemes(); await page.click('#sheet .list .item:has-text("Team") button.primary'); await page.waitForTimeout(300);
   await page.evaluate(async () => { const P = MP.S.mini.paint; P.Armour.hex = '#a0a020'; P.Skin.hex = '#777777'; MP.partsChanged(); await MP.saveNow(); });
-  await openSchemes(); await page.click('#sheet button:has-text("Update")'); await page.waitForTimeout(500);
-  sc = await scheme();
-  ok(sc.Armour === '#a0a020', `Update takes the model’s changed colour (Armour ${sc.Armour})`);
+  sc = await scheme(); // (v10.3: no Update button: a model's changes go into its scheme as they're saved)
+  ok(sc.Armour === '#a0a020', `the scheme takes the model’s changed colour (Armour ${sc.Armour})`);
   ok(sc.Gems === '#e01010', `...and keeps the scheme’s colours this model doesn’t have (Gems ${sc.Gems})`);
   ok(sc.Skin === '#00c000', `...and not a colour this model never uses (Skin ${sc.Skin}, not B’s #777777)`);
   // Apply to the whole project from B: A keeps Gems
@@ -81,7 +80,6 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   ok(cp && cp.id !== team && names.includes('Team'), `⋯ Copy to another project makes the other project its own copy (${JSON.stringify(names)})`);
   await page.click('#sheet .list .item:has-text("Team") button.primary'); await page.waitForTimeout(300);
   await page.evaluate(async () => { MP.S.mini.paint.Armour.hex = '#ff00ff'; MP.partsChanged(); await MP.saveNow(); });
-  await openSchemes(); await page.click('#sheet button:has-text("Update")'); await page.waitForTimeout(500);
   const both = await page.evaluate(([a, b]) => [a, b].map(id => MP.S.schemes.find(s => s.id === id)?.roles.Armour.hex), [team, cp.id]);
   ok(both[1] === '#ff00ff' && both[0] === '#a0a020', `updating the copy leaves the first project’s scheme as it was (${both})`);
   await page.evaluate((id) => MP.schemeMenu(MP.S.schemes.find(s => s.id === id)), cp.id); await page.click('#sheet button:has-text("Delete")'); await page.waitForTimeout(500);

@@ -49,6 +49,12 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await page.evaluate(() => MP.closeSheet()); await page.waitForTimeout(200);
   await page.evaluate(() => MP.doUndo()); await page.waitForTimeout(300);
   ok(await page.evaluate(() => MP.S.mini.paint.Armour.hex === '#c81e2a'), '↶ puts the model’s colours back');
+  await page.evaluate(() => MP.saveNow());
+  ok(await page.evaluate(() => MP.S.schemes.find(s => s.id === 'sc1').roles.Armour.hex === '#c81e2a'), '...and its scheme’s (v10.3: a model’s colours go into its scheme)');
+  await page.evaluate(() => MP.schemeMenu(MP.S.schemes.find(s => s.id === 'sc1'))); await page.waitForTimeout(300); // (snapped once more, for the next check)
+  await page.click('#sheet button:has-text("Snap all colours to paints")'); await page.waitForTimeout(300);
+  await page.selectOption('#sheet .p-range', 'Warpaints Fanatic'); await page.waitForTimeout(200); await page.click('#sheet .ss-go'); await page.waitForTimeout(600);
+  await page.evaluate(() => MP.closeSheet()); await page.waitForTimeout(200);
   // again: now everything is already a Fanatic paint
   await page.evaluate(() => MP.schemeMenu(MP.S.schemes.find(s => s.id === 'sc1'))); await page.waitForTimeout(300);
   await page.click('#sheet button:has-text("Snap all colours to paints")'); await page.waitForTimeout(300);

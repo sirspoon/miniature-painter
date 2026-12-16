@@ -881,3 +881,15 @@ New entries go at the bottom.
   on the project screen and now also under the picture (Paint tab, `.pal-sub`, tap to select; not draggable). groupUI:
   **Take out of group** (`.grp-out`) takes the selected out, the rest stay grouped. Renames/removal follow every suffix.
   Test: tools/group-c2-test.js (13).
+
+## v10.3: the scheme is everything (scheme overwritten by another)
+- Bug the owner hit: opening a model applied the project's colours (whatever was last changed on any model, maybe in another
+  scheme) but the model still said it was on its own scheme; one tweak + leaving had "Update the scheme" ticked, which copied
+  the other scheme's colours into it. His backup showed it waiting to happen (Nobles: two "bone and purple" models would open
+  with 15 colours from another scheme).
+- Now `applyLook` (openMini, model cards, side by side, same size): project colours, then the model's scheme over them.
+- `syncScheme` in saveNow: colours changed since the model was opened (S.leaveSnap) go into its scheme; the scheme as it was
+  is kept in S.scBefore. `forkScheme` (leave question's "Save as a new scheme", Schemes sheet's "Save current as new") puts
+  the old scheme back. The Schemes sheet's Update button is gone; the leave question's "put on the other models" too.
+- Tests: leave-test rewritten (incl. the overwrite case), scheme-test and snap-scheme-test updated (↶ now reverts the scheme too).
+  compare-test's "B: Armour still the left half" and sidebyside-test's "unticking" fail before this change too.

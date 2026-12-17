@@ -980,3 +980,9 @@ show that colour's paint. Mocked up (rework2-*.png in project files), approved, 
   overview; opacity, follow surface / folds, the tip and Remove the fade folded under ⋯ More for the fade.
 - A fade / ◆2 tag: a tap opens that paint (S.peWant → its pane), ‹ <colour name> goes back; a hold selects it to group
   (holdSel). On the project screen a tap opens the colour, a hold (or shift-click) selects.
+
+## v11.2: swipe up to close on Android (2026-12-17)
+The owner: installed on the home screen it opened full screen and the swipe up from the bottom scrolled the panel
+instead of closing the app. manifest: display_override [fullscreen] removed (standalone); installed (display-mode
+standalone) the app no longer re-enters full screen on the first tap (⛶ still does it when tapped). #panel bottom
+padding ≥14 px. Drawer: a colour's fade / ◆2 tags wrap under it.

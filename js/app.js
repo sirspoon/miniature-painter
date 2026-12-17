@@ -7,7 +7,7 @@ import { partFeatures, adjacency, suggest, tidyPlan, FEAT_V } from './namer.js';
 import { splitByColour } from './colsplit.js';
 import { edgeField, ring } from './edgefx.js';
 
-export const VERSION = '11.1';
+export const VERSION = '11.2';
 const $ = (id) => document.getElementById(id);
 const MAX_SIDE = 1400;
 const DEFAULT_PAINT = {
@@ -2138,7 +2138,7 @@ $('btn-redo').onclick = doRedo;
     $('btn-full').classList.remove('hidden'); $('btn-full-empty').classList.remove('hidden');
     $('btn-full').onclick = toggle; $('btn-full-empty').onclick = () => { if (!isFull()) toggle(); };
     document.addEventListener('fullscreenchange', show);
-    if (localStorage.getItem('mp-full')) document.addEventListener('pointerup', (e) => { if (!isFull() && !e.target.closest('#btn-full,#btn-full-empty')) enter(); }, { once: true, capture: true });
+    if (localStorage.getItem('mp-full') && !matchMedia('(display-mode: standalone)').matches) document.addEventListener('pointerup', (e) => { if (!isFull() && !e.target.closest('#btn-full,#btn-full-empty')) enter(); }, { once: true, capture: true });
   }
 }
 const hold = $('btn-hold');

@@ -7,6 +7,7 @@ HISTORY.md; here, one line per version in "Recently done" (keep the last ~10, dr
 - (nothing)
 
 ## Recently done (details in HISTORY.md)
+- v11.2: Home-screen app opens standalone (no forced full screen), so Android's swipe-up works; bit more room at the bottom; drawer tags wrap.
 - v11.1: The colours roll out from a tab on the picture (tap paints and rolls up, hold selects to group); fade has no position sliders (drag its points); a fade / ◆2 tag tap opens that paint, hold groups it.
 - v11.0: No blue tap highlight (or focus box after a tap) on buttons and chips.
 - v10.9: Holding a colour on a phone no longer selects its text or opens the callout (user-select / touch-callout off on buttons and chips).

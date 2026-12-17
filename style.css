@@ -32,7 +32,7 @@ main#main{flex:1;display:flex;flex-direction:column;min-height:0}
 #btn-hold.holding::after{width:100%;transition:width .8s linear}
 #btn-hold.locked::after{width:100%}
 #btn-hold.locked{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc);font-weight:600}
-#panel{background:var(--panel);border-top:1px solid var(--line);padding:8px;padding-bottom:max(8px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;height:46dvh;overflow:auto}
+#panel{background:var(--panel);border-top:1px solid var(--line);padding:8px;padding-bottom:max(14px,calc(env(safe-area-inset-bottom) + 8px));display:flex;flex-direction:column;gap:8px;height:46dvh;overflow:auto}
 #panel>*{flex:none}
 .toolhead{position:sticky;top:-8px;z-index:2;background:var(--panel);margin:-8px -8px 0;padding:8px;flex:none;display:flex;flex-direction:column;gap:6px}
 .tools{display:flex;gap:4px;overflow-x:auto;flex:none}
@@ -400,3 +400,6 @@ button:focus:not(:focus-visible),.chip:focus:not(:focus-visible){outline:none}
 .fade-kind .seg .chip:first-child{border-radius:8px 0 0 8px}
 .fade-kind .seg .chip:last-child{border-radius:0 8px 8px 0}
 .fade-kind .seg .chip.on{background:var(--acc);color:#111;font-weight:600;box-shadow:none}
+/* v11.2: a colour with several fade / ◆2 tags: the tags go on under it rather than off the side of the list */
+#cdrawer #chips .chipgrp{flex-wrap:wrap;row-gap:3px}
+#cdrawer #chips .chipgrp>.chip.pal{flex:1 1 55%}

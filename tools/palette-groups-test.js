@@ -45,14 +45,14 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await page.evaluate(() => MP.openColours()); ok(await page.locator('#chips .chip.pal[data-n="Cloak"]').evaluate(e => e.classList.contains('grp') && !!e.style.getPropertyValue('--g')), 'grouped colours are underlined');
   // a change to Armour goes to Cloak
   await page.evaluate(() => MP.openColours()); await page.locator('#chips .chip.pal[data-n="Armour"]').tap(); await page.waitForTimeout(300);
-  ok(/Grouped with\s*Cloak/.test(await page.textContent('#pe .pe-grp').catch(() => '')), 'the paint editor says it’s grouped');
+  ok(/Grouped with\s*Cloak/.test(await page.textContent('#cd-part .pe-grp').catch(() => '')), 'the paint editor says it’s grouped');
   await page.locator('#pe .swatch:not(.mix)').nth(6).tap(); await page.waitForTimeout(400);
   ok(await page.evaluate(() => MP.S.mini.paint.Cloak.hex === MP.S.mini.paint.Armour.hex && MP.S.mini.paint.Armour.hex !== '#a02020'), 'choosing a paint for Armour paints Cloak too');
   // break up
   await touch('Cloak');
   ok(await page.isVisible('#pal-grp .grp-break'), 'selecting a grouped colour offers Break up group');
   await page.locator('#pal-grp .grp-break').tap(); await page.waitForTimeout(500);
-  await page.evaluate(() => MP.openColours()); ok(await page.evaluate(() => !(MP.S.project.groups || []).length) && !(await page.$('#chips .chip.grp')) && !(await page.$('#pe .pe-grp')), 'Break up group: no group, no underlines');
+  await page.evaluate(() => MP.openColours()); ok(await page.evaluate(() => !(MP.S.project.groups || []).length) && !(await page.$('#chips .chip.grp')) && !(await page.$('#cd-part .pe-grp')), 'Break up group: no group, no underlines');
   // plain taps still choose a colour
   await page.evaluate(() => MP.openColours()); await page.locator('#chips .chip.pal[data-n="Gems"]').tap(); await page.waitForTimeout(200);
   ok(await page.evaluate(() => MP.S.mini.roles[MP.S.active]) === 'Gems', 'with nothing selected, a tap chooses the colour as before');

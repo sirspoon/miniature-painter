@@ -21,10 +21,10 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   const colAt = (y) => page.evaluate((y) => { const S = MP.S, i = Math.floor(y * S.orig.height) * S.orig.width + 5; return S.mini.roles[S.mini.labels[i] - 1]; }, y);
   const byParts = await page.evaluate(() => MP.S.byParts);
   ok(byParts, 'Paint taps choose parts');
-  const tap = async (y) => { await page.evaluate((y) => MP.onTap(5, Math.floor(y * MP.S.orig.height)), y); await page.evaluate(() => MP.openColours()); await page.click('#chips .chip.on'); };
+  const tap = async (y) => { await page.evaluate((y) => MP.onTap(5, Math.floor(y * MP.S.orig.height)), y); await page.evaluate(() => MP.openColours()); await page.click('#chips .chip.on'); await page.evaluate(() => MP.openColours()); };
   // part 2 (Colour B) → Colour A: B goes
   await tap(0.3); await page.waitForTimeout(200);
-  await page.selectOption('#pe .pe-part select', { label: 'Colour A' }); await page.waitForTimeout(200);
+  await page.selectOption('#cd-part .pe-part select', { label: 'Colour A' }); await page.waitForTimeout(200);
   ok(await colAt(0.3) === 'Colour A', 'the part is Colour A now');
   ok(await roles() === 'Colour A,Colour C,Colour D', `its old colour, used nowhere else, is gone (${await roles()})`);
   ok(await colAt(0.6) === 'Colour C' && await colAt(0.9) === 'Colour A', 'the other parts keep their colours');
@@ -32,7 +32,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   ok(await roles() === 'Colour A,Colour B,Colour C,Colour D' && await colAt(0.3) === 'Colour B', `↶ brings it back (${await roles()})`);
   // part 4 (Colour A, shared with part 1) → Colour C: A stays
   await tap(0.9); await page.waitForTimeout(200);
-  await page.selectOption('#pe .pe-part select', { label: 'Colour C' }); await page.waitForTimeout(200);
+  await page.selectOption('#cd-part .pe-part select', { label: 'Colour C' }); await page.waitForTimeout(200);
   ok(/Colour A/.test(await roles()) && await colAt(0.9) === 'Colour C', `a colour another part still uses stays (${await roles()})`);
   // naming part 3 (Colour C, shared with part 4 now) Armour: C stays; naming part 1 Gems: A goes
   await page.evaluate(() => { MP.setPartName(3, 'Armour'); MP.setPartName(1, 'Gems'); }); await page.waitForTimeout(200);

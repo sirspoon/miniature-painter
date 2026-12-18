@@ -403,3 +403,34 @@ button:focus:not(:focus-visible),.chip:focus:not(:focus-visible){outline:none}
 /* v11.2: a colour with several fade / ◆2 tags: the tags go on under it rather than off the side of the list */
 #cdrawer #chips .chipgrp{flex-wrap:wrap;row-gap:3px}
 #cdrawer #chips .chipgrp>.chip.pal{flex:1 1 55%}
+/* v11.3: Solid / Fade / Pattern under the top row, then a tab for each colour (1 to 4) and ⚙ */
+#pe{position:relative}
+.ctabs{display:flex;gap:4px;align-items:stretch}
+.ctabs button{flex:1 1 0;min-width:0;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:5px;align-items:center;text-align:left;padding:4px 6px;border-radius:8px}
+.ctabs button .sw{grid-row:1/3;width:20px;height:20px;border-radius:5px;border:1px solid rgba(255,255,255,.25)}
+.ctabs .ct-l{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctabs .ct-n{font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctabs button.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc);background:#33302a}
+.ctabs button.ct-set{flex:none;display:block;padding:4px 10px;font-size:17px}
+.ctabs button.hidden{display:none}
+.patpop{position:absolute;left:0;right:0;top:40px;z-index:6;background:var(--panel);border:1px solid var(--acc);border-radius:10px;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,.6);display:flex;flex-direction:column;gap:6px}
+.patpop.hidden{display:none}
+.pp-h,.pp-h2{font-size:12px;color:var(--dim);font-weight:600}
+.pp-kinds{flex-wrap:wrap}
+.pp-kinds .chip.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+#cd-part{flex:none;padding:6px 10px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:4px}
+#cd-part:empty{display:none}
+#cd-part .pehead{flex-wrap:wrap}
+#cd-part .pe-extra{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;border:0}
+#cd-part .pe-extra:not(:has(> :not(.hidden))){display:none}
+#cd-part .pe-part select+button.fsel,#cd-part .pe-part button.fsel{flex:1}
+#cd-part .pe-x{display:none}
+/* in-app dropdown (fancySelect): the real <select> stays in the page but out of sight */
+select.fsel-native{position:absolute !important;width:1px !important;height:1px !important;padding:0 !important;border:0 !important;opacity:0;pointer-events:none;overflow:hidden}
+button.fsel{text-align:left;padding:6px 26px 6px 10px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%239aa0ab'/%3E%3C/svg%3E") no-repeat right 9px center}
+button.fsel.hidden{display:none}
+.fsel-pop{position:fixed;z-index:1000;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.6);overflow:auto;padding:4px;display:flex;flex-direction:column;max-width:calc(100vw - 12px)}
+.fsel-pop button{background:none;border:0;border-radius:6px;text-align:left;padding:9px 10px;font-size:14px;white-space:nowrap}
+.fsel-pop button.on{background:#3a3424;color:var(--acc);font-weight:600}
+.fsel-pop button:disabled{opacity:.4}
+.fsel-h{font-size:11px;color:var(--dim);font-weight:600;padding:8px 10px 2px;text-transform:uppercase;letter-spacing:.04em}

@@ -30,7 +30,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   ok(face && armour && face !== armour, `two models in one project share Face (${face}) and Armour (${armour})`);
   await page.click('[data-mode="paint"]'); await page.waitForTimeout(300);
   // 1. ✎ Rename colour, on all the models
-  await page.evaluate(() => MP.openPaintEditor('Face')); await page.click('#pe [data-t="more"] >> visible=true'); await page.click('#pe-ren');
+  await page.evaluate(() => MP.openPaintEditor('Face')); await page.click('#pe [data-t="set"] >> visible=true'); await page.click('#pe-ren');
   await page.waitForSelector('#sheet:not(.hidden) .rn-all');
   ok(/other 1 model/.test(await page.textContent('#sheet .rn-all')), 'Rename offers to rename it on the project’s other model too');
   await page.screenshot({ path: path.join(__dirname, 'out', 'rename-sheet.png') });
@@ -40,7 +40,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   ok(a.names[1] === 'Skin' && a.roles.includes('Skin') && !a.roles.includes('Face') && a.hex.Skin === face, `...the other model too (${JSON.stringify(a.names)})`);
   ok(d.p.names.includes('Skin') && !d.p.names.some(n => n === 'Face') && d.p.paint.Skin?.hex === face && !d.p.paint.Face, `...and the project’s names and colours (${d.p.names})`);
   // 2. this model only
-  await page.evaluate(() => MP.openPaintEditor('Armour')); await page.click('#pe [data-t="more"] >> visible=true'); await page.click('#pe-ren');
+  await page.evaluate(() => MP.openPaintEditor('Armour')); await page.click('#pe [data-t="set"] >> visible=true'); await page.click('#pe-ren');
   await page.waitForSelector('#sheet:not(.hidden) .rn-all'); await page.click('#sheet .rn-all input');
   await page.fill('#sheet-body input.grow', 'Plate'); await page.click('#sheet-body button.primary'); await page.waitForTimeout(800);
   o = await open(); d = await db(); a = d.minis.find(m => m.id === A);

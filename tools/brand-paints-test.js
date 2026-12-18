@@ -17,7 +17,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   if (!(await page.$('#pe .prow'))) { await page.evaluate(() => MP.openColours()); await page.click('#chips .chip.pal >> nth=0'); await page.waitForTimeout(300); }
   const role = await page.evaluate(() => MP.S.edRole), spec = () => page.evaluate((r) => JSON.parse(JSON.stringify(MP.S.mini.paint[r])), role);
   const P = '#pe .pepane[data-t=colour] ', click = async (sel) => { await page.click(P + sel); await page.waitForTimeout(250); };
-  const kind = () => page.$eval(P + '.p-kind button.on', b => b.dataset.k);
+  const kind = () => page.$eval(P + '.p-range', e => e.value.startsWith('⚡') ? 'speed' : 'paint'); // (v11.3: Speedpaints are a choice in the range list)
   const names = () => page.$$eval(P + '.swatches.strip .swatch:not(.mix)', s => s.map(x => x.dataset.name));
   const count = async () => (await names()).length;
   // 🎨 Paints: ordinary paints only, in ranges
@@ -29,8 +29,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await page.selectOption(P + '.p-range', 'Warpaints Fanatic'); await page.waitForTimeout(200);
   ok(await count() === 162, `the strip shows the chosen range only (${await count()})`);
   // ⚡ Speedpaints: only Speedpaints
-  await click('.p-kind button[data-k="speed"]');
-  ok(await kind() === 'speed' && await count() === 89 && await page.isHidden(P + '.p-range') && await page.isHidden(P + '.p-snap'), 'Speedpaints mode shows the 89 Speedpaints only (no range chooser or Snap: one range, always the nearest Speedpaint)');
+  await page.selectOption(P + '.p-range', '⚡'); await page.waitForTimeout(250);
+  ok(await kind() === 'speed' && await count() === 89 && await page.isHidden(P + '.p-snap'), 'Speedpaints mode shows the 89 Speedpaints only (no Snap: always the nearest Speedpaint)');
   await page.locator('#pe').screenshot({ path: 'tools/out/brand-paints-sp.png' });
   await click('.swatch[data-name="Grim Black"]');
   let s = await spec();
@@ -46,21 +46,21 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   ok(s.tri && sp.includes(s.name) && s.shadeHex, `in Speedpaints mode a mixed colour becomes the nearest Speedpaint (${s.name})`);
   await click('.mixdone');
   // back to 🎨 Paints: the Speedpaint stays until a paint is chosen; then shade / highlight / finish go back
-  await click('.p-kind button[data-k="paint"]');
+  await page.selectOption(P + '.p-range', 'All paints'); await page.waitForTimeout(250);
   ok(await kind() === 'paint' && (await spec()).tri, 'switching to Paints changes nothing until a paint is chosen');
   await click('.swatch[data-name="Pure Red"]'); s = await spec();
   ok(s.name === 'Pure Red' && !s.shadeHex && !s.hiHex && !s.tri && !s.triFin && s.shade === 1 && s.wash === 0.5 && s.highlight === 0.35, `a paint then puts shade and highlight back on auto, and the finish back (${s.shade}, ${s.wash}, ${s.highlight})`);
   ok(!(await page.$$eval(P + '.slot', b => b.some(x => x.disabled))), '...and Shade / Wash / Highlight can be set again');
   // a finish changed by hand while on a Speedpaint stays
-  await click('.p-kind button[data-k="speed"]'); await click('.swatch[data-name="Poppy Red"]');
+  await page.selectOption(P + '.p-range', '⚡'); await page.waitForTimeout(250); await click('.swatch[data-name="Poppy Red"]');
   await page.evaluate((r) => { MP.S.mini.paint[r].wash = 0.6; }, role);
-  await click('.p-kind button[data-k="paint"]'); await click('.swatch[data-name="Pure Red"]'); s = await spec();
+  await page.selectOption(P + '.p-range', 'All paints'); await page.waitForTimeout(250); await click('.swatch[data-name="Pure Red"]'); s = await spec();
   ok(s.wash === 0.6 && s.shade === 1 && s.highlight === 0.35, `...but a finish slider moved by hand on the Speedpaint stays where it was put (wash ${s.wash})`);
   // the mode follows the colour when it's changed from elsewhere (↶)
   await page.evaluate((r) => { const q = MP.S.paints.find(p => p.name === 'Magic Blue' && p.contrast); Object.assign(MP.S.mini.paint[r], { hex: q.hex, name: q.name, shadeHex: q.shadeHex, shadeName: q.name, hiHex: q.hiHex, hiName: q.name, tri: q.name }); MP.openPaintEditor(r); }, role);
   await page.waitForTimeout(300);
   ok(await kind() === 'speed', 'a colour on a Speedpaint opens in Speedpaints mode');
-  await click('.p-kind button[data-k="paint"]'); await click('.swatch[data-name="Dragon Red"]');
+  await page.selectOption(P + '.p-range', 'All paints'); await page.waitForTimeout(250); await click('.swatch[data-name="Dragon Red"]');
   // 🎯 nearest paint for a mixed colour
   await click('.swatch.mix'); await page.fill(P + '.mixhex', '#d01a22'); await page.waitForTimeout(300);
   s = await spec();
@@ -81,6 +81,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   ok(s.hiName === 'Frost Blue' && s.shadeName && JSON.stringify(s.snapK) === '["shade","wash"]', `a highlight chosen by hand stays when the base changes (${s.hiName}; snapped: ${s.snapK})`);
   await click('.p-snap input'); s = await spec();
   ok(!s.shadeHex && !s.washHex && s.hiName === 'Frost Blue' && !s.snapK, 'turning Snap off puts the snapped ones back on auto (the hand-chosen one stays)');
+  await page.selectOption(P + '.p-range', 'Warpaints Fanatic'); await page.waitForTimeout(200);
   await click('.p-snap input');
   // phone width: nothing wider than the screen
   const wide = await page.evaluate(() => { const w = document.documentElement.clientWidth; return [...document.querySelectorAll('#pe .prow, #pe .prow *, #pe .ce-near')].filter(e => e.getBoundingClientRect().right > w + 1).length; });

@@ -19,7 +19,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
     const o = MP.S.out.data; let s = 0, n = 0; for (let i = 0; i < o.length; i += 4 * 13) { const q = R.rgbToLab(o[i], o[i + 1], o[i + 2]); s += Math.hypot(q[1], q[2]); n++; } return s / n; });
   await load(false);
   await page.evaluate(() => MP.openPaintEditor('Cloth')); await page.waitForTimeout(200);
-  await page.click('.petabs [data-t="more"]').catch(() => {}); await page.waitForTimeout(100);
+  await page.click('.petabs [data-t="set"]').catch(() => {}); await page.waitForTimeout(100);
   ok(await page.evaluate(() => document.querySelector('.pe-primer .chip.on')?.dataset.p) === 'grey', 'a grey photo starts on a Grey primer');
   const grey = await chroma();
   await page.click('.pe-primer [data-p="white"]'); await page.waitForTimeout(300); const white = await chroma();

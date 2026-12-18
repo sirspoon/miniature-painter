@@ -44,7 +44,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   // on B: change Armour's shading in the paint editor → Cloak's shading too, its colour stays
   await page.evaluate(() => MP.closeHome()); await page.click('[data-mode="paint"]'); await page.waitForTimeout(200);
   await page.evaluate(() => MP.setActive(MP.S.mini.roles.indexOf('Armour'))); await page.waitForTimeout(200);
-  ok(/Grouped with\s*Cloak, Gems/.test(await page.textContent('#pe .pe-grp').catch(() => '')), `the paint editor says so ("${await page.textContent('#pe .pe-grp').catch(() => '')}")`);
+  ok(/Grouped with\s*Cloak, Gems/.test(await page.textContent('#cd-part .pe-grp').catch(() => '')), `the paint editor says so ("${await page.textContent('#cd-part .pe-grp').catch(() => '')}")`);
   await page.evaluate(() => { const r = [...document.querySelectorAll('#pe .slider')].find(s => /Shading/.test(s.textContent)).querySelector('input'); r.value = 1.2; r.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.waitForTimeout(300);
   let c = await colsB();
@@ -89,7 +89,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await page.evaluate(() => MP.setActive(MP.S.mini.roles.indexOf('Armour'))); await page.waitForTimeout(200);
   await page.evaluate(() => { const r = [...document.querySelectorAll('#pe .slider')].find(s => /Shading/.test(s.textContent)).querySelector('input'); r.value = 0.3; r.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.waitForTimeout(300); c = await colsB();
-  ok(c.Armour[1] === 0.3 && c.Cloak[1] === keep.Cloak[1] && !(await page.$('#pe .pe-grp')), `after that a change to Armour stays Armour’s (Cloak's shading stays ${c.Cloak[1]})`);
+  ok(c.Armour[1] === 0.3 && c.Cloak[1] === keep.Cloak[1] && !(await page.$('#cd-part .pe-grp')), `after that a change to Armour stays Armour’s (Cloak's shading stays ${c.Cloak[1]})`);
   // holding and dragging still reorders (not selects)
   await page.evaluate(() => MP.openHome(MP.S.project.id)); await page.waitForTimeout(700);
   const p1 = await chip('Gems').boundingBox(), p0 = await page.locator('#home .proj-names .chip[data-n]').first().boundingBox();

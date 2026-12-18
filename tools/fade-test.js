@@ -22,8 +22,9 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
       res[nm] = [a, c].map(t => t.slice(0, 3).map(v => Math.round(v / Math.max(1, t[3])))); }
     return res; });
   const before = await look();
-  ok(await page.isVisible('.peslots [data-t="pattern"]'), 'v10.5: a pattern\'s Colour 1 can fade (◐ Colour 1 fades, in ◆ Pattern)');
-  await page.click('.peslots [data-t="pattern"]'); await page.click('.pat2 input[data-pf="1"]'); await page.waitForTimeout(200);
+  await page.click('.seg.look [data-look="pattern"]'); // (v11.3: ◆ Pattern ▾ again opens its list, with the fade ticks)
+  ok(await page.isVisible('#pe .patpop .pat2 input[data-pf="1"]'), 'v10.5: a pattern\'s Colour 1 can fade (◐ Colour 1 fades, in ◆ Pattern)');
+  await page.click('.pat2 input[data-pf="1"]'); await page.waitForTimeout(200);
   if (process.env.SHOT) await page.screenshot({ path: 'tools/out/fade.png' });
   ok(await page.evaluate(() => !!MP.S.mini.paint.Cloth.fade), 'choosing it starts a fade (a darker or lighter version of the colour)');
   // pick a yellow for what Colour 1 fades to, through the data (the colour pane is the usual one)
@@ -33,15 +34,15 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   ok(f1.bot[0][1] > before.bot[0][1] + 60, `...and turn yellow towards the bottom (green ${before.bot[0][1]} → ${f1.bot[0][1]})`);
   ok(Math.abs(f1.bot[1][2] - before.bot[1][2]) < 10, `Colour 2's stripes don't change (${before.bot[1]} → ${f1.bot[1]})`);
   // Colour 2 fades too
-  await page.evaluate(() => { const b = document.querySelector('#pe .pe-backb'); if (b && b.offsetParent) b.click(); }); await page.click('.peslots [data-t="pattern"]'); await page.click('.pat2 input[data-pf="2"]'); await page.waitForTimeout(200);
+  if (await page.isHidden('#pe .patpop')) await page.click('.seg.look [data-look="pattern"]'); await page.click('.pat2 input[data-pf="2"]'); await page.waitForTimeout(200);
   await page.evaluate(() => { MP.S.mini.paint.Cloth.pattern.fade.hex = '#20c040'; MP.S.mini.paint.Cloth.pattern.fade.angle = 90; });
   const f2 = await look();
   ok(f2.bot[1][1] > f1.bot[1][1] + 60, `Colour 2 has its own fade (green at the bottom ${f1.bot[1][1]} → ${f2.bot[1][1]})`);
-  await page.evaluate(() => { const b = document.querySelector('#pe .pe-backb'); if (b && b.offsetParent) b.click(); }); await page.click('.pepane[data-t="home"] .fade-rm >> nth=1'); await page.waitForTimeout(200);
+  await page.evaluate(() => document.body.dispatchEvent(new Event('pointerdown'))); await page.click('#pe .ctabs [data-t="set"]'); await page.click('.pepane[data-t="set"] .fade-rm >> nth=1'); await page.waitForTimeout(200);
   ok(await page.evaluate(() => !MP.S.mini.paint.Cloth.pattern.fade), '✕ No fade takes it off');
   // v9.6: the switch is there without a pattern too (it replaced ◐ Blend), and the fade's points show on the picture
-  await page.evaluate(() => { const b = document.querySelector('#pe .pe-backb'); if (b && b.offsetParent) b.click(); }); await page.click('.seg.look [data-look="fade"]'); await page.waitForTimeout(200);
-  ok(await page.isVisible('.peslots [data-t="fade"]') && await page.evaluate(() => !!MP.S.mini.paint.Cloth.fade && !MP.S.mini.paint.Cloth.pattern), 'v10.5: ◐ Fade takes the pattern off and keeps the colour\'s fade');
+  await page.click('.seg.look [data-look="fade"]'); await page.waitForTimeout(200);
+  ok(await page.isVisible('.ctabs [data-t="fade"]') && await page.evaluate(() => !!MP.S.mini.paint.Cloth.fade && !MP.S.mini.paint.Cloth.pattern), 'v10.5: ◐ Fade takes the pattern off and keeps the colour\'s fade');
   const f3 = await look();
   ok(f3.bot[0][1] > before.bot[0][1] + 60, `...which still shows (green at the bottom ${f3.bot[0][1]})`);
   ok(!!(await page.evaluate(() => MP.blendHandles())), "...with its points on the picture");

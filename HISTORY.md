@@ -986,3 +986,17 @@ The owner: installed on the home screen it opened full screen and the swipe up f
 instead of closing the app. manifest: display_override [fullscreen] removed (standalone); installed (display-mode
 standalone) the app no longer re-enters full screen on the first tap (⛶ still does it when tapped). #panel bottom
 padding ≥14 px. Drawer: a colour's fade / ◆2 tags wrap under it.
+
+## v11.3: look row, colour tabs, in-app dropdowns (2026-12-18)
+The owner (on v11.1/11.2): too much space between the mode tabs and Solid/Fade/Pattern; wanted the colours as tabs
+straight beneath (1 solid, 2 fade or pattern, 3 a pattern with one fade, 4 with two), Speedpaints rolled into the paint
+range choice, and nicer dropdowns than Android's. Approved from mock-ups rework3b (ui-mockups/). Paint editor: the
+look row (.seg.look; ◆ Pattern ▾ opens a pop-up .patpop with the pattern kinds and the "Colour 1/2 fades" ticks), then
+.ctabs: Colour / From,To / Colour 1, 1 fades to, Colour 2, 2 fades to, each with swatch and paint name, plus ⚙ (pane
+'set': fade settings, pattern options (shape, opacity…), the colour's actions, outlines, primer). The ‹ Back level is
+gone. The part's line (peHead: name, ⧉ 📋, This part:, markings, group) is now #cd-part at the top of the colours
+drawer, extras always shown. fancySelect(sel): button + pop-up list (option groups as headings), the real <select>
+kept 1px/opacity 0 so tests' selectOption works; call sel.fsSync() after changing options; used for the paint range,
+This part:, the snap sheet's range and Copy from. Speedpaints: no 🎨/⚡ switch in the editor; the range list has a
+"⚡ Speedpaints" group (values '⚡' + range, '⚡' = all); choosing one switches kind. (The snap sheet keeps its switch.)
+Fixed on the way: the pattern pop-up's outside-tap listener was removed by the first tap inside it.
